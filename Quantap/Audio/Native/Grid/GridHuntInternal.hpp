@@ -9,6 +9,7 @@
 #include "AudioDeadlineShared.h"
 #include "PolicyTables.h"
 #include "QuantapAtomic.h"
+#include "QuantapPCMWord.hpp"
 #include "QuantapRTLog.h"
 #include "TapSlidingGrid.h"
 #include "TapGridBins.h"
@@ -18,7 +19,6 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
-#include <climits>
 #include <cstdio>
 #include <cstdint>
 #include <cstring>

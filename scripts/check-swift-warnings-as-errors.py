@@ -52,9 +52,9 @@ def scan() -> list[str]:
                 f"XCBuildConfiguration {name} (#{i}) OTHER_SWIFT_FLAGS is missing {WERROR_GROUP!r}"
             )
     swift_flag_blocks = sum(1 for block in blocks if "OTHER_SWIFT_FLAGS" in block)
-    if swift_flag_blocks < 4:
+    if swift_flag_blocks < 8:
         errors.append(
-            f"expected at least 4 OTHER_SWIFT_FLAGS entries with {WERROR_GROUP!r}, "
+            f"expected at least 8 OTHER_SWIFT_FLAGS entries with {WERROR_GROUP!r}, "
             f"found {swift_flag_blocks}"
         )
     return errors

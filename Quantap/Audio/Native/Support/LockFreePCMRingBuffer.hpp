@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include "PolicyTables.h"
+#include "QuantapDither.hpp"
 #include "RTHandoff.hpp"
 #include "AudioDeadlineShared.h"
 #include "QuantapWake.hpp"
@@ -122,7 +123,7 @@ class LockFreePCMRingBuffer {
     uint64_t lastReadAt() const QUANTAP_RT { return mLastReadAt; }
 
     /// Clearing `wake` waits until no in-flight write holds the old pointer.
-    void setConsumerWake(QuantapWake* wake);
+    void setConsumerWake(QuantapWake* wake, std::atomic<int>* asleep = nullptr);
     size_t drop(size_t size);
     /// Stop the producer before calling `discardNewest`.
     size_t discardNewest(size_t size);
@@ -198,6 +199,26 @@ class LockFreePCMRingBuffer {
     void setFormat(const Format& format) {
         quantap::support::UnfairLockGuard lock(mFormatGate);
         mFormat.write(format);
+        mFormatGen.fetch_add(1, std::memory_order_release);
+        mFormatPublished.store(true, std::memory_order_release);
+    }
+    bool hasPublishedFormat() const QUANTAP_RT {
+        return mFormatPublished.load(std::memory_order_acquire);
+    }
+    uint32_t formatGeneration() const QUANTAP_RT {
+        return mFormatGen.load(std::memory_order_acquire);
+    }
+    quantap::HPTPDF& sinkDither() QUANTAP_RT { return mSinkDither; }
+    quantap::Psycho16Shaper& sinkPsycho16() QUANTAP_RT { return mSinkPsycho16; }
+    // Consumer-thread-only sink format/shaper sync (resets Psycho16 on format change or splice).
+    double sinkConsumerSampleRate(bool spliced) QUANTAP_RT {
+        const uint32_t gen = formatGeneration();
+        if (gen != mSinkFormatGen || spliced) {
+            mSinkFormatGen = gen;
+            mSinkPsycho16.resetPsycho16();
+            (void)mFormat.tryRead(mSinkCachedFormat);
+        }
+        return mSinkCachedFormat.sampleRate;
     }
     Format loadFormat() const { return mFormat.read(); }
     bool tryLoadFormat(Format& lastGood) const QUANTAP_RT { return mFormat.tryRead(lastGood); }
@@ -212,7 +233,7 @@ class LockFreePCMRingBuffer {
   private:
     size_t writeBytes(const void* data, size_t size) QUANTAP_RT;
     size_t copyCommit(const void* data, size_t size, bool tagged, uint32_t gen, bool* refused) QUANTAP_RT;
-    void advanceConsumed(uint64_t target) {
+    void advanceConsumed(uint64_t target) QUANTAP_RT {
         uint64_t current = mConsumed.load(std::memory_order_acquire);
         while (current < target) {
             if (mConsumed.compare_exchange_weak(
@@ -227,13 +248,15 @@ class LockFreePCMRingBuffer {
         if (mEpochWaiters.load(std::memory_order_seq_cst) != 0) mEpochIdle.signal();
     }
 
+    // Read-mostly geometry/state shared across cores without dirtying RT claim/write lines.
     uint8_t* mStorage;
     size_t mPhysical;
     std::atomic<size_t> mCapacity;
+    std::atomic<bool> mResizing{false};
+    std::atomic<int> mConsumerFloor{0};
 
     // Apple Silicon coherency granule is 128 B: isolate producer-hot, consumer
-    // claim-hot, consumer finish-hot, and shared-level atomics so cross-core
-    // RT ring traffic never ping-pongs shared cache lines.
+    // claim-hot, consumer finish-hot, control, and sink-dither lines.
     alignas(kQuantapCacheLineBytes) std::atomic<uint64_t> mWrite;
     std::atomic<uint64_t> mProducerEpoch{0};
     std::atomic<int> mEpochWaiters{0};
@@ -241,12 +264,11 @@ class LockFreePCMRingBuffer {
     std::atomic<uint64_t> mStaleRefused{0};
     std::atomic<int> mProducerCeiling{0};
     std::atomic<QuantapWake*> mConsumerWake{nullptr};
+    std::atomic<std::atomic<int>*> mConsumerAsleep{nullptr};
     QuantapWake mEpochIdle;
 
     alignas(kQuantapCacheLineBytes) std::atomic<uint64_t> mClaim;
     std::atomic<bool> mReading;
-    std::atomic<bool> mResizing{false};
-    std::atomic<int> mConsumerFloor{0};
 
     alignas(kQuantapCacheLineBytes) std::atomic<uint64_t> mConsumed;
 
@@ -259,7 +281,15 @@ class LockFreePCMRingBuffer {
     std::atomic<uint64_t> mOriginNs{0};
 
     alignas(kQuantapCacheLineBytes) Seqlock<Format> mFormat{Format{}};
+    std::atomic<bool> mFormatPublished{false};
+    std::atomic<uint32_t> mFormatGen{0};
     quantap::support::UnfairLock mFormatGate;
+    quantap::support::UnfairLock mConsumerWakeLock;
+
+    alignas(kQuantapCacheLineBytes) quantap::HPTPDF mSinkDither{0x51A7D17Eu};
+    quantap::Psycho16Shaper mSinkPsycho16{};
+    Format mSinkCachedFormat{};
+    uint32_t mSinkFormatGen{0};
 };
 
 #if QUANTAP_TEST_HOOKS

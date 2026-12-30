@@ -97,6 +97,7 @@ targets:
           - "@executable_path/../Frameworks"
           - "@loader_path/Frameworks"
         MODULE_VERIFIER_SUPPORTED_LANGUAGE_STANDARDS: "gnu23 gnu++23"
+        OTHER_SWIFT_FLAGS: "$(inherited) -Werror ActorIsolatedCall"
         PRODUCT_BUNDLE_IDENTIFIER: com.quantap.core
         PRODUCT_NAME: "$(TARGET_NAME:c99extidentifier)"
         SWIFT_APPROACHABLE_CONCURRENCY: YES
@@ -112,6 +113,7 @@ targets:
     dependencies:
       - target: QuantapCore
         embed: true
+      - sdk: Accelerate.framework
     sources:
       - path: Quantap
         excludes:
@@ -154,7 +156,7 @@ targets:
           - "Audio/Native/Support/PCMRateConverterSRCConstants.cpp"
           - "Audio/Native/Support/PCMRateConverterSRCMatch.cpp"
           - "Audio/Native/Support/PCMRateConverterSRCStream.cpp"
-          - "Audio/Native/Tap/TapGridBins.c"
+          - "Audio/Native/Tap/TapGridBins.cpp"
           - "Audio/Native/Tap/TapPathABL.cpp"
           - "Audio/Native/Tap/TapPathBindPack.cpp"
           - "Audio/Native/Tap/TapPathClassifyDump.cpp"
@@ -248,7 +250,7 @@ targets:
         compilerFlags: "-O3"
       - path: Quantap/Audio/Native/Support/PCMRateConverterSRCStream.cpp
         compilerFlags: "-O3"
-      - path: Quantap/Audio/Native/Tap/TapGridBins.c
+      - path: Quantap/Audio/Native/Tap/TapGridBins.cpp
         compilerFlags: "-O3"
       - path: Quantap/Audio/Native/Tap/TapPathABL.cpp
         compilerFlags: "-O3"
@@ -389,6 +391,7 @@ targets:
         LD_RUNPATH_SEARCH_PATHS:
           - "$(inherited)"
           - "@loader_path/../Frameworks"
+        OTHER_SWIFT_FLAGS: "$(inherited) -Werror ActorIsolatedCall"
         PRODUCT_BUNDLE_IDENTIFIER: com.quantap.core.tests
         PRODUCT_NAME: "$(TARGET_NAME)"
         SWIFT_APPROACHABLE_CONCURRENCY: YES

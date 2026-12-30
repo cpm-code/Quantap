@@ -147,6 +147,9 @@ private final class VUMeterGatherLane: Sendable {
             inVal.delayTapFrames = Int32(clamping: dspChrome.tapFrames)
             inVal.delayCompareFrames = Int32(clamping: dspChrome.compareFrames)
             inVal.delayMultiplier = dspChrome.multiplier
+            inVal.dspOutGainL = dspChrome.outGainL
+            inVal.dspOutGainR = dspChrome.outGainR
+            inVal.dspOutGainActive = dspChrome.outGainActive
             if dspChrome.dspOn != 0 {
                 inVal.delayDSPOn = 1
             }
@@ -154,6 +157,9 @@ private final class VUMeterGatherLane: Sendable {
             inVal.delayTapFrames = 0
             inVal.delayCompareFrames = 0
             inVal.delayMultiplier = 0
+            inVal.dspOutGainL = 0
+            inVal.dspOutGainR = 0
+            inVal.dspOutGainActive = 0
         }
         return (inVal, httpSource, dacSource)
     }

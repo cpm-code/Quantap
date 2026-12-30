@@ -91,8 +91,9 @@ enum DSPToneGraphicKernel {
         Int(quantap_tone_graphic_tap_count())
     }
 
-    static func tapCount(sampleRate: Double) -> Int {
-        Int(quantap_tone_graphic_tap_count_for_rate(sampleRate))
+    static func tapCount(sampleRate: Double, linearPhase: Bool = false) -> Int {
+        let passedRate = linearPhase ? -abs(sampleRate) : abs(sampleRate)
+        return Int(quantap_tone_graphic_tap_count_for_rate(passedRate))
     }
 
     static func make(
@@ -101,14 +102,16 @@ enum DSPToneGraphicKernel {
         linearPhase: Bool = false,
         linearPhaseSOSCoeffs: [Double]? = nil
     ) -> [Double] {
-        let totalTaps = tapCount(sampleRate: sampleRate)
+        let validLinearSOS = linearPhaseSOSCoeffs.map { !$0.isEmpty && $0.count.isMultiple(of: 5) } ?? false
+        let isLinear = linearPhase || validLinearSOS
+        let totalTaps = tapCount(sampleRate: sampleRate, linearPhase: isLinear)
         var ir = [Double](repeating: 0, count: totalTaps)
-        if let sos = linearPhaseSOSCoeffs, !sos.isEmpty, sos.count.isMultiple(of: 5) {
+        if validLinearSOS, let sos = linearPhaseSOSCoeffs {
             let nSections = Int32(sos.count / 5)
             let ok = sos.withUnsafeBufferPointer { s in
                 ir.withUnsafeMutableBufferPointer { o in
                     guard let base = o.baseAddress else { return Int32(0) }
-                    return quantap_tone_graphic_make(s.baseAddress, nil, -nSections, sampleRate, base)
+                    return quantap_tone_graphic_make(s.baseAddress, nil, -nSections, abs(sampleRate), base)
                 }
             }
             guard ok != 0 else { return [] }
@@ -118,7 +121,7 @@ enum DSPToneGraphicKernel {
         }
         let hz = nodes.map(\.hz)
         let db = nodes.map(\.db)
-        let passedRate = linearPhase ? -abs(sampleRate) : sampleRate
+        let passedRate = linearPhase ? -abs(sampleRate) : abs(sampleRate)
         hz.withUnsafeBufferPointer { h in
             db.withUnsafeBufferPointer { d in
                 ir.withUnsafeMutableBufferPointer { o in
@@ -154,7 +157,7 @@ struct DSPToneDesign: Sendable {
     var bypass: Bool
     var kindLabel: String
 
-    static func make(curve: DSPToneCurve, sampleRate: Double) -> DSPToneDesign {
+    static func make(curve: DSPToneCurve, sampleRate: Double, synthesizeFIR: Bool = true) -> DSPToneDesign {
         let sr = max(sampleRate.isFinite ? sampleRate : 1, 1)
         let clamped = curve.clamped(sampleRate: sr)
         let trimGain = DSPAmplitude.fromDecibels(clamped.trimDb)
@@ -173,10 +176,14 @@ struct DSPToneDesign: Sendable {
             }
             sections = []
         } else if clamped.usesGraphicEQ {
-            graphicIR = DSPToneGraphicKernel.make(nodes: clamped.graphicNodes, sampleRate: sr, linearPhase: clamped.linearPhase)
+            if synthesizeFIR {
+                graphicIR = DSPToneGraphicKernel.make(nodes: clamped.graphicNodes, sampleRate: sr, linearPhase: clamped.linearPhase)
+            } else {
+                graphicIR = []
+            }
             graphicIRR = []
             sections = []
-            linearPEQActive = clamped.linearPhase && !graphicIR.isEmpty
+            linearPEQActive = clamped.linearPhase && (!graphicIR.isEmpty || !synthesizeFIR)
         } else {
             var built: [DSPToneSOS] = []
             var droppedBand = false
@@ -189,7 +196,7 @@ struct DSPToneDesign: Sendable {
             }
             sections = droppedBand ? [] : built
             let builtSOS = sections.flatMap { [$0.b0, $0.b1, $0.b2, $0.a1, $0.a2] }
-            if clamped.linearPhase, clamped.isShaping, !builtSOS.isEmpty {
+            if synthesizeFIR, clamped.linearPhase, clamped.isShaping, !builtSOS.isEmpty {
                 let linearIR = DSPToneGraphicKernel.make(
                     nodes: [],
                     sampleRate: sr,
@@ -203,11 +210,12 @@ struct DSPToneDesign: Sendable {
             graphicIRR = []
         }
         var classified = QuantapToneDesignClass()
+        let classifiedIRCount: Int32 = (!synthesizeFIR && clamped.usesGraphicEQ) ? 1 : Int32(clamping: graphicIR.count)
         quantap_tone_design_classify(
             clamped.isShaping ? 1 : 0,
             clamped.usesConvolution ? 1 : 0,
             clamped.usesGraphicEQ ? 1 : 0,
-            Int32(clamping: graphicIR.count),
+            classifiedIRCount,
             Int32(clamping: sections.count),
             trimGain,
             &classified

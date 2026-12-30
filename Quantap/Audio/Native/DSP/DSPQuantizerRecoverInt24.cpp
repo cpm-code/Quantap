@@ -90,24 +90,48 @@ void quantap_dsp_pack_hold_words(
     }
     const int copies = multiplier > 0 ? multiplier : 1;
     const bool wide = outputBits >= 32;
-    float pL = 0;
-    float pR = 0;
+    uint32_t maxL = 0;
+    uint32_t maxR = 0;
     uint8_t* p = dest;
-    for (int i = 0; i < tapFrames; ++i) {
+    int i = 0;
+    if (copies == 1) {
+        uint32x4_t accL = vdupq_n_u32(0);
+        uint32x4_t accR = vdupq_n_u32(0);
+        for (; i + 4 <= tapFrames; i += 4) {
+            const int32x4x2_t z = vld2q_s32(interleavedWords + i * 2);
+            accL = vmaxq_u32(accL, vreinterpretq_u32_s32(vabsq_s32(z.val[0])));
+            accR = vmaxq_u32(accR, vreinterpretq_u32_s32(vabsq_s32(z.val[1])));
+            if (wide) {
+                vst1q_u8(p, vreinterpretq_u8_s32(vzip1q_s32(z.val[0], z.val[1])));
+                vst1q_u8(p + 16, vreinterpretq_u8_s32(vzip2q_s32(z.val[0], z.val[1])));
+                p += 32;
+            } else {
+                const int32x4_t l24 = vshrq_n_s32(z.val[0], 8);
+                const int32x4_t r24 = vshrq_n_s32(z.val[1], 8);
+                storeStereoInt24x4(p, vreinterpretq_u32_s32(l24), vreinterpretq_u32_s32(r24));
+                p += 24;
+            }
+        }
+        if (i > 0) {
+            maxL = vmaxvq_u32(accL);
+            maxR = vmaxvq_u32(accR);
+        }
+    }
+    for (; i < tapFrames; ++i) {
         const int32_t wordL = interleavedWords[i * 2];
         const int32_t wordR = interleavedWords[i * 2 + 1];
-        const float fL = static_cast<float>(static_cast<double>(wordL) * quantap::pcm::kInt32UnitF);
-        const float fR = static_cast<float>(static_cast<double>(wordR) * quantap::pcm::kInt32UnitF);
-        pL = foldPeak(pL, fL);
-        pR = foldPeak(pR, fR);
+        const uint32_t magL = wordL < 0 ? (0u - static_cast<uint32_t>(wordL)) : static_cast<uint32_t>(wordL);
+        const uint32_t magR = wordR < 0 ? (0u - static_cast<uint32_t>(wordR)) : static_cast<uint32_t>(wordR);
+        if (magL > maxL) maxL = magL;
+        if (magR > maxR) maxR = magR;
         if (wide) {
             packHoldWideCopies(wordL, wordR, copies, p);
         } else {
             packHoldInt24Copies(wordL >> 8, wordR >> 8, copies, p);
         }
     }
-    if (peakL) *peakL = pL;
-    if (peakR) *peakR = pR;
+    if (peakL) *peakL = static_cast<float>(static_cast<double>(maxL) * quantap::pcm::kLJUnit);
+    if (peakR) *peakR = static_cast<float>(static_cast<double>(maxR) * quantap::pcm::kLJUnit);
 }
 
 float quantap_dsp_packed_max_abs_delta(
@@ -212,8 +236,8 @@ inline void storeStereo4(int32x4_t vl, int32x4_t vr, uint8_t*& p) {
         vr = vshlq_n_s32(vr, ShiftLeft);
     }
     if constexpr (Pack32) {
-        const int32x4x2_t z{{vl, vr}};
-        vst2q_s32(reinterpret_cast<int32_t*>(p), z);
+        vst1q_u8(p, vreinterpretq_u8_s32(vzip1q_s32(vl, vr)));
+        vst1q_u8(p + 16, vreinterpretq_u8_s32(vzip2q_s32(vl, vr)));
         p += 32;
     } else {
         storeStereoInt24x4(p, vreinterpretq_u32_s32(vl), vreinterpretq_u32_s32(vr));
@@ -454,53 +478,18 @@ inline void packPsycho16(
     const double* right,
     int frames,
     uint8_t* p) {
-    constexpr double kScale16 = 32768.0;
-    constexpr double kMin16 = -32768.0;
-    constexpr double kMax16 = 32767.0;
-    const bool useOrder9 = state->sampleRate <= 48000.0;
-    const int order = useOrder9 ? 9 : 3;
-    static constexpr double kW9At44k[9] = {
-        2.412, -3.370, 3.937, -4.174, 3.353, -2.205, 1.281, -0.569, 0.0847};
-    static constexpr double kW9At48k[9] = {
-        2.2374, -2.9301, 3.3105, -3.4188, 2.6810, -1.7204, 0.9712, -0.4150, 0.0598};
-    const double* w9 = state->sampleRate <= 46000.0 ? kW9At44k : kW9At48k;
-    static constexpr double kF3[3] = {1.623, -0.982, 0.109};
+    const int reg = state->ensureRegime(state->sampleRate);
+    state->sanitizePsycho16();
+    float64x2_t err[9];
+    state->loadStereoState(err);
     uint32_t rng = state->ditherState;
-    for (int k = 0; k < order; ++k) {
-        if (!std::isfinite(state->psychoErrL[k])) state->psychoErrL[k] = 0.0;
-        if (!std::isfinite(state->psychoErrR[k])) state->psychoErrR[k] = 0.0;
-    }
-    float64x2_t err[9]{};
-    for (int k = 0; k < order; ++k) {
-        err[k] = float64x2_t{state->psychoErrL[k], state->psychoErrR[k]};
-    }
     const float64x2_t vScale = vdupq_n_f64(kScale16);
     const float64x2_t vMin = vdupq_n_f64(kMin16);
     const float64x2_t vMax = vdupq_n_f64(kMax16);
-    const float64x2_t vErrMin = vdupq_n_f64(-kErrorClamp);
-    const float64x2_t vErrMax = vdupq_n_f64(kErrorClamp);
     auto stepSample = [&](double sL, double sR) -> int32x2_t {
-        const double tL = quantap::ditherUniform(rng) - quantap::ditherUniform(rng);
-        const double tR = quantap::ditherUniform(rng) - quantap::ditherUniform(rng);
-        const float64x2_t vS = {std::isfinite(sL) ? sL : 0.0, std::isfinite(sR) ? sR : 0.0};
-        float64x2_t fb = vdupq_n_f64(0.0);
-        if (useOrder9) {
-            for (int k = 0; k < 9; ++k) {
-                fb = vfmaq_n_f64(fb, err[k], w9[k]);
-            }
-        } else {
-            for (int k = 0; k < 3; ++k) {
-                fb = vfmaq_n_f64(fb, err[k], kF3[k]);
-            }
-        }
-        const float64x2_t vIdeal = vsubq_f64(vmulq_f64(vS, vScale), fb);
-        const float64x2_t vQ = vminq_f64(
-            vMax, vmaxq_f64(vMin, vrndaq_f64(vaddq_f64(vIdeal, float64x2_t{tL, tR}))));
-        const float64x2_t rawErr = vminq_f64(vErrMax, vmaxq_f64(vErrMin, vsubq_f64(vQ, vIdeal)));
-        for (int k = order - 1; k > 0; --k) {
-            err[k] = err[k - 1];
-        }
-        err[0] = rawErr;
+        const float64x2_t vS{std::isfinite(sL) ? sL : 0.0, std::isfinite(sR) ? sR : 0.0};
+        const float64x2_t vQ =
+            quantap::Psycho16Shaper::stepStereoPairNeon(vmulq_f64(vS, vScale), reg, err, rng, vMin, vMax);
         return vmovn_s64(vcvtq_s64_f64(vQ));
     };
     int i = 0;
@@ -520,10 +509,7 @@ inline void packPsycho16(
         packStereo1<Pack32, ShiftLeft>(vget_lane_s32(q, 0), vget_lane_s32(q, 1), p);
     }
     state->ditherState = rng;
-    for (int k = 0; k < order; ++k) {
-        state->psychoErrL[k] = vgetq_lane_f64(err[k], 0);
-        state->psychoErrR[k] = vgetq_lane_f64(err[k], 1);
-    }
+    state->storeStereoState(err);
 }
 
 template <bool Pack32, int ShiftLeft>
@@ -539,20 +525,18 @@ void packTruncateNEON(
     const float64x2_t vMin = vdupq_n_f64(minv);
     const float64x2_t vMax = vdupq_n_f64(maxv);
     int i = 0;
-    if constexpr (!Pack32) {
-        for (; i + 4 <= frames; i += 4) {
-            const float64x2_t ql0 =
-                vminq_f64(vmaxq_f64(vrndaq_f64(vmulq_f64(vld1q_f64(left + i), vScale)), vMin), vMax);
-            const float64x2_t ql1 =
-                vminq_f64(vmaxq_f64(vrndaq_f64(vmulq_f64(vld1q_f64(left + i + 2), vScale)), vMin), vMax);
-            const float64x2_t qr0 =
-                vminq_f64(vmaxq_f64(vrndaq_f64(vmulq_f64(vld1q_f64(right + i), vScale)), vMin), vMax);
-            const float64x2_t qr1 =
-                vminq_f64(vmaxq_f64(vrndaq_f64(vmulq_f64(vld1q_f64(right + i + 2), vScale)), vMin), vMax);
-            const int32x4_t il = vcombine_s32(vmovn_s64(vcvtq_s64_f64(ql0)), vmovn_s64(vcvtq_s64_f64(ql1)));
-            const int32x4_t ir = vcombine_s32(vmovn_s64(vcvtq_s64_f64(qr0)), vmovn_s64(vcvtq_s64_f64(qr1)));
-            storeStereo4<Pack32, ShiftLeft>(il, ir, p);
-        }
+    for (; i + 4 <= frames; i += 4) {
+        const float64x2_t ql0 =
+            vminq_f64(vmaxq_f64(vrndaq_f64(vmulq_f64(vld1q_f64(left + i), vScale)), vMin), vMax);
+        const float64x2_t ql1 =
+            vminq_f64(vmaxq_f64(vrndaq_f64(vmulq_f64(vld1q_f64(left + i + 2), vScale)), vMin), vMax);
+        const float64x2_t qr0 =
+            vminq_f64(vmaxq_f64(vrndaq_f64(vmulq_f64(vld1q_f64(right + i), vScale)), vMin), vMax);
+        const float64x2_t qr1 =
+            vminq_f64(vmaxq_f64(vrndaq_f64(vmulq_f64(vld1q_f64(right + i + 2), vScale)), vMin), vMax);
+        const int32x4_t il = vcombine_s32(vmovn_s64(vcvtq_s64_f64(ql0)), vmovn_s64(vcvtq_s64_f64(ql1)));
+        const int32x4_t ir = vcombine_s32(vmovn_s64(vcvtq_s64_f64(qr0)), vmovn_s64(vcvtq_s64_f64(qr1)));
+        storeStereo4<Pack32, ShiftLeft>(il, ir, p);
     }
     for (; i + 2 <= frames; i += 2) {
         const float64x2_t ql =
@@ -566,8 +550,8 @@ void packTruncateNEON(
             ir = vshl_n_s32(ir, ShiftLeft);
         }
         if constexpr (Pack32) {
-            const int32x2x2_t z{{il, ir}};
-            vst2_s32(reinterpret_cast<int32_t*>(p), z);
+            const int32x4_t interleaved = vzip1q_s32(vcombine_s32(il, il), vcombine_s32(ir, ir));
+            vst1q_u8(p, vreinterpretq_u8_s32(interleaved));
             p += 16;
         } else {
             packInt24LE(vget_lane_s32(il, 0), p);
@@ -600,13 +584,13 @@ void packStereoQuantized(
         if (peakR) *peakR = 0;
         return;
     }
-    constexpr double scale = Bits16 ? 32768.0 : (Bits32 ? kScale32 : kScale24);
-    constexpr double minv = Bits16 ? -32768.0 : (Bits32 ? kMin32 : kMin24);
-    constexpr double maxv = Bits16 ? 32767.0 : (Bits32 ? kMax32 : kMax24);
+    constexpr double scale = Bits16 ? kScale16 : (Bits32 ? kScale32 : kScale24);
+    constexpr double minv = Bits16 ? kMin16 : (Bits32 ? kMin32 : kMin24);
+    constexpr double maxv = Bits16 ? kMax16 : (Bits32 ? kMax32 : kMax24);
     uint8_t* p = dest;
     if constexpr (Bits16) {
         if (state->mode == quantapDitherModePsychoacoustic &&
-            state->outputBits <= 16 && state->sampleRate <= 96000.0) {
+            quantap::Psycho16Shaper::supportedFor(state->outputBits, state->sampleRate)) {
             (void)scanFinitePeaksDoubles(left, right, frames, peakL, peakR);
             packPsycho16<Pack32, ShiftLeft>(state, left, right, frames, p);
             return;

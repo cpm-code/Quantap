@@ -284,7 +284,7 @@ void testLiveDelayResetPeaksAndStageHelp() {
     // Stage glossary help covers all stage names and returns empty on unknown/null.
     const char* stages[] = {
         "TAP IOProc", "Handoff", "Grid + vote", "Hunt", "Convert", "Ring write",
-        "DSP-in", "Lift", "PEQ", "Crossfeed", "FIR", "Limiter", "Pack",
+        "DSP-in", "Lift", "EQ", "Crossfeed", "FIR", "Limiter", "Pack",
         "A/B + write", "Egress ring", "DAC render", "Device", "Other",
         "Capture", "DSP", "DAC"};
     for (const char* name : stages) {

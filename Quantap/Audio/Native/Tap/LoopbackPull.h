@@ -33,6 +33,4 @@ OSStatus quantapLoopbackAURender(
     UInt32 inNumberFrames,
     AudioBufferList* _Nullable ioData) QUANTAP_RT;
 
-AURenderCallback quantapLoopbackRenderCallback(void);
-
 QUANTAP_C_BRIDGE_END

@@ -10,6 +10,7 @@ extension LocalLibraryController {
             recordUnexpectedStop()
             pendingResumeSeconds = currentSeconds
             setPlaybackActive(playing: false, paused: false, config: nil)
+            flushDeferredVolumeSyncIfNeeded()
             persistPlaybackPosition()
             publishNowPlaying(force: true)
             session?.playbackEngine.noteSourceStopped(.localFiles)
@@ -78,7 +79,7 @@ extension LocalLibraryController {
                           matchesAsyncEpoch(switchEpoch) else { return }
                 }
                 guard let stageIdx = queue.firstIndex(where: { $0.id == nextItemID }) else { return }
-                session?.stageSourceToSinkControlDSPIfOwned(dspOn: nextCfg.dspOn)
+                session?.stageSourceToSinkControlDSPIfOwned(dspOn: nextCfg.dspOn, dopActiveOverride: nextCfg.dopEnabled)
                 session?.syncReplayGain(
                     tags: queue[stageIdx].metadata?.replayGain,
                     adjacentSameAlbum: isTrackInAlbumSequence(at: stageIdx),
@@ -98,17 +99,18 @@ extension LocalLibraryController {
                 var resolvedCfg = nextCfg
                 if nextCfg.dopEnabled, !switched,
                    let fallbackIdx = queue.firstIndex(where: { $0.id == nextItemID }) {
-                    let pcmCfg = withDoPDisabled(nextCfg)
                     let nextItem = queue[fallbackIdx]
-                    let nextArm = resolveNextPreArm(forCurrentItem: nextItem, currentIndex: fallbackIdx)
+                    guard let pcmCfg = await stageDoPFallbackToPCM(
+                        from: nextCfg,
+                        item: nextItem,
+                        at: fallbackIdx,
+                        generation: gen,
+                        epoch: switchEpoch,
+                        logPrefix: "DoP format-switch failed"
+                    ), let postStageIdx = queue.firstIndex(where: { $0.id == nextItemID }) else { return }
+                    let nextArm = resolveNextPreArm(forCurrentItem: nextItem, currentIndex: postStageIdx)
                     let startFrame = nextItem.info?.frame(atSeconds: nextItem.cueOffsetSeconds) ?? 0
                     let pausedNow = isPaused
-                    session?.log(.stream, "DoP format-switch failed for \(nextItem.url.lastPathComponent) — falling back to PCM")
-                    session?.syncReplayGain(
-                        tags: nextItem.metadata?.replayGain,
-                        adjacentSameAlbum: isTrackInAlbumSequence(at: fallbackIdx),
-                        isDecimatedDSD: nextItem.info?.isDSD == true
-                    )
                     switched = await runFileControl {
                         bridge.start(
                             nextPath, nextArm?.path, pcmCfg.outputDevice,

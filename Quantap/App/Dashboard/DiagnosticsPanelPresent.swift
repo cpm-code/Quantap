@@ -436,7 +436,7 @@ struct DiagnosticsPipelineInspector: View {
             kv("State", "Bypassed (Bit-Exact)")
         } else {
             let h = session.telemetry.dspHealth
-            kv("PEQ", peqSummaryText(h))
+            kv(session.dsp.dspTone.shortBadge, peqSummaryText(h))
             kv("Loudness", (session.dsp.dspLoudnessEnabled || h.loudnessActive) ? "On (4-band ISO 226:2023)" : "Off")
             kv("Crossfeed", session.dsp.dspCrossfeed > 0 ? "On" : "Off")
             kv("HPSS", session.dsp.dspHybridSplit == .hpss ? "MQT 75% overlap (stereo-linked)" : "Off")
@@ -454,11 +454,16 @@ struct DiagnosticsPipelineInspector: View {
 
     private func peqSummaryText(_ h: DSPLoopHealth) -> String {
         guard session.dsp.dspTone.on else { return "Off" }
-        let phase = session.dsp.dspTone.linearPhase ? "Linear" : "Min"
         let delayMs = h.peqDelaySamples > 0 && h.tapHz > 0
             ? String(format: " · %.1f ms", Double(h.peqDelaySamples) * 1_000.0 / h.tapHz)
             : ""
-        return "\(phase)-phase\(delayMs)"
+        let modeDetail = session.dsp.dspTone.usesConvolution
+            ? "Convolution IR"
+            : "\(session.dsp.dspTone.linearPhase ? "Linear" : "Min")-phase"
+        if let name = session.dsp.matchedDSPToneUserConfig?.name, !name.isEmpty {
+            return "\(name) · \(modeDetail)\(delayMs)"
+        }
+        return "\(modeDetail)\(delayMs)"
     }
 
     @ViewBuilder

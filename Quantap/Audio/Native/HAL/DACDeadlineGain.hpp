@@ -37,14 +37,22 @@ struct DACGainState {
         int fadeFrames = 0;
         uint32_t fadeRenderSeq = 0;
     };
+    // Control-written command/config lines (isolated from render-hot state).
     RTRing<GainCommand, 8> gainRing;
     Seqlock<GainOverflow> gainOverflow;
-    std::atomic<uint32_t> overflowApplied{0};
+    alignas(kQuantapCacheLineBytes) std::atomic<uint32_t> postedSeq{0};
+    std::atomic<float> safetyCeiling{1.f};
+    std::atomic<int32_t> softBalance{0};
     GainOverflow pendingOverflow{};
     bool overflowMode = false;
     float postedGain = 0;
 
-    float outputGain = 0;
+    // Render-published sequence acknowledgements polled by control.
+    alignas(kQuantapCacheLineBytes) std::atomic<uint32_t> overflowApplied{0};
+    std::atomic<uint32_t> renderedSeq{0};
+
+    // Render-owned DAC gain/fade/gap/splice state.
+    alignas(kQuantapCacheLineBytes) float outputGain = 0;
     float fadeFrom = 0;
     float fadeTo = 0;
     int fadeFramesLeft = 0;
@@ -57,12 +65,7 @@ struct DACGainState {
     int gapFullFrames = 0;
     uint32_t appliedOverflowSeq = 0;
     uint64_t seenOverflowVersion = 0;
-    std::atomic<uint32_t> postedSeq{0};
-    std::atomic<uint32_t> renderedSeq{0};
-    std::atomic<float> safetyCeiling{1.f};
-    std::atomic<int32_t> softBalance{0};
     uint32_t activeRenderSeq = 0;
-
     double spliceLast[2] = {0, 0};
     bool spliceResume = false;
     bool gateFadeIn = false;

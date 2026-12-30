@@ -72,7 +72,7 @@ class LockFreeMPSC {
     }
 
   private:
-    struct Slot {
+    struct alignas(kQuantapCacheLineBytes) Slot {
         std::atomic<size_t> sequence{0};
         T value{};
     };

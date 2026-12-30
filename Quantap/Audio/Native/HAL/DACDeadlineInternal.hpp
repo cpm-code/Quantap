@@ -49,58 +49,32 @@ struct GainSnap {
     int fadeFramesLeft = 0;
 };
 
-struct Dither : quantap::HPTPDF {
+struct Dither : quantap::HPTPDF, quantap::Psycho16Shaper {
     double sampleRate = 0.0;
     double panL = 1.0;
     double panR = 1.0;
-    double psychoErrL[9]{};
-    double psychoErrR[9]{};
-    int psychoRegime = 0;
+    double panStartL = 1.0;
+    double panStartR = 1.0;
+    bool panRamping = false;
+    bool bypassDither = false;
 
     constexpr Dither() : HPTPDF(0x5EEDA11Du) {}
 
     void resetPsycho() QUANTAP_RT {
-        for (int k = 0; k < 9; ++k) {
-            psychoErrL[k] = 0.0;
-            psychoErrR[k] = 0.0;
+        Psycho16Shaper::resetPsycho16();
+    }
+
+    bool shouldDitherUnityNarrowing(
+        const uint8_t* packed, int got, int inCh, int pipeBPS, int gridBits) const QUANTAP_RT {
+        if ((8 * pipeBPS <= gridBits) || bypassDither || sampleRate <= 0.0) {
+            return false;
         }
+        return quantap::pcm::hasPrecisionBelowBits(
+            packed, static_cast<size_t>(got) * static_cast<size_t>(inCh), pipeBPS, gridBits);
     }
 
     int32_t stepPsycho16(double scaled, int ch, double minV, double maxV, int shift) QUANTAP_RT {
-        const int regime = sampleRate <= 46000.0 ? 1 : (sampleRate <= 48000.0 ? 2 : 3);
-        if (regime != psychoRegime) {
-            resetPsycho();
-            psychoRegime = regime;
-        }
-        double* e = ch == 0 ? psychoErrL : psychoErrR;
-        double fb = 0.0;
-        int order = 9;
-        if (regime <= 2) {
-            static constexpr double kW9At44k[9] = {
-                2.412, -3.370, 3.937, -4.174, 3.353, -2.205, 1.281, -0.569, 0.0847};
-            static constexpr double kW9At48k[9] = {
-                2.2374, -2.9301, 3.3105, -3.4188, 2.6810, -1.7204, 0.9712, -0.4150, 0.0598};
-            const double* w = regime == 1 ? kW9At44k : kW9At48k;
-            for (int k = 0; k < 9; ++k) {
-                fb += w[k] * e[k];
-            }
-        } else {
-            order = 3;
-            static constexpr double kW3HighRate[3] = {1.623, -0.982, 0.109};
-            for (int k = 0; k < 3; ++k) {
-                fb += kW3HighRate[k] * e[k];
-            }
-        }
-        const double ditherVal = quantap::ditherUniform(state) - quantap::ditherUniform(state);
-        const double ideal = scaled - fb;
-        const double rounded = std::round(ideal + ditherVal);
-        const double clamped = std::min(maxV, std::max(minV, rounded));
-        const double err = std::min(1.0, std::max(-1.0, clamped - ideal));
-        for (int k = order - 1; k > 0; --k) {
-            e[k] = e[k - 1];
-        }
-        e[0] = err;
-        return static_cast<int32_t>(static_cast<uint32_t>(static_cast<int32_t>(clamped)) << shift);
+        return Psycho16Shaper::step(scaled, ch, sampleRate, state, minV, maxV, shift);
     }
 };
 
@@ -192,7 +166,11 @@ Peaks fillFloat(
     int pipeBPS,
     int channels,
     float gain,
-    float gainEnd);
+    float gainEnd,
+    double panStartL = 1.0,
+    double panEndL = 1.0,
+    double panStartR = 1.0,
+    double panEndR = 1.0);
 
 void silenceBuffersFrom(AudioBufferList* abl, UInt32 first);
 void scanPackedPeaks(const uint8_t* packed, int got, int pipeBPS, int channels, int32_t& peakL, int32_t& peakR);
@@ -208,47 +186,72 @@ inline Peaks fillMutePeaks(AudioBufferList* abl, int /*frames*/, const uint8_t* 
     return {peakScale(peakL, pipeBPS), peakScale(peakR, pipeBPS)};
 }
 
+namespace quantap::dac {
+bool isDoPPassthrough(const QuantapDACDeadline* deadline);
+void setUSBPassthrough(QuantapDACDeadline* deadline, int usbPassthrough);
+void unbindTiming(QuantapDACDeadline* deadline, bool resetAcc);
+} // namespace quantap::dac
+
+inline uint64_t quantapPackPeakLatch(float peak, float latch) QUANTAP_RT {
+    uint32_t lo = 0;
+    uint32_t hi = 0;
+    std::memcpy(&lo, &peak, sizeof(lo));
+    std::memcpy(&hi, &latch, sizeof(hi));
+    return static_cast<uint64_t>(lo) | (static_cast<uint64_t>(hi) << 32u);
+}
+
+inline void quantapUnpackPeakLatch(uint64_t packed, float& peak, float& latch) QUANTAP_RT {
+    const uint32_t lo = static_cast<uint32_t>(packed & 0xffffffffu);
+    const uint32_t hi = static_cast<uint32_t>(packed >> 32u);
+    std::memcpy(&peak, &lo, sizeof(peak));
+    std::memcpy(&latch, &hi, sizeof(latch));
+}
+
 struct QuantapDACDeadline : DACGainState {
-    QuantapHeapPtr<uint8_t> scratch;
+    // Isolate lifetime/allocation metadata off DACGainState's RT-hot spliceLast/gateFadeIn tail.
+    alignas(kQuantapCacheLineBytes) QuantapHeapPtr<uint8_t> scratch;
     int scratchBytes = 0;
+    alignas(kQuantapCacheLineBytes) std::atomic<int> refCount{1};
 
     QuantapDACDeadline() : scratch(quantapHeapCalloc<uint8_t>((size_t)kScratchBytes)) {
         scratchBytes = scratch != nullptr ? kScratchBytes : 0;
-        prefaultBytes(scratch.get(), scratchBytes);
+        prefaultBytes(scratch.get(), static_cast<size_t>(scratchBytes));
     }
 
     ~QuantapDACDeadline() {
-        quantap_dac_deadline_unbind_timing(this);
+        quantap::dac::unbindTiming(this, false);
     }
 
     QuantapDACDeadline(const QuantapDACDeadline&) = delete;
     QuantapDACDeadline& operator=(const QuantapDACDeadline&) = delete;
 
-    std::atomic<int> refCount{1};
-
     /// Render's last whole transport (kept when a bounded read loses a race).
-    Transport transport{};
-    uint64_t seenTransportVersion = 0;
+    alignas(kQuantapCacheLineBytes) std::atomic<int> prerollEpoch{0};
     Seqlock<Transport> transportPub;
+    alignas(kQuantapCacheLineBytes) Transport transport{};
+    uint64_t seenTransportVersion = 0;
 
+    // Packed (peak, latch) words eliminate peak-loss races and stay off halLive/RT lines.
+    alignas(kQuantapCacheLineBytes) std::atomic<uint64_t> peakLatchL{0};
+    std::atomic<uint64_t> peakLatchR{0};
+    alignas(kQuantapCacheLineBytes) std::atomic<int> halLive{0};
+
+    alignas(kQuantapCacheLineBytes) Seqlock<QuantapDACStatus> status;
     Seqlock<GainSnap> snap;
     bool snapPublished = false;
 
-    alignas(kQuantapCacheLineBytes) std::atomic<float> peakL{0};
-    std::atomic<float> peakR{0};
-    std::atomic<float> latchL{0};
-    std::atomic<float> latchR{0};
-    std::atomic<int> halLive{0};
-    Seqlock<QuantapDACStatus> status;
-    QuantapTimingAcc timingDAC;
-    uint32_t timingDev = 0;
-    long long callbacks = 0;
+    alignas(kQuantapCacheLineBytes) QuantapTimingAcc timingDAC;
+    alignas(kQuantapCacheLineBytes) uint32_t timingDev = 0;
+    alignas(kQuantapCacheLineBytes) long long callbacks = 0;
     long long silentCallbacks = 0;
     long long readFramesTotal = 0;
     long long halFramesTotal = 0;
-
-    alignas(kQuantapCacheLineBytes) std::atomic<int> prerollEpoch{0};
+    uint64_t lastStatusPublishNs = 0;
+    bool statusPublished = false;
     int seenPrerollEpoch = 0;
+    double renderedPanL = 1.0;
+    double renderedPanR = 1.0;
+    bool panPrimed = false;
     Dither dither;
 
     struct IOPhaseSnap {
@@ -256,12 +259,12 @@ struct QuantapDACDeadline : DACGainState {
         double targetHz = 0.0;
     };
 
-    /// Multi-writer phase snapshot; readers use lock-free seqlock reads.
-    quantap::support::UnfairLock ioPhaseMu;
+    /// Multi-writer phase snapshot; readers use lock-free seqlock reads (isolated off dither tail).
+    alignas(kQuantapCacheLineBytes) quantap::support::UnfairLock ioPhaseMu;
     Seqlock<IOPhaseSnap> ioPhasePub;
 
     /// Serializes control-thread seqlock writers; never taken on render.
-    mutable quantap::support::UnfairLock writerGate;
+    alignas(kQuantapCacheLineBytes) mutable quantap::support::UnfairLock writerGate;
     void lockWriters() const { writerGate.lock(); }
     void unlockWriters() const { writerGate.unlock(); }
 
@@ -300,19 +303,47 @@ struct QuantapDACDeadline : DACGainState {
         snapPublished = true;
     }
 
-    void noteStatus(const Transport& t, int reason, int frames, int gotFrames, int leadFrames) {
+    void noteStatus(
+        const Transport& t,
+        int reason,
+        int frames,
+        int gotFrames,
+        int leadFrames,
+        uint64_t nowNs = 0,
+        int availFramesOverride = -2) {
         callbacks += 1;
         if (gotFrames <= 0) silentCallbacks += 1;
         readFramesTotal += std::max(gotFrames, 0);
         halFramesTotal += std::max(frames, 0);
+        const int huntGated = reason == quantapDACStatusHuntGated ? 1 : 0;
+        const QuantapDACStatus& prev = status.writerView();
+        if (statusPublished && nowNs != 0 && (nowNs - lastStatusPublishNs) < 8'000'000ULL &&
+            prev.live == t.live &&
+            prev.egressAccepting == t.egressAccepting &&
+            prev.huntGated == huntGated &&
+            prev.preRollMet == preRollMet &&
+            prev.reason == reason &&
+            prev.underrunStreak == underrunStreak &&
+            prev.outputGain == outputGain &&
+            prev.sampleRate == t.sampleRate &&
+            prev.bytesPerFrame == t.bytesPerFrame &&
+            prev.channels == t.channels &&
+            prev.wantFrames == frames &&
+            gotFrames >= frames) {
+            return;
+        }
         QuantapDACStatus next{};
         next.live = t.live;
         next.egressAccepting = t.egressAccepting;
-        next.huntGated = reason == quantapDACStatusHuntGated ? 1 : 0;
+        next.huntGated = huntGated;
         next.preRollMet = preRollMet;
         next.reason = reason;
-        int bpf = std::max(t.bytesPerFrame, 1);
-        next.availFrames = t.ring ? (int)(t.ring->availableBytes() / (size_t)bpf) : -1;
+        if (availFramesOverride >= -1) {
+            next.availFrames = availFramesOverride;
+        } else {
+            const int bpf = std::max(t.bytesPerFrame, 1);
+            next.availFrames = t.ring ? (int)(t.ring->availableBytes() / (size_t)bpf) : -1;
+        }
         next.leadFrames = leadFrames;
         next.wantFrames = frames;
         next.gotFrames = gotFrames;
@@ -326,9 +357,12 @@ struct QuantapDACDeadline : DACGainState {
         next.readFrames = readFramesTotal;
         next.halFrames = halFramesTotal;
         status.write(next);
+        statusPublished = true;
+        if (nowNs != 0) lastStatusPublishNs = nowNs;
     }
 
     OSStatus silentOut(AudioBufferList* abl, int frames, const Transport& t, int reason) {
+        dither.resetPsycho();
         silenceABL(abl);
         notePeaks(0, 0);
         publishSnap();
@@ -336,13 +370,44 @@ struct QuantapDACDeadline : DACGainState {
         return noErr;
     }
 
+    static void updatePeakLatch(std::atomic<uint64_t>& slot, float v) QUANTAP_RT {
+        uint64_t cur = slot.load(std::memory_order_relaxed);
+        // RT-BOUND: CAS retry; only 60-120 Hz take_peaks can contend.
+        for (;;) {
+            float curPeak = 0.f;
+            float curLatch = 0.f;
+            quantapUnpackPeakLatch(cur, curPeak, curLatch);
+            const float nextLatch = v > curLatch ? v : curLatch;
+            const uint64_t next = quantapPackPeakLatch(v, nextLatch);
+            if (cur == next || slot.compare_exchange_weak(cur, next, std::memory_order_relaxed)) {
+                return;
+            }
+        }
+    }
+
+    static float takePeakLatch(std::atomic<uint64_t>& slot) {
+        uint64_t cur = slot.load(std::memory_order_relaxed);
+        for (;;) {
+            float curPeak = 0.f;
+            float curLatch = 0.f;
+            quantapUnpackPeakLatch(cur, curPeak, curLatch);
+            const uint64_t next = quantapPackPeakLatch(curPeak, curPeak);
+            if (cur == next || slot.compare_exchange_weak(cur, next, std::memory_order_relaxed)) {
+                return curLatch;
+            }
+        }
+    }
+
+    static float peekPeakLatch(const std::atomic<uint64_t>& slot) {
+        float curPeak = 0.f;
+        float curLatch = 0.f;
+        quantapUnpackPeakLatch(slot.load(std::memory_order_relaxed), curPeak, curLatch);
+        return curLatch > curPeak ? curLatch : curPeak;
+    }
+
     void notePeaks(float l, float r) QUANTAP_RT {
-        peakL.store(l, std::memory_order_relaxed);
-        peakR.store(r, std::memory_order_relaxed);
-        float ll = latchL.load(std::memory_order_relaxed);
-        float rr = latchR.load(std::memory_order_relaxed);
-        if (l > ll) latchL.store(l, std::memory_order_relaxed);
-        if (r > rr) latchR.store(r, std::memory_order_relaxed);
+        updatePeakLatch(peakLatchL, l);
+        updatePeakLatch(peakLatchR, r);
         if (halLive.load(std::memory_order_relaxed) == 0) {
             halLive.store(1, std::memory_order_release);
         }
@@ -365,6 +430,7 @@ struct QuantapDACDeadline : DACGainState {
         }
         clearGap();
         spliceResume = false;
+        panPrimed = false;
     }
     OSStatus gateOut(AudioBufferList* abl, int frames, const Transport& t, int reason, float gainStart, float gainEnd) QUANTAP_RT;
     int spliceRead(const Transport& t, int frames, int gotFrames, bool spliced, uint8_t* packed) QUANTAP_RT;
@@ -375,11 +441,17 @@ struct QuantapDACDeadline : DACGainState {
         const Transport& t,
         float gainStart,
         float gainEnd,
-        const uint8_t* packed) QUANTAP_RT;
+        const uint8_t* packed,
+        int32_t softBal) QUANTAP_RT;
+    Peaks fillOut(
+        AudioBufferList* abl,
+        int frames,
+        int fillFrames,
+        const Transport& t,
+        float gainStart,
+        float gainEnd,
+        const uint8_t* packed) QUANTAP_RT {
+        return fillOut(abl, frames, fillFrames, t, gainStart, gainEnd, packed, softBalance.load(std::memory_order_acquire));
+    }
     OSStatus render(AudioBufferList* abl, UInt32 inFrames, uint64_t outNs = 0) QUANTAP_RT;
 };
-
-namespace quantap::dac {
-bool isDoPPassthrough(const QuantapDACDeadline* deadline);
-void setUSBPassthrough(QuantapDACDeadline* deadline, int usbPassthrough);
-} // namespace quantap::dac

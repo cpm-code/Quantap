@@ -35,7 +35,7 @@ class GaplessFileStream {
     /// Promotes the pre-opened next track after a format-switch boundary.
     bool advanceAfterFormatSwitch(bool dopEnabled = false);
     /// Re-opens the pre-opened next track if its DoP mode does not match `dopEnabled`.
-    void ensureNextDoPMode(bool dopEnabled);
+    bool ensureNextDoPMode(bool dopEnabled);
 
   private:
     std::unique_ptr<AudioDecoder> mCurrent;

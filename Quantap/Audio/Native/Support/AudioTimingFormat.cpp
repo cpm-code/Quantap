@@ -78,7 +78,7 @@ const char* quantap_timing_stage_name(int stage) {
     case kTStLift:
         return "Lift";
     case kTStPEQ:
-        return "PEQ";
+        return "EQ";
     case kTStLoudness:
         return "Loudness";
     case kTStCrossfeed:
@@ -313,7 +313,7 @@ int quantap_timing_format_log(const QuantapTimingTable* table, char* dst, int ca
     int n = snprintf(dst, (size_t)cap,
                      "timing %s>%s x%d src=%.1f/%.1f dsp=%.1f/%.1f dac=%.1f/%.1f c=%.1f|"
                      "io=%.0f/%.0f grid=%.0f/%.0f hunt=%.0f/%.0f cvt=%.0f/%.0f ring=%.0f/%.0f "
-                     "lift=%.0f/%.0f peq=%.0f/%.0f xf=%.0f/%.0f fir=%.0f/%.0f lim=%.0f/%.0f pack=%.0f/%.0f abw=%.0f/%.0f dac=%.0f/%.0f|"
+                     "lift=%.0f/%.0f eq=%.0f/%.0f xf=%.0f/%.0f fir=%.0f/%.0f lim=%.0f/%.0f pack=%.0f/%.0f abw=%.0f/%.0f dac=%.0f/%.0f|"
                      "%.1f,%.1f,%.1f,%.1f,%.1f,%.0f,%.1f,%.1f tot=%.0f(%.0f-%.0f)|"
                      "skip=%llu under=%llu over=%llu drop=%llu starve=%llu",
                      src, dac, x, table->threadAvgPct[kTThTapPack], table->threadMaxPct[kTThTapPack], table->threadAvgPct[kTThDSP],

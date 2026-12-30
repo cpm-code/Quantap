@@ -311,10 +311,13 @@ struct DSPABOutlineBox: View {
         user: [P],
         selectedID: UUID?
     ) -> some View {
+        let selectedMenuLabel = selectedID.flatMap { id in
+            (factory + user).first { $0.id == id }?.menuDisplayLabel
+        }
         let label = switch slot {
         case .live: "\(prefix): Same"
         case .bypass: "\(prefix): Bypass"
-        case .preset: "\(prefix): \(session.dspAB.dspABPresetName(bank) ?? "Preset")"
+        case .preset: "\(prefix): \(selectedMenuLabel ?? session.dspAB.dspABPresetName(bank) ?? "Preset")"
         }
         return Menu(label) {
             CheckmarkMenuButton(title: "Same as A", selected: slot == .live) {
@@ -415,7 +418,7 @@ struct DSPABOutlineBox: View {
             nil
         }
         CheckmarkMenuButton(
-            title: config.name,
+            title: config.menuDisplayLabel,
             selected: selectedID == config.id,
             disabledReason: blocked
         ) {
@@ -469,7 +472,7 @@ struct QuantapPresetMenuItems<P: QuantapNamedPreset, Extra: View>: View {
         if !user.isEmpty {
             Menu("Delete") {
                 ForEach(user) { config in
-                    Button("Delete “\(config.name)”", role: .destructive) {
+                    Button("Delete “\(config.menuDisplayLabel)”", role: .destructive) {
                         onDelete(config)
                     }
                 }
@@ -478,7 +481,7 @@ struct QuantapPresetMenuItems<P: QuantapNamedPreset, Extra: View>: View {
     }
 
     private func row(_ config: P) -> some View {
-        CheckmarkMenuButton(title: config.name, selected: matchedID == config.id) {
+        CheckmarkMenuButton(title: config.menuDisplayLabel, selected: matchedID == config.id) {
             onSelect(config)
         }
     }

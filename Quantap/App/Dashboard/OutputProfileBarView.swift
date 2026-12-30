@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-private enum OutputProfileDisplay {
+enum OutputProfileDisplay {
     static func scopeLabel(for profile: OutputProfile, activeEndpointKey: String?) -> String {
         if profile.endpointKey == nil {
             return "Shared"
@@ -12,13 +12,32 @@ private enum OutputProfileDisplay {
         return "Other output"
     }
 
-    static func summaryLabel(for profile: OutputProfile) -> String {
+    @MainActor
+    static func displayName(for profile: OutputProfile, session: StreamSession) -> String {
+        guard profile.dspEnabled, profile.effectiveToneEnabled else { return profile.name }
+        let badge = toneBadge(for: profile, session: session)
+        let alreadyTagged = profile.name.hasSuffix("· \(badge)") || profile.name.hasSuffix("(\(badge))") || profile.name.contains(" · \(badge) ")
+        if alreadyTagged { return profile.name }
+        var base = profile.name
+        for oldBadge in ["PEQ", "GEQ", "IR"] where base.hasSuffix(" · \(oldBadge)") {
+            base = String(base.dropLast(" · \(oldBadge)".count))
+            break
+        }
+        return "\(base) · \(badge)"
+    }
+
+    @MainActor
+    static func toneBadge(for profile: OutputProfile, session: StreamSession) -> String {
+        profile.customToneCurve?.shortBadge ?? profile.toneConfigID.flatMap { session.peqConfig(id: $0)?.curve.shortBadge } ?? "PEQ"
+    }
+
+    static func summaryLabel(for profile: OutputProfile, toneBadge: String = "PEQ") -> String {
         guard profile.dspEnabled else {
             return "DSP Off"
         }
         var parts = ["DSP On"]
         if profile.effectiveToneEnabled {
-            parts.append("PEQ")
+            parts.append(toneBadge)
         }
         if profile.crossfeedCode > 0 {
             parts.append("Crossfeed")
@@ -76,14 +95,11 @@ struct ProfilesPanel: View {
             }
             .dashboardSnap()
         }
-        .sheet(isPresented: Binding(
-            get: { inspectedProfileID != nil },
-            set: { if !$0 { inspectedProfileID = nil } }
-        )) {
-            if let id = inspectedProfileID,
-               let liveProfile = session.dsp.outputProfiles.first(where: { $0.id == id }) {
-                ProfileSettingsInspectorView(session: session, profile: liveProfile)
-            }
+        .onChange(of: session.dsp.outputProfiles) { _, profiles in
+            if let id = inspectedProfileID, !profiles.contains(where: { $0.id == id }) { inspectedProfileID = nil }
+        }
+        .sheet(isPresented: Binding(get: { inspectedProfileID != nil }, set: { if !$0 { inspectedProfileID = nil } })) {
+            OutputProfileInspectorSheet(session: session, inspectedProfileID: $inspectedProfileID)
         }
         .sheet(isPresented: $showLiveInspector) {
             ProfileSettingsInspectorView(session: session, profile: nil)
@@ -92,7 +108,7 @@ struct ProfilesPanel: View {
 
     private var headerAccessory: some View {
         HStack(spacing: 6) {
-            Text(activeProfile?.name ?? "Manual")
+            Text(activeProfile.map { OutputProfileDisplay.displayName(for: $0, session: session) } ?? "Manual")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -127,10 +143,10 @@ struct ProfilesPanel: View {
         let isActive = activeProfile?.id == profile.id
         return HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(profile.name)
+                Text(OutputProfileDisplay.displayName(for: profile, session: session))
                     .font(.subheadline.weight(isActive ? .semibold : .regular))
                     .lineLimit(1)
-                Text("\(OutputProfileDisplay.scopeLabel(for: profile, activeEndpointKey: session.activeOutputEndpointKey)) · \(OutputProfileDisplay.summaryLabel(for: profile))")
+                Text("\(OutputProfileDisplay.scopeLabel(for: profile, activeEndpointKey: session.activeOutputEndpointKey)) · \(OutputProfileDisplay.summaryLabel(for: profile, toneBadge: OutputProfileDisplay.toneBadge(for: profile, session: session)))")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -205,14 +221,11 @@ struct SetupProfilesTab: View {
         .onChange(of: showDuplicatePopover) { _, shown in
             if !shown, !showSavePopover, !showRenamePopover { resetDraft() }
         }
-        .sheet(isPresented: Binding(
-            get: { inspectedProfileID != nil },
-            set: { if !$0 { inspectedProfileID = nil } }
-        )) {
-            if let id = inspectedProfileID,
-               let liveProfile = session.dsp.outputProfiles.first(where: { $0.id == id }) {
-                ProfileSettingsInspectorView(session: session, profile: liveProfile)
-            }
+        .onChange(of: session.dsp.outputProfiles) { _, profiles in
+            if let id = inspectedProfileID, !profiles.contains(where: { $0.id == id }) { inspectedProfileID = nil }
+        }
+        .sheet(isPresented: Binding(get: { inspectedProfileID != nil }, set: { if !$0 { inspectedProfileID = nil } })) {
+            OutputProfileInspectorSheet(session: session, inspectedProfileID: $inspectedProfileID)
         }
         .sheet(isPresented: $showLiveInspector) {
             ProfileSettingsInspectorView(session: session, profile: nil)
@@ -231,7 +244,7 @@ struct SetupProfilesTab: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(session.activeOutputDisplayName)
                         .font(.body.weight(.medium))
-                    Text(activeProfile?.name ?? "Manual")
+                    Text(activeProfile.map { OutputProfileDisplay.displayName(for: $0, session: session) } ?? "Manual")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -287,7 +300,7 @@ struct SetupProfilesTab: View {
     private var savedProfilesSection: some View {
         Section("Saved Profiles (\(session.dsp.outputProfiles.count))") {
             if session.dsp.outputProfiles.isEmpty {
-                Text("Save a profile above or from the Profiles panel to auto-apply DSP, PEQ, crossfeed, and loudness per output.")
+                Text("Save a profile above or from the Profiles panel to auto-apply DSP, EQ, crossfeed, and loudness per output.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
@@ -303,14 +316,14 @@ struct SetupProfilesTab: View {
         return HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(profile.name)
+                    Text(OutputProfileDisplay.displayName(for: profile, session: session))
                         .font(.body.weight(isActive ? .semibold : .regular))
                         .lineLimit(1)
                     if isActive {
                         DashboardCapsuleBadge(text: "Active", color: .accentColor, fillOpacity: 0.16)
                     }
                 }
-                Text("\(OutputProfileDisplay.scopeLabel(for: profile, activeEndpointKey: session.activeOutputEndpointKey)) · \(OutputProfileDisplay.summaryLabel(for: profile))")
+                Text("\(OutputProfileDisplay.scopeLabel(for: profile, activeEndpointKey: session.activeOutputEndpointKey)) · \(OutputProfileDisplay.summaryLabel(for: profile, toneBadge: OutputProfileDisplay.toneBadge(for: profile, session: session)))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -405,36 +418,19 @@ struct SetupProfilesTab: View {
         onConfirm: @escaping () -> Void,
         onCancel: @escaping () -> Void
     ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.headline)
-            TextField("Profile name", text: $draftName)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 240)
-                .focused($nameFieldFocused)
-                .onAppear {
-                    nameFieldFocused = true
-                }
-                .onSubmit {
-                    if !OutputProfile.normalizedName(draftName).isEmpty {
-                        onConfirm()
-                    }
-                }
-            if showsBindToggle {
-                Toggle("Bind to \(session.activeOutputDisplayName)", isOn: $draftBindToOutput)
-                    .toggleStyle(.checkbox)
-                    .font(.caption)
-            }
-            HStack {
-                Spacer()
-                Button("Cancel", role: .cancel, action: onCancel)
-                Button(confirmTitle, action: onConfirm)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(OutputProfile.normalizedName(draftName).isEmpty)
-            }
-        }
-        .padding(12)
+        OutputProfileNamePopover(
+            title: title,
+            confirmTitle: confirmTitle,
+            bindOutputName: showsBindToggle ? session.activeOutputDisplayName : nil,
+            draftName: $draftName,
+            draftBindToOutput: $draftBindToOutput,
+            nameFieldFocused: $nameFieldFocused,
+            onConfirm: onConfirm,
+            onCancel: onCancel
+        )
     }
+
+    private static let maxImportBytes = 4 * 1_024 * 1_024
 
     private func exportProfiles() {
         let count = session.dsp.outputProfiles.count
@@ -449,13 +445,13 @@ struct SetupProfilesTab: View {
                 statusIsError = true
                 return
             }
-            do {
-                try data.write(to: url, options: .atomic)
-                statusMessage = "Exported \(count) profile\(count == 1 ? "" : "s")."
-                statusIsError = false
-            } catch {
-                statusMessage = "Export failed: \(error.localizedDescription)"
-                statusIsError = true
+            Task { @MainActor in
+                let writeError: Error? = await runDetachedCancellable(priority: .userInitiated) {
+                    do { try data.write(to: url, options: .atomic); return nil } catch { return error }
+                }
+                statusIsError = writeError != nil
+                statusMessage = writeError.map { "Export failed: \($0.localizedDescription)" }
+                    ?? "Exported \(count) profile\(count == 1 ? "" : "s")."
             }
         }
     }
@@ -466,30 +462,59 @@ struct SetupProfilesTab: View {
             message: "Import output profiles from a JSON file.",
             prompt: "Import"
         ) { url in
-            do {
-                let data = try Data(contentsOf: url)
-                let count = try session.importOutputProfilesJSON(data)
-                statusMessage = "Imported \(count) profile\(count == 1 ? "" : "s")."
-                statusIsError = false
-            } catch {
-                statusMessage = "Import failed: \(error.localizedDescription)"
-                statusIsError = true
+            let maxBytes = Self.maxImportBytes
+            Task { @MainActor in
+                let readResult: Result<Data, Error> = await runDetachedCancellable(priority: .userInitiated) {
+                    let tooLarge = NSError(
+                        domain: "com.quantap.profiles",
+                        code: 1,
+                        userInfo: [NSLocalizedDescriptionKey: "File exceeds 4 MB limit."]
+                    )
+                    do {
+                        let resolvedURL = url.resolvingSymlinksInPath()
+                        let attrs = try FileManager.default.attributesOfItem(atPath: resolvedURL.path)
+                        if let size = attrs[.size] as? Int, size > maxBytes { return .failure(tooLarge) }
+                        let data = try Data(contentsOf: resolvedURL, options: .mappedIfSafe)
+                        return data.count > maxBytes ? .failure(tooLarge) : .success(data)
+                    } catch {
+                        return .failure(error)
+                    }
+                }
+                do {
+                    let count = try session.importOutputProfilesJSON(readResult.get())
+                    statusMessage = "Imported \(count) profile\(count == 1 ? "" : "s")."
+                    statusIsError = false
+                } catch {
+                    statusMessage = "Import failed: \(error.localizedDescription)"
+                    statusIsError = true
+                }
             }
         }
     }
 }
 
 struct OutputProfileBarView: View {
+    private enum NamePopoverKind: Identifiable, Equatable {
+        case save
+        case duplicate(UUID)
+        case rename(UUID)
+
+        var id: String {
+            switch self {
+            case .save: "save"
+            case .duplicate(let id): "duplicate-\(id.uuidString)"
+            case .rename(let id): "rename-\(id.uuidString)"
+            }
+        }
+    }
+
     var session: StreamSession
     var routingLocked: Bool
     var onInspect: ((OutputProfile?) -> Void)?
 
-    @State private var showSavePopover = false
-    @State private var showRenamePopover = false
+    @State private var activePopover: NamePopoverKind?
     @State private var draftName = ""
     @State private var draftBindToOutput = true
-    @State private var duplicateMode = false
-    @State private var targetProfileID: UUID?
     @FocusState private var nameFieldFocused: Bool
 
     private var activeProfile: OutputProfile? {
@@ -530,31 +555,68 @@ struct OutputProfileBarView: View {
                     }
                 }
                 .disabled(routingLocked)
+                .popover(item: $activePopover) { kind in
+                    switch kind {
+                    case .save:
+                        namePopover(
+                            title: "Save output profile",
+                            confirmTitle: "Save",
+                            showsBindToggle: true
+                        ) {
+                            if session.saveCurrentAsOutputProfile(
+                                name: draftName,
+                                bindToCurrentOutput: draftBindToOutput
+                            ) != nil {
+                                activePopover = nil
+                            }
+                        } onCancel: {
+                            activePopover = nil
+                        }
+                    case .duplicate(let id):
+                        namePopover(
+                            title: "Duplicate profile",
+                            confirmTitle: "Duplicate",
+                            showsBindToggle: true
+                        ) {
+                            if session.duplicateOutputProfile(
+                                id: id,
+                                as: draftName,
+                                bindToCurrentOutput: draftBindToOutput
+                            ) != nil {
+                                activePopover = nil
+                            }
+                        } onCancel: {
+                            activePopover = nil
+                        }
+                    case .rename(let id):
+                        namePopover(
+                            title: "Rename profile",
+                            confirmTitle: "Rename",
+                            showsBindToggle: false
+                        ) {
+                            session.renameOutputProfile(id: id, to: draftName)
+                            activePopover = nil
+                        } onCancel: {
+                            activePopover = nil
+                        }
+                    }
+                }
             }
         }
-        .onChange(of: showSavePopover) { _, isPresented in
-            if !isPresented, !showRenamePopover {
-                resetPopoverState()
-            }
-        }
-        .onChange(of: showRenamePopover) { _, isPresented in
-            if !isPresented, !showSavePopover {
+        .onChange(of: activePopover) { _, kind in
+            if kind == nil {
                 resetPopoverState()
             }
         }
         .onChange(of: session.activeOutputEndpointKey) { _, _ in
-            showSavePopover = false
-            showRenamePopover = false
+            activePopover = nil
         }
         .onChange(of: routingLocked) { _, _ in
-            showSavePopover = false
-            showRenamePopover = false
+            activePopover = nil
         }
     }
 
     private func resetPopoverState() {
-        duplicateMode = false
-        targetProfileID = nil
         draftName = ""
         draftBindToOutput = true
     }
@@ -569,20 +631,20 @@ struct OutputProfileBarView: View {
                     session.selectOutputProfile(picked)
                 }
             ),
-            help: "Auto-applies when switching to this output (DSP, upsampling, PEQ, Crossfeed, and Loudness)."
+            help: "Auto-applies when switching to this output (DSP, upsampling, EQ, Crossfeed, and Loudness)."
         ) {
             Text("None (manual)").tag(UUID?.none)
             if !available.bound.isEmpty {
                 Section("This output") {
                     ForEach(available.bound) { profile in
-                        Text(profile.name).tag(Optional(profile.id))
+                        Text(OutputProfileDisplay.displayName(for: profile, session: session)).tag(Optional(profile.id))
                     }
                 }
             }
             if !available.portable.isEmpty {
                 Section("Shared") {
                     ForEach(available.portable) { profile in
-                        Text(profile.name).tag(Optional(profile.id))
+                        Text(OutputProfileDisplay.displayName(for: profile, session: session)).tag(Optional(profile.id))
                     }
                 }
             }
@@ -600,44 +662,12 @@ struct OutputProfileBarView: View {
                 .infoHover("Save current DSP tweaks into the active profile.", title: "Update profile")
             }
             Button("Save…") {
-                duplicateMode = false
-                targetProfileID = nil
                 draftName = session.suggestedOutputProfileName
                 draftBindToOutput = true
-                showSavePopover = true
+                activePopover = .save
             }
             .controlSize(.small)
             .infoHover("Save all current settings as a named profile.", title: "Save profile")
-            .popover(isPresented: $showSavePopover) {
-                namePopover(
-                    title: duplicateMode ? "Duplicate profile" : "Save output profile",
-                    confirmTitle: duplicateMode ? "Duplicate" : "Save",
-                    showsBindToggle: true
-                ) {
-                    let saved: OutputProfile?
-                    if duplicateMode {
-                        guard let id = targetProfileID else {
-                            showSavePopover = false
-                            return
-                        }
-                        saved = session.duplicateOutputProfile(
-                            id: id,
-                            as: draftName,
-                            bindToCurrentOutput: draftBindToOutput
-                        )
-                    } else {
-                        saved = session.saveCurrentAsOutputProfile(
-                            name: draftName,
-                            bindToCurrentOutput: draftBindToOutput
-                        )
-                    }
-                    if saved != nil {
-                        showSavePopover = false
-                    }
-                } onCancel: {
-                    showSavePopover = false
-                }
-            }
             if let onInspect {
                 Button {
                     onInspect(activeProfile)
@@ -651,16 +681,13 @@ struct OutputProfileBarView: View {
             if let profile = activeProfile {
                 Menu {
                     Button("Rename…") {
-                        targetProfileID = profile.id
                         draftName = profile.name
-                        showRenamePopover = true
+                        activePopover = .rename(profile.id)
                     }
                     Button("Duplicate as…") {
-                        duplicateMode = true
-                        targetProfileID = profile.id
                         draftName = OutputProfile.normalizedName("\(profile.name) copy")
                         draftBindToOutput = profile.endpointKey != nil
-                        showSavePopover = true
+                        activePopover = .duplicate(profile.id)
                     }
                     Divider()
                     Button("Delete", role: .destructive) {
@@ -673,22 +700,6 @@ struct OutputProfileBarView: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
                 .accessibilityLabel("Profile options")
-                .popover(isPresented: $showRenamePopover) {
-                    namePopover(
-                        title: "Rename profile",
-                        confirmTitle: "Rename",
-                        showsBindToggle: false
-                    ) {
-                        guard let id = targetProfileID else {
-                            showRenamePopover = false
-                            return
-                        }
-                        session.renameOutputProfile(id: id, to: draftName)
-                        showRenamePopover = false
-                    } onCancel: {
-                        showRenamePopover = false
-                    }
-                }
             }
         }
     }
@@ -716,23 +727,60 @@ struct OutputProfileBarView: View {
         onConfirm: @escaping () -> Void,
         onCancel: @escaping () -> Void
     ) -> some View {
+        OutputProfileNamePopover(
+            title: title,
+            confirmTitle: confirmTitle,
+            bindOutputName: showsBindToggle ? session.activeOutputDisplayName : nil,
+            draftName: $draftName,
+            draftBindToOutput: $draftBindToOutput,
+            nameFieldFocused: $nameFieldFocused,
+            onConfirm: onConfirm,
+            onCancel: onCancel
+        )
+    }
+}
+
+private struct OutputProfileInspectorSheet: View {
+    var session: StreamSession
+    @Binding var inspectedProfileID: UUID?
+
+    var body: some View {
+        if let id = inspectedProfileID,
+           let liveProfile = session.dsp.outputProfiles.first(where: { $0.id == id }) {
+            ProfileSettingsInspectorView(session: session, profile: liveProfile)
+        } else {
+            VStack(spacing: 12) {
+                Text("Profile was deleted.").foregroundStyle(.secondary)
+                Button("Done") { inspectedProfileID = nil }
+            }
+            .padding(24)
+        }
+    }
+}
+
+private struct OutputProfileNamePopover: View {
+    let title: String
+    let confirmTitle: String
+    let bindOutputName: String?
+    @Binding var draftName: String
+    @Binding var draftBindToOutput: Bool
+    var nameFieldFocused: FocusState<Bool>.Binding
+    let onConfirm: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.headline)
+            Text(title).font(.headline)
             TextField("Profile name", text: $draftName)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 240)
-                .focused($nameFieldFocused)
-                .onAppear {
-                    nameFieldFocused = true
-                }
+                .focused(nameFieldFocused)
+                .onAppear { nameFieldFocused.wrappedValue = true }
                 .onSubmit {
-                    if !OutputProfile.normalizedName(draftName).isEmpty {
-                        onConfirm()
-                    }
+                    if !OutputProfile.normalizedName(draftName).isEmpty { onConfirm() }
                 }
-            if showsBindToggle {
-                Toggle("Bind to \(session.activeOutputDisplayName)", isOn: $draftBindToOutput)
+            if let bindOutputName {
+                Toggle("Bind to \(bindOutputName)", isOn: $draftBindToOutput)
                     .toggleStyle(.checkbox)
                     .font(.caption)
             }

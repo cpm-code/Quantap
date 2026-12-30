@@ -33,7 +33,7 @@ class ControlLoop {
     enum class ThreadPolicy { kSoftRT,
                               kUserInteractive };
 
-    ControlLoop(Mode mode, HALPort& hal, Clock& clock, int32_t threadPolicy = quantapControlThreadSoftRT);
+    ControlLoop(Mode mode, HALPort& hal, Clock& clock, int32_t threadPolicy = quantapControlThreadUserInteractive);
     ~ControlLoop();
 
     void stopThread();
@@ -103,7 +103,7 @@ class ControlLoop {
     void finishWait(PendingWait& wait, int32_t status);
 
     Mode mMode = Mode::kManual;
-    ThreadPolicy mThreadPolicy = ThreadPolicy::kSoftRT;
+    ThreadPolicy mThreadPolicy = ThreadPolicy::kUserInteractive;
     HALPort& mHAL;
     Clock& mClock;
     MixClockPlan mMixClock;
@@ -123,6 +123,8 @@ class ControlLoop {
     std::atomic<DrainEnd> mDrainEnd{nullptr};
     std::array<PendingWait, quantapControlWaitSlots> mWaits{};
     dispatch_semaphore_t mWake = nullptr;
+    std::atomic<bool> mWakeNeeded{false};
+    std::atomic<bool> mWakeAsleep{false};
     quantap::support::UnfairLock mPostLock;
     std::mutex mStopLock;
     std::atomic<bool> mStop{false};

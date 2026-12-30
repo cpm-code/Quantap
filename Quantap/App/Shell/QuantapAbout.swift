@@ -14,6 +14,10 @@ enum QuantapAbout {
     static let opraLinkLabel = String(localized: "OPRA")
     static let opraLicenseLabel = String(localized: "CC BY-SA 4.0")
     static let opraRepoURL = URL(string: "https://github.com/opra-project/OPRA")!
+    static let autoEQCreditLine = String(localized: "Headphone Graphic EQ via AutoEq (MIT)")
+    static let autoEQLinkLabel = String(localized: "AutoEq")
+    static let autoEQLicenseLabel = String(localized: "MIT")
+    static let autoEQRepoURL = URL(string: "https://github.com/jaakkopasanen/AutoEq")!
     static let drFlacCreditLine = String(localized: "FLAC decoding via dr_flac (MIT-0 / Public Domain)")
     static let drFlacLinkLabel = String(localized: "dr_flac")
     static let drFlacLicenseLabel = String(localized: "MIT-0 / Public Domain")
@@ -33,7 +37,7 @@ enum QuantapAbout {
     }
 
     static var copyrightParagraph: String {
-        "\(copyrightLine) \(licenseSummary) \(opraCreditLine). \(drFlacCreditLine)."
+        "\(copyrightLine) \(licenseSummary) \(opraCreditLine). \(autoEQCreditLine). \(drFlacCreditLine)."
     }
 
     static func isLicenseActionURL(_ url: URL) -> Bool {
@@ -121,6 +125,7 @@ enum QuantapAbout {
         [
             Link(title: licenseLinkLabel, detail: String(localized: "Quantap license"), url: licenseCreditsLinkURL(bundle: bundle)),
             Link(title: opraLinkLabel, detail: String(localized: "Headphone profiles, \(opraLicenseLabel)"), url: opraRepoURL),
+            Link(title: autoEQLinkLabel, detail: String(localized: "Headphone Graphic EQ by Jaakko Pasanen, \(autoEQLicenseLabel)"), url: autoEQRepoURL),
             Link(title: drFlacLinkLabel, detail: String(localized: "FLAC decoder by David Reid, \(drFlacLicenseLabel)"), url: drFlacRepoURL),
         ]
     }

@@ -6,6 +6,7 @@
 #include "PipeModeBridge.h"
 #include "PolicyTables.h"
 #include "QuantapVersionBridge.h"
+#include "ReclockState.h"
 #include "RendererCapabilitiesBridge.h"
 #include "SessionOrchestrationBridge.h"
 #include "SpectrumFFTRing.h"
@@ -321,6 +322,11 @@ void fuzzGeneratedBridgesBatch3() {
     for (const char* badCStr : kBadCStrs) {
         (void)quantap_version_parse_built(badCStr, outBuf, 64);
     }
+    (void)quantap_reclock_mutes_gain(0);
+    (void)quantap_reclock_mutes_gain(1);
+    (void)quantap_reclock_mutes_gain(-1);
+    (void)quantap_reclock_mutes_gain(INT32_MIN);
+    (void)quantap_reclock_mutes_gain(INT32_MAX);
     (void)quantap_hop_width_native(0);
     (void)quantap_hop_width_native(1);
     (void)quantap_hop_width_native(-1);
@@ -620,11 +626,6 @@ void fuzzGeneratedBridgesBatch3() {
     for (double badFloat : kBadFloats) {
         quantap_spectrum_hz_label(badFloat, outBuf, 64);
     }
-    (void)quantap_spectrum_lrebin_source_frames(0, 0);
-    (void)quantap_spectrum_lrebin_source_frames(1, 1);
-    (void)quantap_spectrum_lrebin_source_frames(-1, -1);
-    (void)quantap_spectrum_lrebin_source_frames(INT32_MIN, INT32_MIN);
-    (void)quantap_spectrum_lrebin_source_frames(INT32_MAX, INT32_MAX);
 }
 
 } // namespace

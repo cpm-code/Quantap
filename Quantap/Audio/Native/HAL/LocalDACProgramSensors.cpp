@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <unistd.h>
 #include <vector>
 #include "FixedText.hpp"
@@ -257,13 +258,34 @@ int32_t setNominalRate(uint32_t device, double rate) {
     return quantap_usb_set_nominal_sample_rate(device, rate);
 }
 
+uint32_t clampBufferFramesToRange(uint32_t want, double rangeMin, double rangeMax) {
+    if (!std::isfinite(rangeMin) || !std::isfinite(rangeMax) || !(rangeMin > 0.0) || rangeMax < rangeMin) {
+        return want;
+    }
+    constexpr double kMaxU32 = static_cast<double>(std::numeric_limits<uint32_t>::max());
+    const double clampedMin = std::min(rangeMin, kMaxU32);
+    const double clampedMax = std::min(rangeMax, kMaxU32);
+    const double lo = std::ceil(clampedMin);
+    const double hi = std::floor(clampedMax);
+    if (hi < lo) {
+        return std::max<uint32_t>(1u, static_cast<uint32_t>(std::min(std::round(clampedMin), kMaxU32)));
+    }
+    const double clamped = std::clamp(static_cast<double>(want), lo, hi);
+    return std::max<uint32_t>(1u, static_cast<uint32_t>(std::min(std::round(clamped), kMaxU32)));
+}
+
 int setOutputBuffer(uint32_t device, double rate) {
     if (device == 0 || !(rate >= quantap_pcm_min_rate())) return 0;
-    const uint32_t frames = quantap_tap_hal_buffer_frames(rate);
+    uint32_t frames = quantap_tap_hal_buffer_frames(rate);
     if (gScript.enabled) {
         if (gScript.bufferSetFails) return 0;
         gScript.bufferFrames = frames;
         return 1;
+    }
+    Float64 rangeMin = 0;
+    Float64 rangeMax = 0;
+    if (quantap_tap_get_buffer_frame_size_range(device, &rangeMin, &rangeMax) == noErr) {
+        frames = clampBufferFramesToRange(frames, rangeMin, rangeMax);
     }
     uint32_t current = 0;
     if (quantap_tap_get_buffer_frame_size(device, &current) == noErr && current == frames) return 1;

@@ -280,9 +280,11 @@ extension SessionDeviceController {
         session.setIfChanged(\.devices.monitorOutputName, monitorName)
         session.output.refreshUSBChainForSelectedMonitor()
         persistSelectedMonitorUID(id)
-        session.applySavedOutputProfileIfBound()
         clearStaleDACCardClock()
-        if session.isPreview { return }
+        if session.isPreview {
+            session.applySavedOutputProfileIfBound()
+            return
+        }
         let job = supersedeDACRetargetJobs(.dacPick)
         if session.output.sourceToSinkLive || session.output.sourceToSinkExclusive {
             session.volume.sourceToSinkFadeOutThenHold(frames: StreamSession.dacSwitchFadeOut)
@@ -305,6 +307,8 @@ extension SessionDeviceController {
         guard !localDACRetargetJobShouldAbort(job), let session = self.session else { return false }
         await session.output.handshakeRendererCaps()
         guard !localDACRetargetJobShouldAbort(job), let session = self.session else { return false }
+        pendingBoundProfileMonitorID = nil
+        session.applySavedOutputProfileIfBound()
         session.playbackEngine.activeSource.prepareForDACRetarget(in: session.playbackEngine)
         return true
     }
@@ -340,13 +344,20 @@ extension SessionDeviceController {
         session.volume.refreshHardwareVolumeSupport()
         if handshake {
             if resolvedID != previousID {
-                session.applySavedOutputProfileIfBound()
+                pendingBoundProfileMonitorID = resolvedID != 0 ? resolvedID : nil
             }
             let task = Task { @MainActor [weak session] in
                 guard let session else { return }
-                await session.output.handshakeRendererCaps()
+                let completed = await session.output.handshakeRendererCaps()
+                guard completed, !Task.isCancelled,
+                      session.devices.selectedMonitorID == resolvedID,
+                      session.devices.pendingBoundProfileMonitorID == resolvedID else { return }
+                session.devices.pendingBoundProfileMonitorID = nil
+                session.applySavedOutputProfileIfBound()
             }
             session.teardownBag.replaceTask(task, forKey: "handshakeCaps")
+        } else {
+            pendingBoundProfileMonitorID = nil
         }
     }
 

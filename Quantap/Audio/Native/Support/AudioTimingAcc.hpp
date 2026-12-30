@@ -116,8 +116,10 @@ inline int quantap_timing_thread_last_stage(int thread) {
     return thread >= 0 && thread < kTThCount ? last[thread] : -1;
 }
 
-inline uint64_t quantap_timing_window_ns(void) {
-    return static_cast<uint64_t>(std::llround(quantap_hal_stage_ema_seconds() * 1e9));
+inline constexpr uint64_t kTimingWindowNs = 2'000'000'000ULL;
+
+inline uint64_t quantap_timing_window_ns(void) QUANTAP_RT {
+    return kTimingWindowNs;
 }
 
 inline uint64_t quantap_timing_period_ns(int frames, double hz) {
@@ -166,8 +168,9 @@ struct QuantapTimingAcc {
     int armed = 0;
     uint32_t seenSessReset = 0;
 
+    alignas(kQuantapCacheLineBytes) std::atomic<uint32_t> sessResetEpoch{0};
+
     alignas(kQuantapCacheLineBytes) std::atomic<uint32_t> seq{0};
-    std::atomic<uint32_t> sessResetEpoch{0};
     std::atomic<uint32_t> pSessResetEpoch{0};
     std::atomic<uint64_t> pWinStartNs{0};
     std::atomic<uint64_t> pPeriodNs{0};
@@ -208,7 +211,8 @@ struct QuantapTimingAcc {
 
     void publish(uint64_t nowNs) QUANTAP_RT {
         const uint64_t starveDelta = starveNow >= starve0 ? starveNow - starve0 : 0;
-        seq.fetch_add(1, std::memory_order_relaxed);
+        const uint32_t s = seq.load(std::memory_order_relaxed);
+        seq.store(s + 1u, std::memory_order_relaxed);
         std::atomic_thread_fence(std::memory_order_release);
         pWinStartNs.store(winStartNs, std::memory_order_relaxed);
         pPeriodNs.store(periodNs, std::memory_order_relaxed);
@@ -234,7 +238,7 @@ struct QuantapTimingAcc {
         pHaveQ.store(haveQ, std::memory_order_relaxed);
         pSessResetEpoch.store(seenSessReset, std::memory_order_relaxed);
         pLive.store(1, std::memory_order_relaxed);
-        seq.fetch_add(1, std::memory_order_release);
+        seq.store(s + 2u, std::memory_order_release);
     }
 
     void resetPeaks() {
@@ -273,6 +277,39 @@ struct QuantapTimingAcc {
             threadNs += ns;
         }
         if (threadNsHint > threadNs) threadNs = threadNsHint;
+        threadSumNs += threadNs;
+        if (threadNs > threadMaxNs) threadMaxNs = threadNs;
+        if (threadNs > threadSessMaxNs) threadSessMaxNs = threadNs;
+        if (periodNs > 0 && threadNs > periodNs) overBudget += 1;
+        if (sampledQ != 0) {
+            if (haveQ == 0) {
+                qSum = inFrames;
+                qMin = inFrames;
+                qMax = inFrames;
+                haveQ = 1;
+            } else {
+                qSum += inFrames;
+                if (inFrames < qMin) qMin = inFrames;
+                if (inFrames > qMax) qMax = inFrames;
+            }
+        }
+        calls += 1;
+    }
+
+    void addSingleStageCall(int stage, uint64_t ns, int64_t inFrames, int sampledQ) QUANTAP_RT {
+        const uint32_t resetEpoch = sessResetEpoch.load(std::memory_order_relaxed);
+        if (seenSessReset != resetEpoch) {
+            seenSessReset = resetEpoch;
+            for (int i = 0; i < kTStCount; ++i) sessMaxNs[i] = maxNs[i];
+            threadSessMaxNs = threadMaxNs;
+        }
+        uint64_t threadNs = 0;
+        if (stage >= 0 && stage < kTStCount && quantap_timing_stage_is_cpu(stage) != 0) {
+            sumNs[stage] += ns;
+            if (ns > maxNs[stage]) maxNs[stage] = ns;
+            if (ns > sessMaxNs[stage]) sessMaxNs[stage] = ns;
+            threadNs = ns;
+        }
         threadSumNs += threadNs;
         if (threadNs > threadMaxNs) threadMaxNs = threadNs;
         if (threadNs > threadSessMaxNs) threadSessMaxNs = threadNs;
@@ -353,6 +390,8 @@ double quantap_timing_device_safety_ms(double dacHz);
 /// HAL processor overload on the TAP aggregate (`tap` 1) or the DAC device (`tap` 0).
 void quantap_timing_note_skip(int tap) QUANTAP_RT;
 void quantap_timing_note_underrun(void) QUANTAP_RT;
+extern const bool gQuantapAudioSignpostsOptIn;
+bool quantap_audio_signposts_enabled(void) QUANTAP_RT;
 void quantap_signpost_tap_begin(void) QUANTAP_RT;
 void quantap_signpost_tap_end(void) QUANTAP_RT;
 void quantap_signpost_dsp_begin(void) QUANTAP_RT;
@@ -375,6 +414,16 @@ void quantap_timing_note(
     int64_t qSample,
     int sampledQ,
     uint64_t threadNs) QUANTAP_RT;
+
+void quantap_timing_note_single_stage(
+    QuantapTimingAcc* acc,
+    uint64_t nowNs,
+    uint64_t periodNs,
+    int blockFrames,
+    int stage,
+    uint64_t stageNs,
+    int64_t qSample,
+    int sampledQ) QUANTAP_RT;
 
 void quantap_timing_dsp_note(
     QuantapTimingAcc* acc,

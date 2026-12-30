@@ -114,8 +114,8 @@ void resetCadenceTight(QuantapGridHunt* hunt) {
 
 void creditCleanGoodSamples(QuantapGridHunt* hunt, int frames) {
     if (hunt == nullptr || frames <= 0) return;
-    if (hunt->goodSamples > INT_MAX - frames)
-        hunt->goodSamples = INT_MAX;
+    if (hunt->goodSamples > quantap::pcm::kInt32Max - frames)
+        hunt->goodSamples = quantap::pcm::kInt32Max;
     else
         hunt->goodSamples += frames;
 }
@@ -124,7 +124,7 @@ int snappedIoprocFrames(int rawFrames) {
     const int q = quantapTapIOProcFrames;
     if (rawFrames <= 0 || q <= 0) return 0;
     long long snapped = (((long long)rawFrames + q - 1) / q) * q;
-    if (snapped > INT_MAX) snapped = INT_MAX;
+    if (snapped > quantap::pcm::kInt32Max) snapped = quantap::pcm::kInt32Max;
     return (int)snapped;
 }
 

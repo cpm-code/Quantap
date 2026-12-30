@@ -26,10 +26,10 @@ if [[ -z "${QUANTAP_TEST_LOAD_POLL_SEC:-}" ]]; then
   QUANTAP_TEST_LOAD_POLL_SEC=2
 fi
 if [[ -z "${QUANTAP_TEST_LOAD_WINDOW_SEC:-}" ]]; then
-  QUANTAP_TEST_LOAD_WINDOW_SEC=20
+  QUANTAP_TEST_LOAD_WINDOW_SEC=10
 fi
 if [[ -z "${QUANTAP_TEST_LOAD_STALE_SEC:-}" ]]; then
-  QUANTAP_TEST_LOAD_STALE_SEC=15
+  QUANTAP_TEST_LOAD_STALE_SEC=20
 fi
 if [[ -z "${QUANTAP_TEST_MEM_RESERVE_MB:-}" ]]; then
   QUANTAP_TEST_MEM_RESERVE_MB=2048
@@ -38,7 +38,7 @@ export QUANTAP_TEST_SAFE_WIDTH QUANTAP_TEST_LOAD_HEADROOM
 export QUANTAP_TEST_LOAD_WAIT_SEC QUANTAP_TEST_LOAD_POLL_SEC
 export QUANTAP_TEST_LOAD_WINDOW_SEC QUANTAP_TEST_LOAD_STALE_SEC QUANTAP_TEST_MEM_RESERVE_MB
 if [[ -z "${QUANTAP_TEST_LOAD_SAMPLE_GAP_SEC:-}" ]]; then
-  QUANTAP_TEST_LOAD_SAMPLE_GAP_SEC=2
+  QUANTAP_TEST_LOAD_SAMPLE_GAP_SEC=5
 fi
 
 quantap_ncpu() {
@@ -311,6 +311,27 @@ quantap_run_width() {
   echo "$width"
 }
 
+# Non-deadline sanitizer runs can use all free cores after headroom (no 4-shard cap).
+quantap_sanitizer_run_width() {
+  local partition="$1"
+  local width
+  if [[ $# -ge 3 ]]; then
+    width="$(quantap_budget "$2" "$3")"
+  else
+    width="$(quantap_budget "$(quantap_ncpu)" "$(quantap_load_ceil)")"
+  fi
+  if [[ -n "${QUANTAP_TEST_RUN_WIDTH:-}" && "$QUANTAP_TEST_RUN_WIDTH" -lt "$width" ]]; then
+    width="$QUANTAP_TEST_RUN_WIDTH"
+  fi
+  if [[ "$width" -gt "$partition" ]]; then
+    width="$partition"
+  fi
+  if [[ "$width" -lt 1 ]]; then
+    width=1
+  fi
+  echo "$width"
+}
+
 # "concurrent_jobs xcode_jobs". xcode_jobs is 0 when the compile must wait.
 # The timing stage takes the safe width first. xcodebuild takes every free core:
 # the shards are short and not deadline-gated, and a build started narrow stays
@@ -428,6 +449,8 @@ quantap_schedule_self_test() {
   _tl_expect 1 quantap_shard_partition 1
   _tl_expect 8 quantap_shard_partition 32
   _tl_expect 4 quantap_run_width 8 10 0
+  _tl_expect 8 quantap_sanitizer_run_width 8 10 0
+  _tl_expect 4 quantap_sanitizer_run_width 8 10 4
   _tl_expect 1 quantap_run_width 8 10 9
   _tl_expect 2 quantap_run_width 2 10 0
 

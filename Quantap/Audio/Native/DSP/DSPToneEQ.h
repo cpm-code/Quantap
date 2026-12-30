@@ -264,13 +264,17 @@ double quantap_tone_interp_db(
     int nodes,
     double queryHz);
 
-/// Minimum-phase GraphicEQ: 2048 taps at 44.1/48 kHz, doubling per octave up to 32768 (bad rates -> 2048).
+/// GraphicEQ taps: positive `sampleRate` = min-phase (2048..32768); negative `sampleRate` = linear-phase (8192..131072). Bad/zero rates return 2048.
 int quantap_tone_graphic_tap_count_for_rate(double sampleRate);
 int quantap_tone_graphic_tap_count(void);
 #if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_tone_graphic_max_tap_count(void);
 #endif
-/// Writes the minimum-phase IR. Returns 1 on success. On FFT or non-finite failure, zeros `ir` and returns 0.
+/// Synthesizes EQ FIR into `ir` (must hold `quantap_tone_graphic_tap_count_for_rate(rate)` doubles):
+/// - `nodes > 0`, `sampleRate > 0`: min-phase GraphicEQ from `(hz, db)`.
+/// - `nodes > 0`, `sampleRate < 0`: linear-phase Type I odd-length GraphicEQ (Kaiser beta=8.0).
+/// - `nodes < 0`, `db == NULL`: linear-phase Type I PEQ from `-nodes` packed SOS sections in `hz`; `ir` must hold `tap_count(-fabs(sampleRate))` doubles.
+/// Returns 1 on success. On FFT or non-finite failure, zeros `ir` and returns 0.
 int quantap_tone_graphic_make(
     const double* _Nullable hz,
     const double* _Nullable db,

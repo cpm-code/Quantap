@@ -2,6 +2,7 @@
 
 #include "UPnPControlBridge.h"
 #include "UPnPBridge.h"
+#include "QuantapDither.hpp"
 #include "SerialQueueSources.hpp"
 
 #include <dispatch/dispatch.h>
@@ -16,7 +17,7 @@
 
 struct QuantapDMRState {
     std::atomic<bool> alive{true};
-    dispatch_queue_t queue = nullptr;
+    quantap::support::OwnedSerialQueue queue;
     std::mutex callbackLock;
     QuantapDMRRendererEventFn eventFn = nullptr;
     void* ctx = nullptr;
@@ -30,6 +31,9 @@ struct QuantapDMRState {
     std::vector<uint8_t> carry;
     std::vector<uint8_t> carryScratch;
     std::vector<uint8_t> pauseHold;
+    std::mutex emitLock;
+    std::vector<uint8_t> emitScratch;
+    quantap::HPTPDF emitDither{0x444D5231u};
     void* pausedPull = nullptr;
     int bytesPerFrame = 4;
     int lpcmBigEndianBps = 0;
@@ -54,12 +58,7 @@ struct QuantapDMRState {
     QuantapDMRState() = default;
     QuantapDMRState(const QuantapDMRState&) = delete;
     QuantapDMRState& operator=(const QuantapDMRState&) = delete;
-    ~QuantapDMRState() {
-        if (queue != nullptr) {
-            dispatch_release(queue);
-            queue = nullptr;
-        }
-    }
+    ~QuantapDMRState() = default;
 };
 
 struct QuantapDMRRenderer {
@@ -131,6 +130,14 @@ int startPull(const std::shared_ptr<QuantapDMRState>& state, const std::string& 
 
 int pcmBytesPerSample(int bits, int bytesPerFrame, int channels);
 void applyVolume(uint8_t* data, size_t len, int bytesPerSample, int32_t volume, int32_t muted);
+void applyVolume(
+    uint8_t* data,
+    size_t len,
+    int bytesPerSample,
+    int channels,
+    int32_t volume,
+    int32_t muted,
+    quantap::HPTPDF* dither);
 void preparePCMEmit(
     const uint8_t* src,
     size_t len,
@@ -140,6 +147,7 @@ void preparePCMEmit(
     int channels,
     int32_t volume,
     int32_t muted,
+    quantap::HPTPDF* dither,
     std::vector<uint8_t>* owned,
     const uint8_t** outPtr);
 

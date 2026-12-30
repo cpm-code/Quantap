@@ -406,4 +406,114 @@ final class DoPHotplugAndVolumeCombinationTests {
         #expect(snapAfterStop.doneTicket > ticketBeforeStop)
         #expect(abs(snapAfterStop.volumeGain - expectedGain) < 1e-5)
     }
+
+    @Test func mutedDSPSoftwareVolumeForcesZeroPCMGainInDACVolumeRequest() {
+        let session = makeDoPSession()
+        defer {
+            session.localLibrary.stop()
+            session.http.stop()
+            quantap_source_to_sink_test_clear_slots()
+        }
+
+        session.setUpsamplingEnabled(true, persist: false)
+        session.volume.hardwareVolumeAvailable = false
+        session.volume.outputVolumeMode = .software
+        session.volume.outputVolumeSafetyPercent = 100
+        session.volume.outputVolume = 0.65
+        session.volume.outputMuted = true
+        #expect(session.volume.usesDSPSoftwareVolume)
+
+        let mutedReq = session.volume.dacVolumeRequest(allowClientRestart: false)
+        #expect(mutedReq.muted == 1)
+        #expect(mutedReq.pcmGain == 0.0)
+
+        session.volume.outputMuted = false
+        let liveReq = session.volume.dacVolumeRequest(allowClientRestart: false)
+        #expect(liveReq.muted == 0)
+        #expect(abs(liveReq.pcmGain - 1.0) < 1e-6)
+    }
+
+    @Test func dopFormatSwitchFallbackToPCMRecordsGenerationAndStartsNonDoP() async {
+        let session = makeDoPSession()
+        defer {
+            session.localLibrary.stop()
+            session.http.stop()
+            quantap_source_to_sink_test_clear_slots()
+        }
+
+        let formatSwitchPending = Mutex(true)
+        let startDoPCalls = Mutex<[Bool]>([])
+        let lib = session.localLibrary
+        lib.fileBridge = FilePlaybackControlBridge(
+            start: { _, _, _, _, _, _, _, _, dopEnabled, _, _, _ in
+                startDoPCalls.withLock { $0.append(dopEnabled) }
+                formatSwitchPending.withLock { $0 = false }
+                return true
+            },
+            stop: {},
+            setPaused: { _ in },
+            seek: { _ in true },
+            reconfigure: { _, _, _, _, _ in true },
+            advanceFormatSwitch: { _, _, _ in false },
+            setNext: { _, _, _, _ in true },
+            status: {
+                let pending = formatSwitchPending.withLock { $0 }
+                return LocalFilePlaybackStatus(
+                    active: true,
+                    paused: false,
+                    formatSwitchPending: pending,
+                    reachedEOF: false,
+                    sampleRate: 44_100,
+                    currentFrame: 0,
+                    totalFrames: 44_100 * 60,
+                    transitionGen: 0,
+                    isDoP: false
+                )
+            }
+        )
+
+        let pcmItem = LocalQueueItem(
+            url: URL(fileURLWithPath: "/music/first.flac"),
+            info: LocalAudioFileInfo(sampleRate: 44_100, bitsPerSample: 16, channels: 2, totalFrames: 44_100 * 60, codec: "FLAC")
+        )
+        let dsdItem = makeDSDItem()
+        lib.queue = [pcmItem, dsdItem]
+        lib.currentIndex = 0
+        let pcmCfg = DownstreamPlaybackConfig(outputDevice: 77, endpointBits: 24, dspOn: false, multiplier: 1, dopEnabled: false)
+        lib.setPlaybackActive(playing: true, paused: false, config: pcmCfg)
+        session.playbackEngine.switchSource(to: .localFiles)
+
+        let beforeFallbackGen = lib.dopFallbackGeneration
+        lib.pollPlaybackStatus()
+        await lib.formatSwitchTask?.value
+        await waitForFileControl(lib)
+
+        #expect(lib.currentIndex == 1)
+        #expect(!lib.isDoPActive)
+        #expect(lib.dopFallbackGeneration != beforeFallbackGen)
+        #expect(startDoPCalls.withLock { $0 } == [false])
+    }
+
+    @Test func refreshHardwareVolumeSupportAdvancesProbeGenerationAndClearsOnZeroDevice() {
+        let session = makeDoPSession()
+        defer {
+            session.localLibrary.stop()
+            session.http.stop()
+            quantap_source_to_sink_test_clear_slots()
+        }
+
+        let g0 = session.volume.hardwareProbeGeneration
+        session.volume.refreshHardwareVolumeSupport()
+        let g1 = session.volume.hardwareProbeGeneration
+        #expect(g1 == g0 &+ 1)
+
+        session.volume.refreshHardwareVolumeSupport()
+        let g2 = session.volume.hardwareProbeGeneration
+        #expect(g2 == g1 &+ 1)
+
+        session.devices.setSelectedMonitorID(0)
+        session.volume.refreshHardwareVolumeSupport()
+        #expect(session.volume.hardwareProbeGeneration == g2 &+ 1)
+        #expect(!session.volume.hardwareVolumeAvailable)
+    }
 }

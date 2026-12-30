@@ -14,22 +14,18 @@ void deinterleavePlanarInt16RT(
     auto* L = reinterpret_cast<int16_t*>(left);
     auto* R = reinterpret_cast<int16_t*>(right);
     int i = 0;
-    int32x4_t maxL = vdupq_n_s32(0);
-    int32x4_t maxR = vdupq_n_s32(0);
+    uint16x8_t maxL = vdupq_n_u16(0);
+    uint16x8_t maxR = vdupq_n_u16(0);
     for (; i + 8 <= got; i += 8) {
-        int16x8x2_t z = vld2q_s16(src + i * 2);
+        const int16x8x2_t z = vld2q_s16(src + i * 2);
         vst1q_s16(L + i, z.val[0]);
         vst1q_s16(R + i, z.val[1]);
-        int32x4_t a0 = vabsq_s32(vmovl_s16(vget_low_s16(z.val[0])));
-        int32x4_t a1 = vabsq_s32(vmovl_s16(vget_high_s16(z.val[0])));
-        int32x4_t b0 = vabsq_s32(vmovl_s16(vget_low_s16(z.val[1])));
-        int32x4_t b1 = vabsq_s32(vmovl_s16(vget_high_s16(z.val[1])));
-        maxL = vmaxq_s32(maxL, vmaxq_s32(a0, a1));
-        maxR = vmaxq_s32(maxR, vmaxq_s32(b0, b1));
+        maxL = quantap::pcm::accumulateAbsPeakS16x8(maxL, z.val[0]);
+        maxR = quantap::pcm::accumulateAbsPeakS16x8(maxR, z.val[1]);
     }
     if (i > 0) {
-        peakL = std::max(peakL, vmaxvq_s32(maxL));
-        peakR = std::max(peakR, vmaxvq_s32(maxR));
+        peakL = std::max(peakL, quantap::pcm::horizontalPeakU16x8(maxL));
+        peakR = std::max(peakR, quantap::pcm::horizontalPeakU16x8(maxR));
     }
     for (; i < got; i++) {
         const int16_t lv = src[i * 2];

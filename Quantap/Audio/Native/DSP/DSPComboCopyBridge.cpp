@@ -292,10 +292,12 @@ void paintLive(const QuantapDSPExplainerFacts& f, QuantapDSPComboCopyPresentatio
     if (f.toneABBypass != 0) {
         addPara(out, "PEQ Bypass — curve stays loaded but is bypassed on System B.");
     } else if (f.toneShaping != 0) {
+        const char* badge = (f.toneShaping == 3) ? "IR" : (f.toneShaping == 2) ? "GEQ"
+                                                                               : "PEQ";
         char trim[16];
         dspExplainerTrimCaption(trim, sizeof(trim), f.trimDb);
         char line[256];
-        (void)formatInto(line, "Room / Headphones PEQ is on at Source rate (trim {}), then the interpolator. Linked L/R. Independent of any player EQ.", trim);
+        (void)formatInto(line, "Room / Headphones {} is on at Source rate (trim {}), then the interpolator. Linked L/R. Independent of any player EQ.", badge, trim);
         addPara(out, line);
     }
 }

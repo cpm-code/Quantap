@@ -584,7 +584,7 @@ extension DSPParametricEQTests {
         let design = DSPToneDesign.make(curve: curve, sampleRate: StreamFormat.dvdRate)
         #expect(!design.bypass)
         #expect(design.kindLabel == "linear-peq")
-        #expect(design.graphicIR.count == DSPToneGraphicKernel.tapCount(sampleRate: StreamFormat.dvdRate) - 1)
+        #expect(design.graphicIR.count == DSPToneGraphicKernel.tapCount(sampleRate: StreamFormat.dvdRate, linearPhase: true) - 1)
         #expect(design.graphicIR.count % 2 == 1)
 
         // Verify linear-phase symmetry of the synthesized Type I odd-length FIR.
@@ -632,7 +632,7 @@ extension DSPParametricEQTests {
             let d = DSPToneDesign.make(curve: curve, sampleRate: rate)
             #expect(d.kindLabel == "linear-peq")
             let len = d.graphicIR.count
-            #expect(len == DSPToneGraphicKernel.tapCount(sampleRate: rate) - 1)
+            #expect(len == DSPToneGraphicKernel.tapCount(sampleRate: rate, linearPhase: true) - 1)
             #expect(len % 2 == 1)
             for i in 0..<(len / 2) {
                 #expect(abs(d.graphicIR[i] - d.graphicIR[len - 1 - i]) < 1e-12)
@@ -676,14 +676,15 @@ extension DSPParametricEQTests {
         // End-to-end audio processing through DSPParametricEQ with linear-peq.
         let eq = DSPParametricEQ(sampleRate: StreamFormat.dvdRate)
         eq.adopt(design: design)
-        var outL = [Double](repeating: 0, count: 4_096)
-        var outR = [Double](repeating: 0, count: 4_096)
-        for i in 0..<4_096 {
+        let nFrames = 12_288
+        var outL = [Double](repeating: 0, count: nFrames)
+        var outR = [Double](repeating: 0, count: nFrames)
+        for i in 0..<nFrames {
             let s = 0.25 * sin(2.0 * Double.pi * 1_000.0 * Double(i) / StreamFormat.dvdRate)
             outL[i] = s
             outR[i] = s
         }
-        eq.process(left: &outL, right: &outR, frames: 4_096)
+        eq.process(left: &outL, right: &outR, frames: nFrames)
         let allLFinite = outL.allSatisfy(\.isFinite)
         let allRFinite = outR.allSatisfy(\.isFinite)
         #expect(allLFinite)
@@ -718,7 +719,7 @@ extension DSPParametricEQTests {
         #expect(!graphicLinDesign.bypass)
         #expect(graphicLinDesign.kindLabel == "linear-graphic")
         let gn = graphicLinDesign.graphicIR.count
-        #expect(gn == DSPToneGraphicKernel.tapCount(sampleRate: StreamFormat.dvdRate) - 1)
+        #expect(gn == DSPToneGraphicKernel.tapCount(sampleRate: StreamFormat.dvdRate, linearPhase: true) - 1)
         #expect(gn % 2 == 1)
         for i in 0..<(gn / 2) {
             #expect(abs(graphicLinDesign.graphicIR[i] - graphicLinDesign.graphicIR[gn - 1 - i]) < 1e-12)

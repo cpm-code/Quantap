@@ -43,7 +43,8 @@ void DACControl::holdOrReleaseHardwarePCM(uint64_t ticket, float holdGain, int d
         (mHaveVolumeRequest != 0 &&
          quantap_dac_volume_request_mutes_output(mLastVolumeReq.mutesDigitalGain, mEgressAccepting) != 0)) {
         mPCMReleaseAttempts = 0;
-        snapGain(0.f, mDoneTicket);
+        mPCMReleaseDueNs = 0;
+        snapGain(0.f, ticket);
         return;
     }
     if (quantap_volume_slider_is_silent(mAnalogScalar, mAnalogMuted != 0) != 0) {
@@ -120,36 +121,18 @@ void DACControl::setVolume(const QuantapDACVolumeRequest& req, uint64_t ticket) 
         mLastLoggedVolumeMode = req.mode;
     }
     if (req.mode == quantapDACVolumeSoftware) {
+        if (quantap::dac::isDoPPassthrough(mDeadline)) {
+            applyDoPVolume(req, ticket, true);
+            return;
+        }
         mAnalogOwned = 0;
         mPCMReleaseAttempts = 0;
         mPCMReleaseDueNs = 0;
         mAnalogScalar = quantap_volume_clamp_unit_gain(req.scalar);
         mAnalogMuted = req.muted;
-        const float heard =
-            quantap_volume_slider_is_silent(mAnalogScalar, mAnalogMuted) != 0 ? 0.f : req.pcmGain;
+        const float heard = resolvedSoftwareGain(req);
         noteVolumeGain(heard);
-        if (quantap::dac::isDoPPassthrough(mDeadline)) {
-            if (mDeadline != nullptr) {
-                mDeadline->softBalance.store(0, std::memory_order_release);
-            }
-            const bool dopMute = quantap::dac::dopShouldMute(req, mAnalogMuted, mEgressAccepting);
-            publishSnapshot();
-            snapGain(dopMute ? 0.f : 1.f, ticket);
-            if (mDevice != 0 && mVolume.setUnity() == 0) {
-                mAnalogParkedAtUnity = 1;
-            }
-            if (req.hasPan != 0) {
-                mVolume.setPan(req.balance);
-            }
-            noteObservedChipDb();
-            syncVolumeWatch();
-            publishSnapshot();
-            return;
-        }
-        if (mDeadline != nullptr) {
-            const int32_t softBal = req.hasPan == 0 ? std::clamp(req.balance, -50, 50) : 0;
-            mDeadline->softBalance.store(softBal, std::memory_order_release);
-        }
+        syncSoftBalance(req);
         if (muteNow == 0 && mDevice != 0 && mAnalogParkedAtUnity == 0 &&
             mEgressAccepting != 0 && mGainTarget > 0.f) {
             // Handoff order prevents full-scale burst if chip is still attenuated.
@@ -167,18 +150,18 @@ void DACControl::setVolume(const QuantapDACVolumeRequest& req, uint64_t ticket) 
                 mAnalogParkedAtUnity = 1;
             }
         }
-        if (req.hasPan != 0) {
-            mVolume.setPan(req.balance);
-        }
+        applyHardwarePan(req);
         noteObservedChipDb();
         syncVolumeWatch();
         publishSnapshot();
         return;
     }
-    mAnalogOwned = 1;
-    if (mDeadline != nullptr) {
-        mDeadline->softBalance.store(0, std::memory_order_release);
+    if (quantap::dac::isDoPPassthrough(mDeadline)) {
+        applyDoPVolume(req, ticket, true);
+        return;
     }
+    mAnalogOwned = 1;
+    syncSoftBalance(req);
     mAnalogScalar = quantap_volume_clamp_unit_gain(req.scalar);
     mAnalogMuted = req.muted;
     float db = 0;
@@ -191,11 +174,9 @@ void DACControl::setVolume(const QuantapDACVolumeRequest& req, uint64_t ticket) 
     if (muteNow != 0) {
         noteVolumeGain(quantap_dac_volume_bit_perfect_pcm_gain());
         snapGain(0.f, ticket);
-        if (req.hasPan != 0) {
-            mVolume.setPan(req.balance);
-        }
+        applyHardwarePan(req);
         const int safe = mVolume.safeToReleasePCM(mAnalogScalar, req.rangeLoDb, req.rangeHiDb) ? 1 : 0;
-        if (!quantap::dac::isDoPPassthrough(mDeadline) && safe == 0 && mAnalogMuted == 0) {
+        if (safe == 0 && mAnalogMuted == 0) {
             mPCMReleaseAttempts = 1;
             mPCMReleaseDueNs =
                 mClock.nowNs() + static_cast<uint64_t>(quantap_local_dac_pcm_release_retry_seconds() * 1e9);
@@ -205,9 +186,7 @@ void DACControl::setVolume(const QuantapDACVolumeRequest& req, uint64_t ticket) 
         return;
     }
     holdOrReleaseHardwarePCM(ticket, req.pcmGain, fromSoftware);
-    if (req.hasPan != 0) {
-        mVolume.setPan(req.balance);
-    }
+    applyHardwarePan(req);
     noteObservedChipDb();
     syncVolumeWatch();
 }
@@ -238,6 +217,7 @@ void DACControl::servicePCMRelease() {
         (mHaveVolumeRequest != 0 &&
          quantap_dac_volume_request_mutes_output(mLastVolumeReq.mutesDigitalGain, mEgressAccepting) != 0)) {
         mPCMReleaseAttempts = 0;
+        mPCMReleaseDueNs = 0;
         snapGain(0.f, mDoneTicket);
         return;
     }
@@ -574,8 +554,16 @@ void DACControl::apply(const QuantapControlCommand& command) {
         } else {
             quantap_dac_deadline_release(deadline);
         }
-        bind(command.device);
+        if (mDeadline != nullptr) {
+            if (mHaveVolumeRequest != 0) {
+                syncSoftBalance(mLastVolumeReq);
+            } else {
+                mDeadline->softBalance.store(0, std::memory_order_release);
+            }
+        }
+        // Sync the newly bound deadline's accepting state before bind() applies stored volume/mute.
         syncReopenedOutput();
+        bind(command.device);
         completeTicket(command.token);
         break;
     }

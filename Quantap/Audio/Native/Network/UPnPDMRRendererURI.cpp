@@ -16,11 +16,7 @@ extern "C" {
 
 QuantapDMRRenderer* quantap_dmr_renderer_create(dispatch_queue_t queue, QuantapDMRRendererEventFn eventFn, void* ctx) {
     auto r = std::make_unique<QuantapDMRRenderer>();
-    if (queue != nullptr) {
-        dispatch_retain(queue);
-        quantap::support::tagSerialQueue(queue);
-    }
-    r->state->queue = queue;
+    r->state->queue.retain(queue);
     r->state->eventFn = eventFn;
     r->state->ctx = ctx;
     return r.release();
@@ -36,8 +32,8 @@ void quantap_dmr_renderer_destroy(QuantapDMRRenderer* renderer) {
         s->ctx = nullptr;
     }
     quantap_dmr::stopPull(s);
-    if (s->queue != nullptr && s->queue != dispatch_get_main_queue()) {
-        quantap::support::drainSerialQueue(s->queue);
+    if (s->queue.get() != nullptr && s->queue.get() != dispatch_get_main_queue()) {
+        s->queue.drain();
     }
     auto owned = std::unique_ptr<QuantapDMRRenderer>(renderer);
 }

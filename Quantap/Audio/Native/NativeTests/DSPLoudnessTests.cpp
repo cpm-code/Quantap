@@ -301,6 +301,31 @@ void testDSPBlockGainBalancePrimeLinearRampAndDCBlocker() {
     QUANTAP_NATIVE_EXPECT(errDb < 0.001);
 }
 
+void testDSPBlockPreOutGainPeaksPreserved() {
+    QuantapDSPBlock blk;
+    blk.sampleRate = 48000.0;
+    blk.multiplier = 1;
+    blk.outFrames = 256;
+    blk.outL.assign(256, 0.8);
+    blk.outR.assign(256, -0.4);
+    blk.outGainPrimed = 1;
+    blk.outGainL = 0.025;
+    blk.outGainR = 0.025;
+    blk.outGainTargetL = 0.025;
+    blk.outGainTargetR = 0.025;
+    blk.outGainRampLeft = 0;
+
+    float preL = 0.0f;
+    float preR = 0.0f;
+    dspBlockPreOutGainPeaksRT(&blk, 256, &preL, &preR);
+    QUANTAP_NATIVE_EXPECT(std::abs(preL - 0.8f) < 1e-6f);
+    QUANTAP_NATIVE_EXPECT(std::abs(preR - 0.4f) < 1e-6f);
+
+    dspBlockApplyOutGainRT(&blk, blk.outL.data(), blk.outR.data(), 256);
+    QUANTAP_NATIVE_EXPECT(std::abs(blk.outL[0] - 0.02) < 1e-6);
+    QUANTAP_NATIVE_EXPECT(std::abs(blk.outR[0] + 0.01) < 1e-6);
+}
+
 } // namespace
 
 QUANTAP_NATIVE_TEST_VOID(DSPLoudnessTests) {
@@ -313,4 +338,5 @@ QUANTAP_NATIVE_TEST_VOID(DSPLoudnessTests) {
     testFourBandPresenceAndHighShelfActiveAcrossRates();
     testDSP64BitGainAndBalanceUpperBitsIgnoredByLoudness();
     testDSPBlockGainBalancePrimeLinearRampAndDCBlocker();
+    testDSPBlockPreOutGainPeaksPreserved();
 }

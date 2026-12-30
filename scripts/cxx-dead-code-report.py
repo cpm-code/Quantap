@@ -379,15 +379,26 @@ def main() -> int:
     if rc != 0 or args.self_test:
         return rc
 
+    report_path = args.report or (
+        Path(os.environ["CXX_DEAD_CODE_REPORT"]) if os.environ.get("CXX_DEAD_CODE_REPORT") else None
+    )
     total, totally_unused, test_only, native_only = scan_c_exports(ROOT)
-    zero_caller_cxx, intra_tu_cxx = scan_archive_cxx_symbols(ROOT)
+    if args.fail_on_totally_unused and report_path is None:
+        zero_caller_cxx, intra_tu_cxx = [], []
+        archive_summary = "archive C++ scan skipped"
+    else:
+        zero_caller_cxx, intra_tu_cxx = scan_archive_cxx_symbols(ROOT)
+        archive_summary = (
+            f"{len(zero_caller_cxx)} zero-caller C++ candidate(s), "
+            f"{len(intra_tu_cxx)} intra-tu / external-linkage"
+        )
     swift_unused_count = len(test_only) + len(native_only)
 
     lines = [
         (
             f"cxx-dead-code: {total} C decls; {len(totally_unused)} totally unused; "
             f"{swift_unused_count} Swift-unused ({len(test_only)} test-only, {len(native_only)} native-only); "
-            f"{len(zero_caller_cxx)} zero-caller C++ candidate(s), {len(intra_tu_cxx)} intra-tu / external-linkage"
+            f"{archive_summary}"
         ),
     ]
     if totally_unused:
@@ -416,7 +427,6 @@ def main() -> int:
             lines.append(f"  ... ({len(intra_tu_cxx) - 120} more)")
 
     report_text = "\n".join(lines) + "\n"
-    report_path = args.report or (Path(os.environ["CXX_DEAD_CODE_REPORT"]) if os.environ.get("CXX_DEAD_CODE_REPORT") else None)
     if report_path is not None:
         report_path.parent.mkdir(parents=True, exist_ok=True)
         report_path.write_text(report_text, encoding="utf-8")

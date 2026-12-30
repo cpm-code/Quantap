@@ -113,6 +113,7 @@ struct DSPComboSnapshot: Equatable {
     var delaySeconds: Double
     var delayRemainingSeconds: Double
     var toneShaping: Bool = false
+    var toneKindCode: Int32 = 1
     var toneABBypass: Bool = false
     var toneTrimDb: Double = 0
     var crossfeedCode: Int32 = 0
@@ -165,7 +166,7 @@ struct DSPComboSnapshot: Equatable {
         facts.phaseMath = phaseMath.bridgeCode
         facts.hybridSplit = hybridSplit.bridgeCode
         facts.soloDelta = soloDelta ? 1 : 0
-        facts.toneShaping = toneShaping ? 1 : 0
+        facts.toneShaping = toneShaping ? max(toneKindCode, 1) : 0
         facts.toneABBypass = toneABBypass ? 1 : 0
         facts.crossfeedCode = crossfeedCode
         facts.outputBits = Int32(outputBits)

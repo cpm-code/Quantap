@@ -121,11 +121,12 @@ extension StreamSession {
         quantap_host_pipe_note_effect_clamped(didClamp)
     }
 
+    @discardableResult
     func applyPipeMode(
         _ target: PipeModeTarget,
         reason: String,
         persist: Bool = true
-    ) {
+    ) -> QuantapPipeModePlanResult {
         registerHostPipeCommitCallbacksIfNeeded()
         let flow = hostPipeCommitScratch.flow
         let callerValues = flow.beginHop(target: target, reason: reason, persist: persist)
@@ -140,7 +141,9 @@ extension StreamSession {
         quantap_pipe_mode_hop_flow(hostPipeCommitCtx())
         applyPendingHostPipePerforms()
         finishPipeModePlan(slot, reason: reason)
+        let result = slot.result.pointee
         flow.endHop(callerValues: callerValues)
+        return result
     }
 
     func pipeModeHopLiveSample(bindPlan: Bool = true) -> (QuantapPipeModeHopLiveSampleIn, String) {

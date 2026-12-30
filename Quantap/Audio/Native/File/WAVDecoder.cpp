@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <vector>
 
 namespace quantap::file {
@@ -117,6 +118,7 @@ std::unique_ptr<AudioDecoder> openWAVFile(const char* path, bool loadMetadata, b
     uint16_t channels = 0;
     uint32_t sampleRate = 0;
     uint16_t bitsPerSample = 0;
+    uint16_t validBitsPerSample = 0;
     uint16_t blockAlign = 0;
     uint64_t dataOffset = 0;
     uint64_t dataSize = 0;
@@ -167,6 +169,7 @@ std::unique_ptr<AudioDecoder> openWAVFile(const char* path, bool loadMetadata, b
             const uint32_t parsedRate = readLE32(fmt.data() + 4);
             const uint16_t parsedBlockAlign = readLE16(fmt.data() + 12);
             const uint16_t parsedBits = readLE16(fmt.data() + 14);
+            uint16_t parsedValidBits = parsedBits;
             bool parsedIsFloat = false;
             bool parsedValid = false;
             if (tag == 1) {
@@ -176,12 +179,20 @@ std::unique_ptr<AudioDecoder> openWAVFile(const char* path, bool loadMetadata, b
                 parsedIsFloat = true;
                 parsedValid = true;
             } else if (tag == 0xFFFE && toRead >= 40) {
+                const uint16_t extValidBits = readLE16(fmt.data() + 18);
                 if (isExtensiblePCM(fmt.data() + 24)) {
                     parsedIsFloat = false;
                     parsedValid = true;
                 } else if (isExtensibleFloat(fmt.data() + 24)) {
                     parsedIsFloat = true;
                     parsedValid = true;
+                }
+                if (parsedValid && extValidBits != 0) {
+                    if (extValidBits > parsedBits || (parsedIsFloat && extValidBits != 32)) {
+                        parsedValid = false;
+                    } else {
+                        parsedValidBits = extValidBits;
+                    }
                 }
             }
             if (!parsedValid) {
@@ -192,6 +203,7 @@ std::unique_ptr<AudioDecoder> openWAVFile(const char* path, bool loadMetadata, b
             sampleRate = parsedRate;
             blockAlign = parsedBlockAlign;
             bitsPerSample = parsedBits;
+            validBitsPerSample = parsedValidBits;
             isFloat = parsedIsFloat;
             haveFmt = true;
         } else if (std::memcmp(hdr, "data", 4) == 0) {
@@ -224,7 +236,9 @@ std::unique_ptr<AudioDecoder> openWAVFile(const char* path, bool loadMetadata, b
             break;
         }
         const uint64_t nextPos = bodyStart + padded;
-        if (nextPos >= fileSize || fseeko(fp, static_cast<off_t>(nextPos), SEEK_SET) != 0) {
+        if (nextPos >= fileSize ||
+            nextPos > static_cast<uint64_t>(std::numeric_limits<off_t>::max()) ||
+            fseeko(fp, static_cast<off_t>(nextPos), SEEK_SET) != 0) {
             break;
         }
     }
@@ -232,14 +246,15 @@ std::unique_ptr<AudioDecoder> openWAVFile(const char* path, bool loadMetadata, b
     const uint16_t bytesPerSample = static_cast<uint16_t>(bitsPerSample / 8);
     if (!haveFmt || !haveData || channels == 0 || (bitsPerSample % 8) != 0 ||
         bytesPerSample < 2 || bytesPerSample > 4 || (isFloat && bytesPerSample != 4) ||
-        blockAlign < channels * bytesPerSample) {
+        blockAlign < channels * bytesPerSample ||
+        validBitsPerSample == 0 || validBitsPerSample > bitsPerSample) {
         std::fclose(fp);
         return nullptr;
     }
 
     AudioFileInfo info{};
     info.sampleRate = sampleRate;
-    info.bitsPerSample = bitsPerSample;
+    info.bitsPerSample = validBitsPerSample <= 16 ? 16 : (validBitsPerSample <= 24 ? 24 : 32);
     info.channels = channels;
     info.totalFrames = blockAlign > 0 ? dataSize / blockAlign : 0;
     std::strncpy(info.codec, "WAV", sizeof(info.codec) - 1);
@@ -248,11 +263,13 @@ std::unique_ptr<AudioDecoder> openWAVFile(const char* path, bool loadMetadata, b
         return nullptr;
     }
 
-    if (fseeko(fp, static_cast<off_t>(dataOffset), SEEK_SET) != 0) {
+    if (dataOffset > static_cast<uint64_t>(std::numeric_limits<off_t>::max()) ||
+        fseeko(fp, static_cast<off_t>(dataOffset), SEEK_SET) != 0) {
         std::fclose(fp);
         return nullptr;
     }
-    return std::make_unique<PCMFileDecoder>(fp, info, std::move(meta), dataOffset, bytesPerSample, blockAlign, true, isFloat);
+    return std::make_unique<PCMFileDecoder>(
+        fp, info, std::move(meta), dataOffset, bytesPerSample, blockAlign, true, isFloat, validBitsPerSample);
 }
 
 } // namespace

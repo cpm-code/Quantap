@@ -353,4 +353,135 @@ struct SessionLibraryLifecycleTests {
         #expect(controller.isPaused)
         #expect(session.lan.dlnaStatus != .playing)
     }
+
+    @Test func reloadDefaultsDSPOnDefersLocalLibraryGainAndDeviceChangeFlushesAndMusicTapOnSyncs() async throws {
+        let control = SessionExecutionControl(manual: true, virtualClock: true)
+        control.onMainNudge = nil
+        SessionExecutionControl.activeOverride = control
+        SessionExecutionControl.activeLoopOverride.withLock { $0 = control.loop }
+        let defaults = AppSettingsStore.defaults
+        let savedKeys = [
+            StreamSession.isUpsamplingEnabledKey,
+            StreamSession.localDACEndpointByUIDKey,
+            StreamSession.outputVolumeKey,
+            StreamSession.outputBalanceKey,
+            StreamSession.outputVolumeSafetyPercentKey,
+            StreamSession.unitVolumeDACBumpKey,
+        ]
+        var snapshot: [String: Any] = [:]
+        for k in savedKeys {
+            if let v = defaults.object(forKey: k) { snapshot[k] = v }
+            defaults.removeObject(forKey: k)
+        }
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        defer {
+            session.localLibrary.stop()
+            session.pipeModeTask?.cancel()
+            session.output.armRendererURITask.cancel()
+            session.http.stop()
+            SessionExecutionControl.activeOverride = nil
+            SessionExecutionControl.activeLoopOverride.withLock { $0 = nil }
+            quantap_source_to_sink_test_clear_slots()
+            for k in savedKeys {
+                if let v = snapshot[k] { defaults.set(v, forKey: k) } else { defaults.removeObject(forKey: k) }
+            }
+        }
+
+        let dev = HALAudioDevice(id: 88, name: "Soft DAC", uid: "soft-dac-88", inputChannels: 0, outputChannels: 2)
+        session.lan.setOutputModeState(.localDAC)
+        session.lan.setSelectedRenderer(.localDAC)
+        session.devices.monitorDevices = [dev]
+        session.devices.setSelectedMonitorID(88)
+        session.devices.dacCaps = RendererCapabilities(
+            rates: [44_100, 88_200, 176_400, 352_800],
+            bitDepths: [16, 24, 32],
+            channels: 2
+        )
+        session.output.rendererCaps = session.devices.dacCaps
+        session.volume.hardwareVolumeAvailable = false
+        session.volume.outputVolumeMode = .software
+        session.volume.outputVolumeSafetyPercent = 100
+        session.volume.outputMuted = false
+        session.volume.outputVolume = 0.45
+        session.setInputSource(.localFiles)
+        session.localLibrary.persistsQueueState = false
+
+        let enteredReconf = Mutex(false)
+        let releaseReconf = Mutex(false)
+        session.localLibrary.fileBridge = FilePlaybackControlBridge(
+            start: { _, _, _, _, _, _, _, _, _, _, _, _ in true },
+            stop: {},
+            setPaused: { _ in },
+            seek: { _ in true },
+            reconfigure: { _, _, _, _, _ in
+                enteredReconf.withLock { $0 = true }
+                let deadline = Date().addingTimeInterval(0.5)
+                while !releaseReconf.withLock({ $0 }), Date() < deadline {
+                    Thread.sleep(forTimeInterval: 0.002)
+                }
+                return true
+            },
+            advanceFormatSwitch: { _, _, _ in true },
+            setNext: { _, _, _, _ in true },
+            status: {
+                LocalFilePlaybackStatus(
+                    active: true, paused: false, formatSwitchPending: false, reachedEOF: false,
+                    sampleRate: 44_100, currentFrame: 0, totalFrames: 44_100, transitionGen: 0
+                )
+            }
+        )
+        let info = LocalAudioFileInfo(sampleRate: 44_100, bitsPerSample: 24, channels: 2, totalFrames: 44_100, codec: "FLAC")
+        session.localLibrary.queue = [LocalQueueItem(url: URL(fileURLWithPath: "/reload-on.flac"), info: info)]
+        session.setUpsamplingEnabled(false, persist: false)
+        session.localLibrary.startQueueItem(at: 0)
+        await session.localLibrary.startTask?.value
+        session.volume.applyOutputVolume(allowClientRestart: false)
+        _ = control.loop.pump()
+        let lowGain = session.volume.localDACHoldGain
+        #expect(lowGain > 0.0 && lowGain < 0.9)
+        #expect(abs(DACControlSnapshotBridge.read(session.output.sourceToSinkControlLoop()).volumeGain - lowGain) < 1e-5)
+
+        // 1. reloadListeningDefaultsFromStore() turning DSP OFF -> ON must NOT raise DAC gain to 1.0 before reconfigure finishes.
+        defaults.set(true, forKey: StreamSession.isUpsamplingEnabledKey)
+        session.reloadListeningDefaultsFromStore()
+        _ = control.loop.pump()
+        #expect(session.dsp.isUpsamplingEnabled)
+        #expect(session.localLibrary.pendingDeferredVolumeSync)
+        #expect(DACControlSnapshotBridge.read(session.output.sourceToSinkControlLoop()).volumeGain < 0.95)
+
+        for _ in 0..<40 where !enteredReconf.withLock({ $0 }) {
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        releaseReconf.withLock { $0 = true }
+        await session.localLibrary.reconfigureTask?.value
+        _ = control.loop.pump()
+        #expect(!session.localLibrary.pendingDeferredVolumeSync)
+        #expect(abs(DACControlSnapshotBridge.read(session.output.sourceToSinkControlLoop()).volumeGain - 1.0) < 1e-5)
+
+        // 2. noteStoppedForDeviceChange() must flush any pending deferred volume sync.
+        var staleReq = session.volume.dacVolumeRequest(allowClientRestart: false)
+        staleReq.pcmGain = lowGain
+        session.volume.postSourceToSinkVolumeRequest(&staleReq)
+        _ = control.loop.pump()
+        session.localLibrary.pendingDeferredVolumeSync = true
+        session.localLibrary.noteStoppedForDeviceChange()
+        _ = control.loop.pump()
+        #expect(!session.localLibrary.pendingDeferredVolumeSync)
+        #expect(abs(DACControlSnapshotBridge.read(session.output.sourceToSinkControlLoop()).volumeGain - 1.0) < 1e-5)
+
+        // 3. Apple Music Tap applyPipeModeChange(dspOn: true) must sync DAC to 1.0 even when applyPipeMode short-circuits.
+        session.setInputSource(.appleMusic)
+        session.dsp.setIsUpsamplingEnabled(false)
+        session.volume.outputVolume = 0.45
+        let expectedAppleMusicLowGain = session.volume.localDACHoldGain
+        session.volume.applyOutputVolume(allowClientRestart: false)
+        _ = control.loop.pump()
+        #expect(abs(DACControlSnapshotBridge.read(session.output.sourceToSinkControlLoop()).volumeGain - expectedAppleMusicLowGain) < 1e-5)
+        session.pipeMode = .mixTimesLReady
+        session.playbackEngine.applyPipeModeChange(dspOn: true, reason: "test-short-circuit", persist: false, postControlSettings: false)
+        session.pipeModeTask?.cancel()
+        _ = control.loop.pump()
+        #expect(session.dsp.isUpsamplingEnabled)
+        #expect(abs(DACControlSnapshotBridge.read(session.output.sourceToSinkControlLoop()).volumeGain - 1.0) < 1e-5)
+    }
 }

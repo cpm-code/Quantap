@@ -196,11 +196,24 @@ bool halResolveRestorePlaybackGain(Slot* slot, float* outGain, bool* outMuted) {
     if (slot == nullptr) {
         return false;
     }
+    uint64_t loudnessCode = 0;
+    {
+        std::lock_guard<std::mutex> lock(slot->stagedDSP.mu);
+        loudnessCode = slot->dspLive.loudnessCode;
+    }
+    const uint64_t softVolCode = (loudnessCode >> 32) & 0xFFFFULL;
     QuantapDACVolumeRequest req{};
     const int have = slot->control != nullptr ? quantap_control_dac_copy_last_volume(slot->control, &req) : 0;
-    const bool muted = (have != 0 && req.muted != 0);
+    const bool dspSoftVolPath = slot->settings.dspOn != 0 && slot->hal.dspRun != nullptr &&
+                                have != 0 && req.mode == quantapDACVolumeSoftware;
+    const bool muted = (have != 0 && req.muted != 0) || (dspSoftVolPath && softVolCode == 1);
+    // Avoid a transient -2x dB dip when DSP owns 64-bit software volume before MainActor raises DAC gain.
+    const bool dspOwnsSoftVol = dspSoftVolPath && softVolCode >= 2;
     // USB volumeGain is bit-perfect 1; avoid full-level burst while chip is at 0 dB.
-    const float gain = muted ? 0.0f : (have != 0 ? quantap_volume_clamp_unit_gain(req.pcmGain) : halVolumeGain(slot));
+    const float gain = muted ? 0.0f
+                             : (dspOwnsSoftVol
+                                    ? 1.0f
+                                    : (have != 0 ? quantap_volume_clamp_unit_gain(req.pcmGain) : halVolumeGain(slot)));
     if (outMuted != nullptr) *outMuted = muted;
     if (outGain != nullptr) *outGain = gain;
     return true;
@@ -219,11 +232,12 @@ void halRestorePlaybackGain(Slot* slot, const char* why) {
     }
     auto* deadline = slot->hal.deadline;
     if (slot->hal.dopPassthrough != 0) {
+        const float dopGain = halDoPShouldMute(slot) ? 0.0f : 1.0f;
         if (deadline != nullptr) {
-            quantap_dac_deadline_snap_gain(deadline, 1.0f);
+            quantap_dac_deadline_snap_gain(deadline, dopGain);
         }
         if (slot->control != nullptr) {
-            quantap_control_dac_resume(slot->control, 1.0f);
+            quantap_control_dac_resume(slot->control, dopGain);
         }
         return;
     }

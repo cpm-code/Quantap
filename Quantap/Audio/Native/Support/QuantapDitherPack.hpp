@@ -20,15 +20,30 @@ inline double finiteOrZero(double x) {
     return std::isfinite(x) ? x : 0.0;
 }
 
+template <bool RestoreExact, int OutBytes>
 inline int32x2_t packPair(
+    float64x2_t rawX,
     float64x2_t x,
     float64x2_t d,
     float64x2_t scale,
     float64x2_t minv,
     float64x2_t maxv,
     bool shiftLeft8) {
-    const float64x2_t y = vminq_f64(
-        vmaxq_f64(vrndaq_f64(vaddq_f64(vmulq_f64(x, scale), d)), minv), maxv);
+    const float64x2_t s = vmulq_f64(x, scale);
+    float64x2_t y = vminq_f64(vmaxq_f64(vrndaq_f64(vaddq_f64(s, d)), minv), maxv);
+    if constexpr (RestoreExact) {
+        const float64x2_t vOne = vdupq_n_f64(1.0);
+        const uint64x2_t inRange = vcleq_f64(vabsq_f64(rawX), vOne);
+        const uint64x2_t exactMask = vandq_u64(inRange, vceqq_f64(s, vrndq_f64(s)));
+        float64x2_t exactY = vminq_f64(vmaxq_f64(s, minv), maxv);
+        if constexpr (OutBytes >= 3) {
+            // +1.0f hits the 16-bit exact check (32767 << 8) before 24-bit clamping (8388607).
+            if (OutBytes == 3 || shiftLeft8) {
+                exactY = vbslq_f64(vceqq_f64(rawX, vOne), vdupq_n_f64(quantap::pcm::kInt16In24MaxD), exactY);
+            }
+        }
+        y = vbslq_f64(exactMask, exactY, y);
+    }
     int32x2_t w = vmovn_s64(vcvtq_s64_f64(y));
     if (shiftLeft8) {
         w = vshl_n_s32(w, 8);
@@ -48,7 +63,7 @@ inline void writePair(int32_t left, int32_t right, int bytes, uint8_t*& p) {
     p += 2 * bytes;
 }
 
-template <typename Sample, int OutBytes>
+template <typename Sample, int OutBytes, bool RestoreExact = false>
 inline void packStridedFixed(
     uint32_t* state,
     double* prevL,
@@ -72,18 +87,22 @@ inline void packStridedFixed(
         double dL0 = 0, dR0 = 0, dL1 = 0, dR1 = 0;
         drawStereo(*state, *prevL, *prevR, dL0, dR0);
         drawStereo(*state, *prevL, *prevR, dL1, dR1);
-        const int32x2_t wL = packPair(
-            vsetq_lane_f64(finiteOrZero(static_cast<double>(lp[leftStride])),
-                           vdupq_n_f64(finiteOrZero(static_cast<double>(lp[0]))), 1),
-            vsetq_lane_f64(dL1, vdupq_n_f64(dL0), 1),
+        const double l0 = static_cast<double>(lp[0]);
+        const double l1 = static_cast<double>(lp[leftStride]);
+        const double r0 = static_cast<double>(rp[0]);
+        const double r1 = static_cast<double>(rp[rightStride]);
+        const int32x2_t wL = packPair<RestoreExact, OutBytes>(
+            float64x2_t{l0, l1},
+            float64x2_t{finiteOrZero(l0), finiteOrZero(l1)},
+            float64x2_t{dL0, dL1},
             vScale,
             vMin,
             vMax,
             shiftLeft8);
-        const int32x2_t wR = packPair(
-            vsetq_lane_f64(finiteOrZero(static_cast<double>(rp[rightStride])),
-                           vdupq_n_f64(finiteOrZero(static_cast<double>(rp[0]))), 1),
-            vsetq_lane_f64(dR1, vdupq_n_f64(dR0), 1),
+        const int32x2_t wR = packPair<RestoreExact, OutBytes>(
+            float64x2_t{r0, r1},
+            float64x2_t{finiteOrZero(r0), finiteOrZero(r1)},
+            float64x2_t{dR0, dR1},
             vScale,
             vMin,
             vMax,
@@ -96,10 +115,12 @@ inline void packStridedFixed(
     if (i < frames) {
         double dL = 0, dR = 0;
         drawStereo(*state, *prevL, *prevR, dL, dR);
-        const int32x2_t w = packPair(
-            vsetq_lane_f64(finiteOrZero(static_cast<double>(rp[0])),
-                           vdupq_n_f64(finiteOrZero(static_cast<double>(lp[0]))), 1),
-            vsetq_lane_f64(dR, vdupq_n_f64(dL), 1),
+        const double l0 = static_cast<double>(lp[0]);
+        const double r0 = static_cast<double>(rp[0]);
+        const int32x2_t w = packPair<RestoreExact, OutBytes>(
+            float64x2_t{l0, r0},
+            float64x2_t{finiteOrZero(l0), finiteOrZero(r0)},
+            float64x2_t{dL, dR},
             vScale,
             vMin,
             vMax,
@@ -108,7 +129,7 @@ inline void packStridedFixed(
     }
 }
 
-template <typename Sample>
+template <typename Sample, bool RestoreExact = false>
 inline void packStrided(
     uint32_t* state,
     double* prevL,
@@ -129,13 +150,13 @@ inline void packStrided(
     }
     switch (outBytes) {
     case 2:
-        packStridedFixed<Sample, 2>(state, prevL, prevR, left, leftStride, right, rightStride, frames, grid, shiftLeft8, out);
+        packStridedFixed<Sample, 2, RestoreExact>(state, prevL, prevR, left, leftStride, right, rightStride, frames, grid, shiftLeft8, out);
         break;
     case 3:
-        packStridedFixed<Sample, 3>(state, prevL, prevR, left, leftStride, right, rightStride, frames, grid, shiftLeft8, out);
+        packStridedFixed<Sample, 3, RestoreExact>(state, prevL, prevR, left, leftStride, right, rightStride, frames, grid, shiftLeft8, out);
         break;
     default:
-        packStridedFixed<Sample, 4>(state, prevL, prevR, left, leftStride, right, rightStride, frames, grid, shiftLeft8, out);
+        packStridedFixed<Sample, 4, RestoreExact>(state, prevL, prevR, left, leftStride, right, rightStride, frames, grid, shiftLeft8, out);
         break;
     }
 }
@@ -152,8 +173,13 @@ inline void packStridedFloat(
     const QuantapSRCGrid& grid,
     int outBytes,
     bool shiftLeft8,
-    uint8_t* out) {
-    packStrided<float>(state, prevL, prevR, left, leftStride, right, rightStride, frames, grid, outBytes, shiftLeft8, out);
+    uint8_t* out,
+    bool restoreExact = false) {
+    if (restoreExact) {
+        packStrided<float, true>(state, prevL, prevR, left, leftStride, right, rightStride, frames, grid, outBytes, shiftLeft8, out);
+    } else {
+        packStrided<float, false>(state, prevL, prevR, left, leftStride, right, rightStride, frames, grid, outBytes, shiftLeft8, out);
+    }
 }
 
 inline void packInterleavedDouble(

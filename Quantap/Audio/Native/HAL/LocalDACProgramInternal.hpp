@@ -38,6 +38,7 @@ int32_t setNominalRate(uint32_t device, double rate);
 int readNominal(uint32_t device, double* out);
 /// ~10 ms (or ~20 ms when double-period is on) at the device's rate, not the TAP rate.
 int setOutputBuffer(uint32_t device, double rate);
+uint32_t clampBufferFramesToRange(uint32_t want, double rangeMin, double rangeMax);
 int32_t setStreamPhysical(uint32_t stream, const QuantapPhysicalASBD* format);
 int32_t getStreamPhysical(uint32_t stream, QuantapPhysicalASBD* out);
 

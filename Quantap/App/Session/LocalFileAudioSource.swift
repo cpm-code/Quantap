@@ -279,7 +279,8 @@ final class LocalFileAudioSource: AudioSource {
     }
 
     func isLoadingEmbeddedCoverArt(in engine: PlaybackEngine) -> Bool {
-        engine.session?.localLibrary.isLoadingCoverArt == true
+        guard let lib = engine.session?.localLibrary else { return false }
+        return lib.isLoadingCoverArt || lib.isDecodingCoverArt
     }
 
     func trackInsightInput(in engine: PlaybackEngine) -> AudioSourceInsightInput {

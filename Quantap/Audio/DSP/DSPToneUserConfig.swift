@@ -13,6 +13,18 @@ struct DSPToneUserConfig: QuantapNamedPreset, Hashable, Sendable {
         case sourceID = "sourceId"
     }
 
+    var displayLabelWithKind: String {
+        let badge = curve.shortBadge
+        if name.hasSuffix("· \(badge)") || name.hasSuffix("(\(badge))") {
+            return name
+        }
+        return "\(name) · \(badge)"
+    }
+
+    var menuDisplayLabel: String {
+        Self.isFactoryName(name) ? name : displayLabelWithKind
+    }
+
     static let maxCount = 40
     static func sanitizeName(_ raw: String) -> String {
         DSPPresetNaming.sanitize(raw)

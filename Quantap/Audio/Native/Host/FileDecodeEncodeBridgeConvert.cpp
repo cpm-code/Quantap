@@ -10,7 +10,6 @@
 #include "QuantapWAVHeader.hpp"
 #include "AudioDeadlinePolicy.h"
 #include <algorithm>
-#include <climits>
 #include <cmath>
 #include <cstring>
 #include "AudioDeadlineShared.h"
@@ -572,6 +571,6 @@ void quantap_bitexact_pattern_decide(
     out->seconds = std::min(out->seconds, 3600.0);
     const double frames = std::ceil(out->seconds * out->sampleRate);
     const double clampedFrames =
-        std::isfinite(frames) ? std::min(frames, static_cast<double>(INT_MAX)) : 1.0;
+        std::isfinite(frames) ? std::min(frames, quantap::pcm::kInt32MaxD) : 1.0;
     out->frames = std::max(static_cast<int>(clampedFrames), 1);
 }

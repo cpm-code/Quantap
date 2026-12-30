@@ -100,6 +100,7 @@ extension LocalLibraryController {
                     unshuffledQueue.append(contentsOf: payload.addedItems)
                 }
                 syncPreArmedNext()
+                session?.syncReplayGainForActiveTrack()
                 persistQueueState()
             }
         }
@@ -154,6 +155,7 @@ extension LocalLibraryController {
                         unshuffledQueue.append(contentsOf: addedItems)
                     }
                     syncPreArmedNext()
+                    session?.syncReplayGainForActiveTrack()
                     persistQueueState()
                 }
             }

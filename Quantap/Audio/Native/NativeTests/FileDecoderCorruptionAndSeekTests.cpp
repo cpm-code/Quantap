@@ -1,5 +1,6 @@
 #include "AudioDecoder.hpp"
 #include "FilePlaybackFeeder.hpp"
+#include "GaplessFileStream.hpp"
 #include "LockFreePCMRingBuffer.hpp"
 #include "NativeTestAssert.hpp"
 
@@ -11,6 +12,7 @@
 #include <fstream>
 #include <string>
 #include <thread>
+#include <unistd.h>
 #include <vector>
 
 namespace {
@@ -44,7 +46,8 @@ void pushFourCC(std::vector<uint8_t>& out, const char* tag) {
 }
 
 std::filesystem::path writeTempFile(const std::string& name, const std::vector<uint8_t>& bytes) {
-    const auto path = std::filesystem::temp_directory_path() / name;
+    const auto path = std::filesystem::temp_directory_path() /
+                      ("quantap_p" + std::to_string(static_cast<long>(getpid())) + "_" + name);
     std::ofstream os(path, std::ios::binary | std::ios::trunc);
     os.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     return path;
@@ -152,6 +155,7 @@ void testChunkedWAVReadAbove16384Frames() {
     auto dec = quantap::file::wavBackend().open(path.c_str(), false, false);
     std::filesystem::remove(path);
     QUANTAP_NATIVE_EXPECT(dec != nullptr);
+    if (dec == nullptr) return;
     std::vector<int32_t> out(kFrames * 2, 0);
     const uint64_t got = dec->readFramesS32(out.data(), kFrames);
     QUANTAP_NATIVE_EXPECT_EQ(got, kFrames);
@@ -221,6 +225,86 @@ void testConcurrentLoopQuiesceSeekAndReconfigure() {
     std::filesystem::remove(path);
 }
 
+void testEnsureNextDoPModeSkipsPCMReopenAndClearsStuckDoP() {
+    using namespace quantap::file;
+
+    static int gPCMOpenCount = 0;
+    class CountingPCMDecoder final : public AudioDecoder {
+      public:
+        CountingPCMDecoder() {
+            mInfo.sampleRate = 48000;
+            mInfo.bitsPerSample = 24;
+            mInfo.channels = 2;
+            mInfo.totalFrames = 64;
+            std::strncpy(mInfo.codec, "FLAC", sizeof(mInfo.codec) - 1);
+            mInfo.isDoP = false;
+        }
+        const AudioFileInfo& info() const override { return mInfo; }
+        const AudioFileMetadata& metadata() const override { return mMeta; }
+        uint64_t readFramesS32(int32_t*, uint64_t) override { return 0; }
+        bool seekToFrame(uint64_t) override { return true; }
+        uint64_t currentFrame() const override { return 0; }
+
+      private:
+        AudioFileInfo mInfo{};
+        AudioFileMetadata mMeta{};
+    };
+    class StuckDoPDecoder final : public AudioDecoder {
+      public:
+        StuckDoPDecoder() {
+            mInfo.sampleRate = 176400;
+            mInfo.bitsPerSample = 24;
+            mInfo.channels = 2;
+            mInfo.totalFrames = 64;
+            std::strncpy(mInfo.codec, "DSD64", sizeof(mInfo.codec) - 1);
+            mInfo.isDoP = true;
+        }
+        const AudioFileInfo& info() const override { return mInfo; }
+        const AudioFileMetadata& metadata() const override { return mMeta; }
+        uint64_t readFramesS32(int32_t*, uint64_t) override { return 0; }
+        bool seekToFrame(uint64_t) override { return true; }
+        uint64_t currentFrame() const override { return 0; }
+
+      private:
+        AudioFileInfo mInfo{};
+        AudioFileMetadata mMeta{};
+    };
+
+    AudioDecoderBackend pcmBackend{};
+    pcmBackend.name = "counting-pcm";
+    pcmBackend.supportsExtension = [](const char* ext) { return ext != nullptr && std::strcmp(ext, "qcntpcm") == 0; };
+    pcmBackend.open = [](const char*, bool, bool) -> std::unique_ptr<AudioDecoder> {
+        gPCMOpenCount += 1;
+        return std::make_unique<CountingPCMDecoder>();
+    };
+    AudioDecoderBackend stuckBackend{};
+    stuckBackend.name = "stuck-dop";
+    stuckBackend.supportsExtension = [](const char* ext) { return ext != nullptr && std::strcmp(ext, "qstuckdop") == 0; };
+    stuckBackend.open = [](const char*, bool, bool) -> std::unique_ptr<AudioDecoder> {
+        return std::make_unique<StuckDoPDecoder>();
+    };
+    AudioDecoderRegistry::registerBackend(pcmBackend);
+    AudioDecoderRegistry::registerBackend(stuckBackend);
+
+    gPCMOpenCount = 0;
+    GaplessFileStream stream;
+    QUANTAP_NATIVE_EXPECT(stream.open("a.qcntpcm", false, false));
+    QUANTAP_NATIVE_EXPECT(stream.setNext("b.qcntpcm", false, false));
+    QUANTAP_NATIVE_EXPECT_EQ(gPCMOpenCount, 2);
+    // Non-DSD PCM mNext must not be reopened when dopEnabled == true.
+    QUANTAP_NATIVE_EXPECT(stream.ensureNextDoPMode(true));
+    QUANTAP_NATIVE_EXPECT_EQ(gPCMOpenCount, 2);
+    QUANTAP_NATIVE_EXPECT(stream.hasNext());
+
+    // When dopEnabled == false and reopen still yields isDoP == true, mNext must be cleared and return false.
+    QUANTAP_NATIVE_EXPECT(stream.setNext("c.qstuckdop", false, true));
+    QUANTAP_NATIVE_EXPECT(stream.hasNext());
+    QUANTAP_NATIVE_EXPECT(!stream.ensureNextDoPMode(false));
+    QUANTAP_NATIVE_EXPECT(!stream.hasNext());
+
+    AudioDecoderRegistry::resetToDefaults();
+}
+
 } // namespace
 
 QUANTAP_NATIVE_TEST_VOID(FileDecoderCorruptionAndSeekTests) {
@@ -230,4 +314,5 @@ QUANTAP_NATIVE_TEST_VOID(FileDecoderCorruptionAndSeekTests) {
     testTruncatedFLACDoesNotCrash();
     testALACExtendedBoxHeaderRejected();
     testConcurrentLoopQuiesceSeekAndReconfigure();
+    testEnsureNextDoPModeSkipsPCMReopenAndClearsStuckDoP();
 }

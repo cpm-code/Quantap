@@ -241,4 +241,11 @@ struct QuantapSerialQueueAndDisplayClockTests {
             streamingOrMonitoring: true, appHidden: false, anyWindowVisible: false
         )))
     }
+
+    @Test func displayVsyncWaitRestartAndStopHandlesInvalidDisplaysCleanly() {
+        let first = quantap_display_vsync_wait_start(nil, 0xFFFF_FFFF, 60.0, nil, nil)
+        let restarted = quantap_display_vsync_wait_start(first, 0xFFFF_FFFE, 120.0, nil, nil)
+        quantap_display_vsync_wait_stop(restarted)
+        quantap_display_vsync_wait_stop(nil)
+    }
 }

@@ -322,6 +322,28 @@ void quantap_timing_note(
     acc->addCall(stageNs, qSample, sampledQ, threadNs);
 }
 
+void quantap_timing_note_single_stage(
+    QuantapTimingAcc* acc,
+    uint64_t nowNs,
+    uint64_t periodNs,
+    int blockFrames,
+    int stage,
+    uint64_t stageNs,
+    int64_t qSample,
+    int sampledQ) QUANTAP_RT {
+    if (acc == nullptr) return;
+    acc->periodNs = periodNs;
+    acc->blockFrames = blockFrames;
+    if (acc->armed == 0) {
+        acc->winStartNs = nowNs;
+        acc->starve0 = acc->starveNow;
+        acc->armed = 1;
+    } else {
+        acc->closeIfDue(nowNs);
+    }
+    acc->addSingleStageCall(stage, stageNs, qSample, sampledQ);
+}
+
 void quantap_timing_dsp_note(
     QuantapTimingAcc* acc,
     uint64_t nowNs,

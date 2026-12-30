@@ -155,6 +155,12 @@ struct DSPExplainerTrace: Sendable {
     var lineWidth: CGFloat = 1.5
 }
 
+struct ToneSourceBadge: Equatable {
+    let logoName: String
+    let title: String
+    let help: String
+}
+
 @MainActor
 enum DSPExplainerCardBadge {
     @ViewBuilder
@@ -162,9 +168,31 @@ enum DSPExplainerCardBadge {
         _ chips: [String],
         loudnessActive: Bool,
         loudnessHelp: @escaping () -> String,
+        toneSource: ToneSourceBadge? = nil,
         active: Bool = true
     ) -> some View {
         if active {
+            if let toneSource {
+                Group {
+                    if let nsImage = NSImage(named: toneSource.logoName) {
+                        Image(nsImage: nsImage)
+                            .renderingMode(.template)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(height: 12)
+                    } else {
+                        Text(toneSource.title)
+                            .font(.caption2.weight(.bold))
+                    }
+                }
+                .foregroundStyle(.blue)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(Color.blue.opacity(0.14), in: Capsule())
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(toneSource.title)
+                .infoHover(toneSource.help, title: toneSource.title)
+            }
             if loudnessActive {
                 DashboardCapsuleBadge(text: "Loudness", color: .blue, weight: .bold)
                     .infoHover(title: "Loudness", accessibilityHint: "Loudness compensation is on.", loudnessHelp)

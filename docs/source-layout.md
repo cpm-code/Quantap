@@ -99,7 +99,7 @@ QuantapTests/
     Output/        Local DAC fill/ramp, egress, rings
     Grid/          hunt / session / mix-clock
     Spectrum/      Spectrum*
-    DSP/           DSP goldens + OPRA / Convolution IR / HPSS / upsampler
+    DSP/           DSP goldens + OPRA / AutoEq / Convolution IR / HPSS / upsampler
     File/          FLAC / WAV / AIFF / ALAC / DSD / DoP / CUE tests
     Support/       RT log, AudioDeadline
   DLNA/            UPnP / HTTP WAV

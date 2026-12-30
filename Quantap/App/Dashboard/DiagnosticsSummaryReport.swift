@@ -323,11 +323,19 @@ enum DiagnosticsSummaryReport {
             "DSP: \(isDoP ? "bypassed (DoP 1.1)" : t.dspHealth.loadLabel) · Capture: \(isLib ? "file" : t.halHealth.loadLabel) · Health: \(t.halHealth.healthSummaryLabel)"
         )
         if !isDoP, session.dsp.isUpsamplingEnabled {
-            let peqPhase = session.dsp.dspTone.linearPhase ? "linear" : "min"
+            let eqMode: String = if !session.dsp.dspTone.on {
+                "off"
+            } else if session.dsp.dspTone.usesConvolution {
+                "ir"
+            } else if session.dsp.dspTone.usesGraphicEQ {
+                session.dsp.dspTone.linearPhase ? "geq-linear" : "geq-min"
+            } else {
+                session.dsp.dspTone.linearPhase ? "peq-linear" : "peq-min"
+            }
             let xfeed = session.dsp.dspCrossfeed > 0 ? "on" : "off"
             let loud = session.dsp.dspLoudnessEnabled ? "on" : "off"
             let hpss = session.dsp.dspHybridSplit == .hpss ? "hpss" : "off"
-            lines.append("DSP Stages: peq=\(session.dsp.dspTone.on ? peqPhase : "off") · loudness=\(loud) · xfeed=\(xfeed) · split=\(hpss)")
+            lines.append("DSP Stages: eq=\(eqMode) · loudness=\(loud) · xfeed=\(xfeed) · split=\(hpss)")
         }
         if t.pipelineLatencyMs > 0 {
             lines.append(String(format: "Measured delay: %.0f ms", t.pipelineLatencyMs))

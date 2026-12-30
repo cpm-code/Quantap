@@ -1,6 +1,7 @@
 #include "DSPParameterPresentationBridge.h"
 #include "FixedText.hpp"
 #include "PresentationTable.hpp"
+#include "QuantapPCMWord.hpp"
 
 #include <algorithm>
 #include <array>
@@ -202,7 +203,7 @@ int32_t quantap_dsp_remote_renderer_menu_parse(
     }
     char* end = nullptr;
     const long n = std::strtol(tag, &end, 10);
-    if (end == tag || end == nullptr || *end != '\0' || n > 0x7fffffff) return 0;
+    if (end == tag || end == nullptr || *end != '\0' || n > quantap::pcm::kInt32Max) return 0;
     out->modeCode = isMode(int32_t(n)) ? int32_t(n) : 0;
     return 1;
 }

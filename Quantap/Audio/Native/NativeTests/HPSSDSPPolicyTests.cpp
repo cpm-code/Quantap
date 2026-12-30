@@ -205,7 +205,7 @@ void testNullPrimarySetupFailsOpenAndPassesTheMix() {
     double harmonic[8];
     double percussive[8];
     for (int i = 0; i < 8; ++i) {
-        input[i] = 0.4;
+        input[i] = (i & 1) != 0 ? -0.4 : 0.4;
         mix[i] = 0.25;
         harmonic[i] = 0.5;
         percussive[i] = 0.75;
@@ -213,7 +213,7 @@ void testNullPrimarySetupFailsOpenAndPassesTheMix() {
     ear.fillMix(input, 8, mix);
     ear.split(input, 8, harmonic, percussive, mix);
     for (int i = 0; i < 8; ++i) {
-        QUANTAP_NATIVE_EXPECT_DBL(mix[i], 0.4);
+        QUANTAP_NATIVE_EXPECT_DBL(mix[i], 0.0);
         QUANTAP_NATIVE_EXPECT_DBL(harmonic[i], 0.0);
         QUANTAP_NATIVE_EXPECT_DBL(percussive[i], 0.0);
     }
@@ -289,35 +289,112 @@ void testSlidingMediansMatchTheFrozenLiveTable() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_hpss_history_hops(), 17);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_hpss_median_bins(), 17);
     const int hop = quantap_hpss_hop(hpss);
-    const int fullHistoryHop = quantap_hpss_history_hops() - 1;
+    const int bins = quantap_hpss_bins(hpss);
+    const int historyCap = quantap_hpss_history_hops();
+    const int medianBins = quantap_hpss_median_bins();
+    const int fullHistoryHop = historyCap - 1;
+    const int postEvictHop = historyCap + 4;
+
+    // Independent direct-DFT + std::sort oracle for time (harmonic) and frequency (percussive) medians.
+    std::vector<double> oracleWindow(size_t(frames), 0.0);
+    for (int i = 0; i < frames; ++i) {
+        oracleWindow[size_t(i)] = 0.5 * (1.0 - std::cos(2.0 * std::numbers::pi * double(i) / double(frames)));
+    }
+    std::vector<double> oracleInHist(size_t(frames), 0.0);
+    std::vector<std::vector<double>> oracleMagHistory;
+    auto oracleMedian = [](std::vector<double> vals) -> double {
+        std::sort(vals.begin(), vals.end());
+        const size_t n = vals.size();
+        if (n == 0) return 0.0;
+        return (n % 2 == 1) ? vals[n / 2] : 0.5 * (vals[n / 2 - 1] + vals[n / 2]);
+    };
+
     SplitMix64 rng{99};
     std::vector<double> x(frames, 0.0);
     std::vector<double> hopX(size_t(hop), 0.0);
     HPSSBlock out;
+    std::vector<double> medH(size_t(bins), -1.0);
+    std::vector<double> medP(size_t(bins), -1.0);
+    std::vector<double> firstHopH(size_t(bins), 0.0);
+    std::vector<double> firstHopP(size_t(bins), 0.0);
     int hopIndex = 0;
     int matched = 0;
+    double maxMedH = 0.0;
+    double maxMedP = 0.0;
     for (int block = 0; block < 20; ++block) {
         fillFreezeBlock(block, x, rng);
         for (int pos = 0; pos + hop <= frames; pos += hop) {
             std::copy_n(x.begin() + pos, hop, hopX.begin());
             splitBlock(hpss, hopX, out, true);
-            const bool isSampleHop = (hopIndex == 0 || hopIndex == 1 || hopIndex == fullHistoryHop);
+
+            std::move(oracleInHist.begin() + hop, oracleInHist.end(), oracleInHist.begin());
+            std::copy_n(hopX.begin(), hop, oracleInHist.end() - hop);
+            std::vector<double> curMag(size_t(bins), 0.0);
+            for (int k = 0; k < bins; ++k) {
+                double re = 0.0;
+                double im = 0.0;
+                const double freq = 2.0 * std::numbers::pi * double(k) / double(frames);
+                for (int n = 0; n < frames; ++n) {
+                    const double w = oracleInHist[size_t(n)] * oracleWindow[size_t(n)];
+                    re += w * std::cos(freq * double(n));
+                    im -= w * std::sin(freq * double(n));
+                }
+                curMag[size_t(k)] = (k == 0 || k == bins - 1) ? std::fabs(re) : std::hypot(re, im);
+            }
+            oracleMagHistory.push_back(curMag);
+            if (static_cast<int>(oracleMagHistory.size()) > historyCap) {
+                oracleMagHistory.erase(oracleMagHistory.begin());
+            }
+
+            const bool isSampleHop =
+                (hopIndex == 0 || hopIndex == 1 || hopIndex == fullHistoryHop || hopIndex == postEvictHop);
             if (isSampleHop) {
+                quantap_hpss_copy_last_medians(hpss, medH.data(), medP.data());
                 QUANTAP_NATIVE_EXPECT(std::isfinite(out.mix[0]));
                 QUANTAP_NATIVE_EXPECT(out.mix[0] >= 0.0 && out.mix[0] <= 1.0);
+                const int radius = medianBins / 2;
+                for (int k = 0; k < bins; ++k) {
+                    std::vector<double> timeWin;
+                    timeWin.reserve(oracleMagHistory.size());
+                    for (const auto& frameMag : oracleMagHistory) {
+                        timeWin.push_back(frameMag[size_t(k)]);
+                    }
+                    const double expH = oracleMedian(timeWin);
+                    const int lo = std::max(0, k - radius);
+                    const int hi = std::min(bins - 1, k + radius);
+                    std::vector<double> freqWin(curMag.begin() + lo, curMag.begin() + hi + 1);
+                    const double expP = oracleMedian(freqWin);
+                    QUANTAP_NATIVE_EXPECT(std::isfinite(medH[size_t(k)]) && medH[size_t(k)] >= 0.0);
+                    QUANTAP_NATIVE_EXPECT(std::isfinite(medP[size_t(k)]) && medP[size_t(k)] >= 0.0);
+                    QUANTAP_NATIVE_EXPECT_NEAR_EXCL_EPS(medH[size_t(k)], expH, 1e-9);
+                    QUANTAP_NATIVE_EXPECT_NEAR_EXCL_EPS(medP[size_t(k)], expP, 1e-9);
+                    maxMedH = std::max(maxMedH, medH[size_t(k)]);
+                    maxMedP = std::max(maxMedP, medP[size_t(k)]);
+                }
+                if (hopIndex == 0) {
+                    firstHopH = medH;
+                    firstHopP = medP;
+                }
                 ++matched;
             }
             ++hopIndex;
         }
     }
     QUANTAP_NATIVE_EXPECT_EQ(hopIndex, 80);
-    QUANTAP_NATIVE_EXPECT_EQ(matched, 3);
+    QUANTAP_NATIVE_EXPECT_EQ(matched, 4);
+    QUANTAP_NATIVE_EXPECT(maxMedH > 0.01 && maxMedP > 0.01);
+    // Reset must reproduce hop 0 medians identically on fresh identical input.
     quantap_hpss_reset(hpss);
-    fillFreezeBlock(20, x, rng);
+    SplitMix64 rngReset{99};
+    fillFreezeBlock(0, x, rngReset);
     std::copy_n(x.begin(), hop, hopX.begin());
     splitBlock(hpss, hopX, out, true);
-    QUANTAP_NATIVE_EXPECT(std::isfinite(out.mix[0]));
-    QUANTAP_NATIVE_EXPECT(out.mix[0] >= 0.0 && out.mix[0] <= 1.0);
+    quantap_hpss_copy_last_medians(hpss, medH.data(), medP.data());
+    QUANTAP_NATIVE_EXPECT(std::isfinite(out.mix[0]) && out.mix[0] >= 0.0 && out.mix[0] <= 1.0);
+    for (int k = 0; k < bins; ++k) {
+        QUANTAP_NATIVE_EXPECT_NEAR_EXCL_EPS(medH[size_t(k)], firstHopH[size_t(k)], 1e-12);
+        QUANTAP_NATIVE_EXPECT_NEAR_EXCL_EPS(medP[size_t(k)], firstHopP[size_t(k)], 1e-12);
+    }
 
     std::vector<double> bad(frames, 0.1);
     bad[3] = NAN;
@@ -373,7 +450,7 @@ void testAsymmetricSmoothingAndLowBinDeweighting() {
         }
     }
     QUANTAP_NATIVE_EXPECT(peakAtImpulse > 0.15);
-    QUANTAP_NATIVE_EXPECT(std::isfinite(mixAfter1) && mixAfter1 >= 0.0 && mixAfter1 <= 1.0);
+    QUANTAP_NATIVE_EXPECT(std::isfinite(mixAfter1) && mixAfter1 > 0.0 && mixAfter1 < peakAtImpulse);
     quantap_hpss_destroy(hpss);
 }
 

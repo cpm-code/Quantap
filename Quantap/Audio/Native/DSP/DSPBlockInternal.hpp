@@ -23,7 +23,7 @@
 #include "InterpolatorDSP.hpp"
 #include "UpsamplerDSP.h"
 static const int kMaxSOS = 40;
-static const int kHistCap = 96000;
+static const int kHistCap = 131072;
 static const double kABSeconds = 0.02;
 static const double kFadeSeconds = 0.05;
 static const double kHistSeconds = 0.25;
@@ -35,13 +35,6 @@ inline int roundedFrames(double seconds, double rate) {
     if (n < 1) return 1;
     if (n > 1.0e9) return 1000000000;
     return (int)n;
-}
-
-inline void prefault(void* p, size_t bytes) {
-    if (p == nullptr || bytes == 0) return;
-    volatile auto* page = (volatile uint8_t*)p;
-    for (size_t i = 0; i < bytes; i += 4096) page[i] = 0;
-    page[bytes - 1] = 0;
 }
 
 struct ToneStage {
@@ -323,8 +316,9 @@ struct ToneStage {
 
 void dspBlockResetRT(QuantapDSPBlock* b) QUANTAP_RT;
 void dspBlockApplyRateRT(QuantapDSPBlock* b, double sampleRate, const double* xoTaps, int xoTapCount, bool forceCrossover) QUANTAP_RT;
-void dspBlockApplyDCBlockerRT(QuantapDSPBlock* b, double* pL, double* pR, int n) QUANTAP_RT;
+void dspBlockApplyDCBlockerRT(QuantapDSPBlock* b, double* pL, double* pR, int n, double preGain = 1.0) QUANTAP_RT;
 void dspBlockApplyOutGainRT(QuantapDSPBlock* b, double* pL, double* pR, int n) QUANTAP_RT;
+void dspBlockPreOutGainPeaksRT(const QuantapDSPBlock* b, int frames, float* outL, float* outR) QUANTAP_RT;
 void dspBlockPack(QuantapDSPBlock* b, uint8_t* packed, float* peakL, float* peakR);
 void dspBlockPackPlanar(
     QuantapDSPBlock* b, const double* outL, const double* outR, uint8_t* packed, float* peakL, float* peakR);

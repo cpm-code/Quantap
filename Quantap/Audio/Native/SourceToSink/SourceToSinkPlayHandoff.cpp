@@ -12,6 +12,7 @@
 #include "MusicPostLockBridge.h"
 #include "PolicyTables.h"
 #include "LocalDACProgramInternal.hpp"
+#include "QuantapPCMWord.hpp"
 #include "QuantapRTLog.h"
 #include "SessionExecutionPlayPath.h"
 #include "SessionOrchestrationState.h"
@@ -92,7 +93,7 @@ int handoffHave(const Slot* slot) {
     }
     const size_t n = quantap_pcm_ring_storage_available(
         slot->hal.egressRing);
-    return n > static_cast<size_t>(0x7fffffff) ? 0x7fffffff : static_cast<int>(n);
+    return quantap::pcm::clampToInt32(n);
 }
 
 int handoffPrimed(const Slot* slot) {
@@ -310,9 +311,10 @@ void halStepLiveRateHandoff(Slot* slot) {
     if (music == nullptr || music->liveRateHandoff == 0) {
         return;
     }
-    const int polls = music->listenEgressPolls;
     if (auto* path = slot->hal.path) {
-        if (quantap_tap_path_egress_hold_state(path) != 0 && polls >= 12) {
+        if (music->playFromZeroCause == quantapPlayFromZeroCauseNone &&
+            quantap_tap_path_egress_hold_state(path) != 0 &&
+            music->listenEgressPolls >= 12) {
             quantap_tap_path_disarm_egress_hold(path);
         }
     }
@@ -328,7 +330,7 @@ void halStepLiveRateHandoff(Slot* slot) {
         (music->playFromZeroCause != quantapPlayFromZeroCauseNone &&
          slotKeepsOpeningFill(slot) == 0) ||
         quantap_sourcesink_live_rate_handoff_may_go_live(primed, slot->facts.lockedHz) == 0) {
-        music->listenEgressPolls = polls + 1;
+        music->listenEgressPolls += 1;
         if (auto* deadline = slot->hal.deadline) {
             quantap_dac_deadline_set_egress_accepting(deadline, 0);
         }

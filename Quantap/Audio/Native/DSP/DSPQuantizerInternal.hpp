@@ -2,6 +2,7 @@
 
 #include "DSPQuantizer.h"
 #include "AudioDeadlineShared.h"
+#include "QuantapDither.hpp"
 #include "QuantapPCMWord.hpp"
 
 #include <algorithm>
@@ -11,17 +12,19 @@
 #include <os/lock.h>
 
 // Opaque in DSPQuantizer.h; complete definition for Native TUs that touch fields.
-struct QuantapDSPQuantizerState {
-    uint32_t ditherState;
-    double prevRandL;
-    double prevRandR;
-    double errorHistoryL;
-    double errorHistoryR;
-    double psychoErrL[9]{};
-    double psychoErrR[9]{};
+struct QuantapDSPQuantizerState : quantap::Psycho16Shaper {
+    uint32_t ditherState{0};
+    double prevRandL{0.0};
+    double prevRandR{0.0};
+    double errorHistoryL{0.0};
+    double errorHistoryR{0.0};
     double sampleRate{48000.0};
     int outputBits{24};
-    QuantapDitherMode mode;
+    QuantapDitherMode mode{quantapDitherModeTruncate};
+
+    QuantapDSPQuantizerState() noexcept {
+        psychoRegime = quantap::Psycho16Shaper::regimeFor(sampleRate);
+    }
 };
 
 // Meter peak from float tap (pre-quantize) + NEON all-finite probe.
@@ -33,12 +36,15 @@ bool allFiniteStereoDoublesNeon(const double* left, const double* right, int fra
 // A `2^n − 1` scale would be a gain of (1 − 2^-23), a signal-dependent bias no dither removes.
 // +1.0 itself clamps to the largest word, as on the TAP.
 inline constexpr double kErrorClamp = 2.0;
+inline constexpr double kScale16 = quantap::pcm::kInt16FullScale;
+inline constexpr double kMin16 = quantap::pcm::kInt16MinD;
+inline constexpr double kMax16 = quantap::pcm::kInt16MaxD;
 inline constexpr double kScale24 = quantap::pcm::kInt24FullScale;
-inline constexpr double kMin24 = -quantap::pcm::kInt24FullScale;
-inline constexpr double kMax24 = static_cast<double>(quantap::pcm::kInt24Max);
+inline constexpr double kMin24 = quantap::pcm::kInt24MinD;
+inline constexpr double kMax24 = quantap::pcm::kInt24MaxD;
 inline constexpr double kScale32 = quantap::pcm::kInt32FullScale;
-inline constexpr double kMin32 = -quantap::pcm::kInt32FullScale;
-inline constexpr double kMax32 = static_cast<double>(INT32_MAX);
+inline constexpr double kMin32 = quantap::pcm::kInt32MinD;
+inline constexpr double kMax32 = quantap::pcm::kInt32MaxD;
 
 inline void packInt24LE(int32_t value, uint8_t* p) {
     quantap::pcm::storeBytes(p, value, 3);

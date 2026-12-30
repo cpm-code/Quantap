@@ -1,13 +1,12 @@
 #include "TapGridBins.h"
+#include "QuantapPCMWord.hpp"
 #include "QuantapRTLog.h"
 
 #include <arm_neon.h>
-#include <math.h>
-#include <stdio.h>
-#include <string.h>
-#include <time.h>
-
-enum { kTapScale24 = 8388608 };
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
 
 typedef float TapF8 __attribute__((vector_size(32)));
 typedef int TapI8 __attribute__((vector_size(32)));
@@ -200,7 +199,7 @@ void quantap_tap_collect_worst_misses(
 }
 
 static double tapAbsFloatResidual(float f) {
-    return (double)quantap_tap_float_residual(f, (float)kTapScale24);
+    return (double)quantap_tap_float_residual(f, quantap::pcm::kInt24FullScaleF);
 }
 
 void quantap_tap_collect_worst_material_lsb(

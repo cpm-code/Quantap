@@ -307,6 +307,7 @@ _BRIDGE_RECURSE_ROOTS = frozenset(
         "MixPlaybackBridge.h",
         "ControlBridge.h",
         "DSPBridge.h",
+        "FileBridge.h",
         "GridBridge.h",
         "HALBridge.h",
         "HostBridge.h",
@@ -355,12 +356,6 @@ def _abi_from_path(path: Path, seen: set[Path], recurse: bool) -> set[str]:
             child = _resolve_bridged_header(inc, path)
             if child is not None:
                 names |= _abi_from_path(child, seen, child.name in _BRIDGE_RECURSE_ROOTS)
-        return names
-    if stem == "MixPlaybackBridge.h":
-        for inc in _includes(text):
-            child = _resolve_bridged_header(inc, path)
-            if child is not None and child.name.startswith("MixPlaybackBridge"):
-                names |= _abi_from_path(child, seen, False)
         return names
     for inc in _includes(text):
         child = _resolve_bridged_header(inc, path)

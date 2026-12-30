@@ -11,6 +11,7 @@
 #include "DSPCrossfeed.hpp"
 #include "DSPLoudness.hpp"
 #include "AudioDeadlineShared.h"
+#include <arm_neon.h>
 
 struct DelayLine {
     int length = 0;
@@ -142,6 +143,8 @@ struct Crossover {
 
 struct Detector {
     double mix = 0, slow = 1, prev = 0;
+    double cachedSR = 0, cachedAtk = 0, cachedRel = 0, cachedSlowA = 0;
+    int cachedHoldN = 1;
     int warmupRemain = 0, holdRemain = 0;
     bool didInit = false;
     void clear() {
@@ -152,21 +155,88 @@ struct Detector {
         holdRemain = 0;
         didInit = false;
     }
+    static bool blockSafeFinite(const double* left, const double* right, int frames) QUANTAP_RT {
+        const float64x2_t vLim = vdupq_n_f64(1e150);
+        uint64x2_t ok = vdupq_n_u64(~uint64_t{0});
+        int i = 0;
+        for (; i + 4 <= frames; i += 4) {
+            const uint64x2_t m0 = vcleq_f64(vabsq_f64(vld1q_f64(left + i)), vLim);
+            const uint64x2_t m1 = vcleq_f64(vabsq_f64(vld1q_f64(left + i + 2)), vLim);
+            const uint64x2_t m2 = vcleq_f64(vabsq_f64(vld1q_f64(right + i)), vLim);
+            const uint64x2_t m3 = vcleq_f64(vabsq_f64(vld1q_f64(right + i + 2)), vLim);
+            ok = vandq_u64(ok, vandq_u64(vandq_u64(m0, m1), vandq_u64(m2, m3)));
+        }
+        if ((vgetq_lane_u64(ok, 0) & vgetq_lane_u64(ok, 1)) == 0) {
+            return false;
+        }
+        for (; i < frames; ++i) {
+            if (!(std::fabs(left[i]) <= 1e150) || !(std::fabs(right[i]) <= 1e150)) {
+                return false;
+            }
+        }
+        return true;
+    }
     void process(const double* left, const double* right, int frames, double sampleRate, double* mixOut) {
-        double sr = std::max(sampleRate, 1.0);
+        const double sr = std::isfinite(sampleRate) ? std::max(sampleRate, 1.0) : 1.0;
         if (!didInit) {
             warmupRemain = (int)(0.25 * sr);
             didInit = true;
         }
-        double atk = 1.0 - std::exp(-1.0 / (0.002 * sr));
-        double rel = 1.0 - std::exp(-1.0 / (0.050 * sr));
-        double slowA = 1.0 - std::exp(-1.0 / (0.080 * sr));
-        int holdN = std::max(1, (int)(0.040 * sr));
+        if (sr != cachedSR) {
+            cachedSR = sr;
+            cachedAtk = 1.0 - std::exp(-1.0 / (0.002 * sr));
+            cachedRel = 1.0 - std::exp(-1.0 / (0.050 * sr));
+            cachedSlowA = 1.0 - std::exp(-1.0 / (0.080 * sr));
+            cachedHoldN = std::max(1, (int)(0.040 * sr));
+        }
+        if (!std::isfinite(prev)) prev = 0.0;
+        if (!std::isfinite(slow) || slow < 0.0) slow = 1.0;
+        if (!std::isfinite(mix)) mix = 0.0;
+        const double atk = cachedAtk;
+        const double rel = cachedRel;
+        const double slowA = cachedSlowA;
+        const int holdN = cachedHoldN;
+        if (std::fabs(prev) <= 1e150 && slow <= 1e150 && blockSafeFinite(left, right, frames)) {
+            double p = prev;
+            double s = slow;
+            double m = mix;
+            int warm = warmupRemain;
+            int hold = holdRemain;
+            for (int i = 0; i < frames; i++) {
+                const double x = 0.5 * (left[i] + right[i]);
+                const double fast = std::fabs(x - p);
+                p = x;
+                s += slowA * (fast - s);
+                const bool armed = warm <= 0;
+                if (warm > 0) warm -= 1;
+                const double floor = std::max(s, 1e-12);
+                if (armed && fast > 4.0 * floor)
+                    hold = holdN;
+                else if (armed && m > 0.5 && fast > 2.0 * floor)
+                    hold = std::max(hold, 1);
+                const double target = hold > 0 ? 1.0 : 0.0;
+                if (hold > 0) hold -= 1;
+                const double a = target > m ? atk : rel;
+                m += a * (target - m);
+                mixOut[i] = m;
+            }
+            prev = p;
+            slow = s < 0.0 ? 0.0 : s;
+            mix = m;
+            warmupRemain = warm;
+            holdRemain = hold;
+            return;
+        }
         for (int i = 0; i < frames; i++) {
-            double x = 0.5 * (left[i] + right[i]);
+            const double l = std::isfinite(left[i]) ? left[i] : 0.0;
+            const double r = std::isfinite(right[i]) ? right[i] : 0.0;
+            double x = 0.5 * (l + r);
+            if (!std::isfinite(x)) x = 0.0;
             double fast = std::fabs(x - prev);
+            if (!std::isfinite(fast)) fast = 0.0;
             prev = x;
             slow += slowA * (fast - slow);
+            if (!std::isfinite(slow) || slow < 0.0) slow = 0.0;
             bool armed = warmupRemain <= 0;
             if (warmupRemain > 0) warmupRemain -= 1;
             double floor = std::max(slow, 1e-12);
@@ -178,6 +248,7 @@ struct Detector {
             if (holdRemain > 0) holdRemain -= 1;
             double a = target > mix ? atk : rel;
             mix += a * (target - mix);
+            if (!std::isfinite(mix)) mix = 0.0;
             mixOut[i] = mix;
         }
     }
@@ -242,6 +313,7 @@ struct QuantapDSPBlock {
     int multiplier = 1;
     int outFrames = 0;
     int outputBits = 24;
+    int sourceBits = 0;
     /// Ring container width: 32 packs 24-bit output left-justified in int32; 24 packs 6-byte stereo.
     int containerBits = 24;
     int truePeak = 1;
@@ -258,8 +330,19 @@ struct QuantapDSPBlock {
     double dcPrevOutR = 0.0;
     double outGainL = 1.0;
     double outGainR = 1.0;
+    float preOutGainPeakL = 0.0f;
+    float preOutGainPeakR = 0.0f;
+    bool hasPreOutGainPeaks = false;
     double outGainTargetL = 1.0;
     double outGainTargetR = 1.0;
+    double holdGainL = 1.0;
+    double holdGainR = 1.0;
+    double holdGainTargetL = 1.0;
+    double holdGainTargetR = 1.0;
+    double holdGainStepL = 0.0;
+    double holdGainStepR = 0.0;
+    int holdGainRampLeft = 0;
+    int holdGainPrimed = 0;
     int outGainPrimed = 0;
     int outGainRampLeft = 0;
     double outGainStepL = 0.0;

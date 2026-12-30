@@ -14,6 +14,11 @@ struct ProfileSettingsInspectorView: View {
         BitExactChrome.locksInteractiveSettings(session.diagnostics.bitExactDiagnosticActive)
     }
 
+    private var headerTitle: String {
+        guard let profile else { return "Live Settings" }
+        return OutputProfileDisplay.displayName(for: profile, session: session)
+    }
+
     private var allRows: [ProfileSettingDisplayRow] {
         ProfileSettingsRegistry.displayRows(for: profile, session: session)
     }
@@ -72,7 +77,7 @@ struct ProfileSettingsInspectorView: View {
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 2) {
-                Text(profile?.name ?? "Live Settings")
+                Text(headerTitle)
                     .font(.headline)
                     .lineLimit(1)
                 Text("\(allRows.count) settings across \(ProfileSettingArea.allCases.count) areas")

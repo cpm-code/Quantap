@@ -21,6 +21,8 @@ struct LocalLibraryAlbumSummary: Identifiable, Equatable, Hashable, Sendable {
     let representativePath: String
 
     var formatBadge: String {
+        let upperCodec = codec.uppercased()
+        let effectiveBits = upperCodec.hasPrefix("DSD") ? 0 : maxBitsPerSample
         let rateLabel: String
         if maxSampleRate >= 1_000 {
             let khz = maxSampleRate / 1_000.0
@@ -32,14 +34,13 @@ struct LocalLibraryAlbumSummary: Identifiable, Equatable, Hashable, Sendable {
         } else {
             rateLabel = ""
         }
-        let depthRate: String = if maxBitsPerSample > 0, !rateLabel.isEmpty {
-            "\(maxBitsPerSample)/\(rateLabel)"
-        } else if maxBitsPerSample > 0 {
-            "\(maxBitsPerSample)-bit"
+        let depthRate: String = if effectiveBits > 0, !rateLabel.isEmpty {
+            "\(effectiveBits)/\(rateLabel)"
+        } else if effectiveBits > 0 {
+            "\(effectiveBits)-bit"
         } else {
             rateLabel
         }
-        let upperCodec = codec.uppercased()
         if !depthRate.isEmpty, !upperCodec.isEmpty {
             return "\(depthRate) \(upperCodec)"
         }
@@ -55,6 +56,13 @@ struct LocalLibraryArtistSummary: Identifiable, Equatable, Hashable, Sendable {
 }
 
 extension LocalLibraryStore {
+    private static let trackSelectColumns = """
+    path, title, artist, album, album_artist, year, genre,
+    track_number, track_total, disc_number,
+    sample_rate, bits_per_sample, channels, total_frames, codec,
+    rg_track_db, rg_album_db, rg_track_peak, rg_album_peak
+    """
+
     func albums(limit: Int = 500) -> [LocalLibraryAlbumSummary] {
         withDB([]) { db in
             let sql = """
@@ -105,10 +113,7 @@ extension LocalLibraryStore {
     func tracksForAlbum(album: String, artist: String) -> [LocalLibraryEntry] {
         withDB([]) { db in
             let sql = """
-            SELECT path, title, artist, album, album_artist, year, genre,
-                   track_number, track_total, disc_number,
-                   sample_rate, bits_per_sample, channels, total_frames, codec,
-                   rg_track_db, rg_album_db, rg_track_peak, rg_album_peak
+            SELECT \(Self.trackSelectColumns)
             FROM local_tracks
             WHERE album = ? COLLATE NOCASE AND COALESCE(NULLIF(album_artist, ''), artist) = ? COLLATE NOCASE
             ORDER BY disc_number, track_number, path;
@@ -156,10 +161,7 @@ extension LocalLibraryStore {
     func tracksForArtist(_ artist: String) -> [LocalLibraryEntry] {
         withDB([]) { db in
             let sql = """
-            SELECT path, title, artist, album, album_artist, year, genre,
-                   track_number, track_total, disc_number,
-                   sample_rate, bits_per_sample, channels, total_frames, codec,
-                   rg_track_db, rg_album_db, rg_track_peak, rg_album_peak
+            SELECT \(Self.trackSelectColumns)
             FROM local_tracks
             WHERE COALESCE(NULLIF(album_artist, ''), artist) = ? COLLATE NOCASE
             ORDER BY album COLLATE NOCASE, disc_number, track_number, path;
@@ -178,22 +180,16 @@ extension LocalLibraryStore {
         return withDB([]) { db in
             let sql = if isDSDFilter {
                 """
-                SELECT path, title, artist, album, album_artist, year, genre,
-                       track_number, track_total, disc_number,
-                       sample_rate, bits_per_sample, channels, total_frames, codec,
-                       rg_track_db, rg_album_db, rg_track_peak, rg_album_peak
+                SELECT \(Self.trackSelectColumns)
                 FROM local_tracks
                 WHERE (sample_rate >= 88200 OR bits_per_sample >= 24)
-                  AND UPPER(codec) LIKE 'DSD%'
+                  AND UPPER(codec) >= 'DSD' AND UPPER(codec) < 'DSE'
                 ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE, disc_number, track_number, path
                 LIMIT ?;
                 """
             } else if normalizedCodec != nil {
                 """
-                SELECT path, title, artist, album, album_artist, year, genre,
-                       track_number, track_total, disc_number,
-                       sample_rate, bits_per_sample, channels, total_frames, codec,
-                       rg_track_db, rg_album_db, rg_track_peak, rg_album_peak
+                SELECT \(Self.trackSelectColumns)
                 FROM local_tracks
                 WHERE (sample_rate >= 88200 OR bits_per_sample >= 24)
                   AND UPPER(codec) = UPPER(?)
@@ -202,10 +198,7 @@ extension LocalLibraryStore {
                 """
             } else {
                 """
-                SELECT path, title, artist, album, album_artist, year, genre,
-                       track_number, track_total, disc_number,
-                       sample_rate, bits_per_sample, channels, total_frames, codec,
-                       rg_track_db, rg_album_db, rg_track_peak, rg_album_peak
+                SELECT \(Self.trackSelectColumns)
                 FROM local_tracks
                 WHERE sample_rate >= 88200 OR bits_per_sample >= 24
                 ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE, disc_number, track_number, path

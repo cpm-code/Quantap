@@ -4,8 +4,8 @@
 #include "MusicPostLockBridge.h"
 #include "PolicyTables.h"
 #include "PolicyTablesSourceToSink.h"
+#include "QuantapPCMWord.hpp"
 
-#include <climits>
 #include <cmath>
 
 extern "C" {
@@ -17,8 +17,8 @@ int quantap_sourcesink_listen_min_egress_bytes(int multiplier, int bytesPerFrame
     const int blocks = 3;
     const long long out =
         (long long)blockFrames * (long long)mult * (long long)bpf * (long long)blocks;
-    if (out > INT_MAX) {
-        return INT_MAX;
+    if (out > quantap::pcm::kInt32Max) {
+        return quantap::pcm::kInt32Max;
     }
     return (int)out;
 }

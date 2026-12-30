@@ -38,6 +38,8 @@ struct QuantapFanout {
     /// Dekker pair with `wipeIdle` (seq_cst) so begin never misses an in-flight copy.
     alignas(kQuantapCacheLineBytes) std::atomic<int> wipeBarrier{0};
     alignas(kQuantapCacheLineBytes) std::atomic<int> wipeIdle{1};
+    alignas(kQuantapCacheLineBytes) std::atomic<int> awaitingIdle{0};
+    alignas(kQuantapCacheLineBytes) std::atomic<int> dataAsleep{0};
     QuantapWake wipeWake;
     QuantapWake dataWake;
     std::atomic<double> emptySeconds{quantap_fanout_empty_poll_floor_seconds()};
@@ -47,11 +49,18 @@ struct QuantapFanout {
     int scratchBytes = 0;
 };
 
+static void quantapFanoutSignalData(QuantapFanout* fan) {
+    if (fan == nullptr) return;
+    if (fan->dataAsleep.load(std::memory_order_seq_cst) != 0 &&
+        fan->dataAsleep.exchange(0, std::memory_order_seq_cst) != 0) {
+        fan->dataWake.signal();
+    }
+}
+
 static void quantapFanoutMarkIdle(QuantapFanout* fan) {
     if (fan == nullptr) return;
     fan->wipeIdle.store(1, std::memory_order_seq_cst);
-    if (fan->wipeBarrier.load(std::memory_order_seq_cst) != 0 ||
-        fan->running.load(std::memory_order_seq_cst) == 0) {
+    if (fan->awaitingIdle.load(std::memory_order_seq_cst) != 0) {
         fan->wipeWake.signal();
     }
 }
@@ -104,27 +113,42 @@ static int quantapFanoutMove(QuantapFanout* fan, int want, int bpf) {
 static void* quantapFanoutMain(void* arg) {
     auto* fan = static_cast<QuantapFanout*>(arg);
     pthread_setname_np("Quantap.Fanout");
-    quantap_prefer_feeder();
+    quantap_prefer_path_worker();
     while (fan->stop.load(std::memory_order_acquire) == 0) {
         if (quantapFanoutWipeBarrierRaised(fan)) {
             quantapFanoutMarkIdle(fan);
-            quantapFanoutPause(fan, quantap_fanout_wipe_barrier_sleep_usec());
+            fan->dataAsleep.store(1, std::memory_order_seq_cst);
+            if (fan->stop.load(std::memory_order_seq_cst) == 0 && quantapFanoutWipeBarrierRaised(fan)) {
+                quantapFanoutPause(fan, quantap_fanout_wipe_barrier_sleep_usec());
+            }
+            fan->dataAsleep.store(0, std::memory_order_release);
             continue;
         }
         if (fan->running.load(std::memory_order_acquire) == 0) {
             quantapFanoutMarkIdle(fan);
-            if (fan->dataWake) {
-                fan->dataWake.wait();
-            } else {
-                quantapFanoutPause(fan, quantap_fanout_idle_sleep_usec());
+            fan->dataAsleep.store(1, std::memory_order_seq_cst);
+            if (fan->stop.load(std::memory_order_seq_cst) == 0 &&
+                fan->running.load(std::memory_order_seq_cst) == 0) {
+                if (fan->dataWake) {
+                    fan->dataWake.wait();
+                } else {
+                    quantapFanoutPause(fan, quantap_fanout_idle_sleep_usec());
+                }
             }
+            fan->dataAsleep.store(0, std::memory_order_release);
             continue;
         }
         // Drop pack/DSP egress while hunt is gated so HTTP never ships SRC PCM while DAC is silent.
         if (quantap_audio_hunt_egress_gated()) {
             if (fan->source != nullptr) fan->source->drop(fan->source->availableBytes());
             quantapFanoutMarkIdle(fan);
-            quantapFanoutPause(fan, quantap_fanout_idle_sleep_usec());
+            fan->dataAsleep.store(1, std::memory_order_seq_cst);
+            if (fan->stop.load(std::memory_order_seq_cst) == 0 &&
+                fan->running.load(std::memory_order_seq_cst) != 0 &&
+                !quantapFanoutWipeBarrierRaised(fan)) {
+                quantapFanoutPause(fan, quantap_fanout_idle_sleep_usec());
+            }
+            fan->dataAsleep.store(0, std::memory_order_release);
             continue;
         }
         int bpf = std::max(fan->bpf.load(std::memory_order_acquire), 1);
@@ -138,7 +162,16 @@ static void* quantapFanoutMain(void* arg) {
         int readable = avail - leadBytes;
         if (readable <= 0) {
             quantapFanoutMarkIdle(fan);
-            quantapFanoutPause(fan, quantapFanoutEmptyUsec(fan));
+            fan->dataAsleep.store(1, std::memory_order_seq_cst);
+            std::atomic_thread_fence(std::memory_order_seq_cst);
+            const int availNow = fan->source != nullptr ? (int)fan->source->availableBytes() : 0;
+            if (fan->stop.load(std::memory_order_seq_cst) == 0 &&
+                fan->running.load(std::memory_order_seq_cst) != 0 &&
+                !quantapFanoutWipeBarrierRaised(fan) &&
+                availNow - leadBytes <= 0) {
+                quantapFanoutPause(fan, quantapFanoutEmptyUsec(fan));
+            }
+            fan->dataAsleep.store(0, std::memory_order_release);
             continue;
         }
         int want = std::min(fan->scratchBytes, std::min(bpf * chunk, readable));
@@ -151,14 +184,24 @@ static void* quantapFanoutMain(void* arg) {
         }
         quantapFanoutMarkIdle(fan);
         if (n > 0) continue;
-        quantapFanoutPause(fan, quantapFanoutEmptyUsec(fan));
+        fan->dataAsleep.store(1, std::memory_order_seq_cst);
+        std::atomic_thread_fence(std::memory_order_seq_cst);
+        const int availNow = fan->source != nullptr ? (int)fan->source->availableBytes() : 0;
+        if (fan->stop.load(std::memory_order_seq_cst) == 0 &&
+            fan->running.load(std::memory_order_seq_cst) != 0 &&
+            !quantapFanoutWipeBarrierRaised(fan) &&
+            availNow - leadBytes <= 0) {
+            quantapFanoutPause(fan, quantapFanoutEmptyUsec(fan));
+        }
+        fan->dataAsleep.store(0, std::memory_order_release);
     }
     quantapFanoutMarkIdle(fan);
     return nullptr;
 }
 
 static void quantapFanoutAwaitIdle(QuantapFanout* fan) {
-    fan->dataWake.signal();
+    fan->awaitingIdle.fetch_add(1, std::memory_order_seq_cst);
+    quantapFanoutSignalData(fan);
     while (fan->wipeIdle.load(std::memory_order_seq_cst) == 0) {
         if (fan->wipeWake) {
             (void)fan->wipeWake.waitFor(static_cast<int64_t>(quantap_fanout_idle_sleep_usec()) * 1000LL);
@@ -166,6 +209,7 @@ static void quantapFanoutAwaitIdle(QuantapFanout* fan) {
             usleep(quantap_fanout_wipe_barrier_sleep_usec());
         }
     }
+    fan->awaitingIdle.fetch_sub(1, std::memory_order_seq_cst);
 }
 
 QuantapFanout* quantap_fanout_create(void* source, void* http) {
@@ -180,9 +224,9 @@ QuantapFanout* quantap_fanout_create(void* source, void* http) {
         fan->scratchBytes = 0;
         return nullptr;
     }
+    prefaultBytes(fan->scratch.get(), static_cast<size_t>(fan->scratchBytes));
     fan->wipeWake.open();
     fan->dataWake.open();
-    if (fan->source != nullptr && fan->dataWake) fan->source->setConsumerWake(&fan->dataWake);
     if (pthread_create(&fan->thread, nullptr, quantapFanoutMain, fan) == 0) {
         fan->threadLive = true;
     }
@@ -208,14 +252,18 @@ void quantap_fanout_set_format(
 
 void quantap_fanout_start(QuantapFanout* fan) {
     if (fan == nullptr) return;
+    if (fan->source != nullptr && fan->dataWake) {
+        fan->source->setConsumerWake(&fan->dataWake, &fan->dataAsleep);
+    }
     fan->running.store(1, std::memory_order_seq_cst);
-    fan->dataWake.signal();
+    quantapFanoutSignalData(fan);
 }
 
 void quantap_fanout_stop(QuantapFanout* fan) {
     if (fan == nullptr) return;
     fan->running.store(0, std::memory_order_seq_cst);
     quantapFanoutAwaitIdle(fan);
+    if (fan->source != nullptr) fan->source->setConsumerWake(nullptr);
 }
 
 int quantap_fanout_is_running(const QuantapFanout* fan) QUANTAP_RT {
@@ -231,14 +279,14 @@ void quantap_fanout_begin_wipe_barrier(QuantapFanout* fan) {
 void quantap_fanout_end_wipe_barrier(QuantapFanout* fan) {
     if (fan == nullptr) return;
     fan->wipeBarrier.store(0, std::memory_order_seq_cst);
-    fan->dataWake.signal();
+    quantapFanoutSignalData(fan);
 }
 
 void quantap_fanout_destroy(QuantapFanout* fan) {
     if (fan == nullptr) return;
-    fan->running.store(0, std::memory_order_release);
-    fan->stop.store(1, std::memory_order_release);
-    fan->dataWake.signal();
+    fan->running.store(0, std::memory_order_seq_cst);
+    fan->stop.store(1, std::memory_order_seq_cst);
+    quantapFanoutSignalData(fan);
     if (fan->threadLive) pthread_join(fan->thread, nullptr);
     if (fan->source != nullptr) fan->source->setConsumerWake(nullptr);
     fan->dataWake.close();
@@ -435,10 +483,24 @@ int quantap_pcm_ring_read_sink(
     }
     quantapRingDeclickRead(pcm, scratch, gotFrames * ringBytesPerFrame, ringBytesPerFrame, ch, isFloat, spliced);
     const bool wantPeaks = peakL != nullptr || peakR != nullptr;
+    const bool tightRing = ringBytesPerFrame == ringBps * ch;
+    const bool published = pcm->hasPublishedFormat();
+    const double ringRate = published ? pcm->sinkConsumerSampleRate(spliced) : 0.0;
+    const bool liveNarrowing =
+        published && grid.bits < 32 &&
+        (isFloat != 0 ||
+         (8 * ringBps > grid.bits &&
+          (!tightRing || quantap::pcm::hasPrecisionBelowBits(
+                             scratch, static_cast<size_t>(gotFrames) * static_cast<size_t>(ch), ringBps, grid.bits))));
+    if (!liveNarrowing) {
+        pcm->sinkPsycho16().resetPsycho16();
+    }
+    quantap::HPTPDF* sinkDither = liveNarrowing ? &pcm->sinkDither() : nullptr;
+    quantap::Psycho16Shaper* sinkPsycho = (liveNarrowing && ch <= 2) ? &pcm->sinkPsycho16() : nullptr;
     auto* out = (uint8_t*)dest;
     int32_t l = 0, r = 0;
     if (!pcm_ring_sink::repackTight(
-            scratch, out, gotFrames, ringBytesPerFrame, outBytesPerFrame, ch, ringBps, outBps, grid, isFloat, wantPeaks, l, r)) {
+            scratch, out, gotFrames, ringBytesPerFrame, outBytesPerFrame, ch, ringBps, outBps, grid, isFloat, wantPeaks, l, r, sinkDither, sinkPsycho, ringRate)) {
         for (int f = 0; f < gotFrames; f++) {
             const uint8_t* inFrame = scratch + (size_t)f * (size_t)ringBytesPerFrame;
             uint8_t* outFrame = out + (size_t)f * (size_t)outBytesPerFrame;
@@ -451,9 +513,10 @@ int quantap_pcm_ring_read_sink(
                 } else {
                     lj = quantap::pcm::loadLJ(samplePtr, ringBps);
                 }
-                quantap::pcm::storeFromLJ(outFrame + c * outBps, lj, grid, nullptr, 0);
+                pcm_ring_sink::storeSampleFromLJ(
+                    outFrame + c * outBps, lj, grid, sinkDither, sinkPsycho, ringRate, c);
                 if (!wantPeaks) continue;
-                const int32_t mag = lj == INT32_MIN ? INT32_MAX : std::abs(lj);
+                const int32_t mag = lj == quantap::pcm::kInt32Min ? quantap::pcm::kInt32Max : std::abs(lj);
                 if (c == 0) {
                     l = std::max(l, mag);
                 } else if (c == 1) {

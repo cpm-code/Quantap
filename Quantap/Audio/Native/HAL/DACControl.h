@@ -14,7 +14,7 @@ enum {
 };
 
 enum {
-    quantapDACVolumeTargetCap = 8
+    quantapDACVolumeTargetCap = 32
 };
 
 typedef struct QuantapVolumeTarget {

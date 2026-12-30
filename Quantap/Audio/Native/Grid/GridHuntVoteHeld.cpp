@@ -165,7 +165,7 @@ int quantap_grid_hunt_apply_locked_pause_gate(
     }
     if (sensors.cadenceSeq != hunt->lastLockedPauseMissSeq) {
         hunt->lastLockedPauseMissSeq = sensors.cadenceSeq;
-        if (hunt->lockedPauseMissWindows < INT_MAX) {
+        if (hunt->lockedPauseMissWindows < quantap::pcm::kInt32Max) {
             hunt->lockedPauseMissWindows += 1;
         }
     }
@@ -304,7 +304,7 @@ int heldCleanWindowAtCandidate(
     }
     if (!clean) hunt->parkLiveWindows = 1;
     const int sum = hunt->parkLivePartialFrames;
-    hunt->parkLivePartialFrames = sum > INT_MAX - add ? INT_MAX : sum + add;
+    hunt->parkLivePartialFrames = sum > quantap::pcm::kInt32Max - add ? quantap::pcm::kInt32Max : sum + add;
     if (hunt->parkLivePartialFrames < windowSamples) return 0;
     hunt->parkLivePartialFrames = 0;
     const int dirty = hunt->parkLiveWindows;
@@ -381,8 +381,8 @@ void advanceHuntingOffGraceFrames(
         add = cadenceFrames;
     }
     if (add <= 0) return;
-    if (hunt->liveAfterCadenceFrames > INT_MAX - add) {
-        hunt->liveAfterCadenceFrames = INT_MAX;
+    if (hunt->liveAfterCadenceFrames > quantap::pcm::kInt32Max - add) {
+        hunt->liveAfterCadenceFrames = quantap::pcm::kInt32Max;
     } else {
         hunt->liveAfterCadenceFrames += add;
     }
@@ -432,8 +432,8 @@ void recordOffSampleRun(
     int frames) {
     if (frames <= 0) return;
     const int opening = hunt->badSamples == 0;
-    if (hunt->badSamples > INT_MAX - frames)
-        hunt->badSamples = INT_MAX;
+    if (hunt->badSamples > quantap::pcm::kInt32Max - frames)
+        hunt->badSamples = quantap::pcm::kInt32Max;
     else
         hunt->badSamples += frames;
     int tail = frames;
@@ -442,8 +442,8 @@ void recordOffSampleRun(
     }
     if (opening) {
         hunt->cutFrames = tail;
-    } else if (hunt->cutFrames > INT_MAX - frames) {
-        hunt->cutFrames = INT_MAX;
+    } else if (hunt->cutFrames > quantap::pcm::kInt32Max - frames) {
+        hunt->cutFrames = quantap::pcm::kInt32Max;
     } else {
         hunt->cutFrames += frames;
     }

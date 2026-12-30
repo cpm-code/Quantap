@@ -263,7 +263,10 @@ void halListen(Slot* slot, int retryPass) {
         }
     }
     if (auto* path = slot->hal.path) {
-        if (quantap_tap_path_egress_hold_state(path) != 0 && music != nullptr && music->listenEgressPolls >= 12) {
+        if (music != nullptr &&
+            music->playFromZeroCause == quantapPlayFromZeroCauseNone &&
+            quantap_tap_path_egress_hold_state(path) != 0 &&
+            music->listenEgressPolls >= 12) {
             quantap_tap_path_disarm_egress_hold(path);
         }
     }
@@ -386,6 +389,7 @@ void halTeardownDSP(Slot* slot, bool keepIngress) {
             slot->hal.dspRun = nullptr;
             slot->hal.dspRunID = 0;
         }
+        halUnpublishFileDSPRun(run);
         quantap_dsp_run_request_stop(run);
         quantap_dsp_run_join(run);
         quantap_dsp_run_destroy(run);
@@ -585,6 +589,7 @@ static QuantapDSPRun* halAssembleAndStartDSPRun(
         slot->hal.dspRun = run;
         slot->hal.dspRunID = run != nullptr ? nextHALObjectID() : 0;
     }
+    halPublishFileDSPRun(run);
     quantap_dsp_run_set_bits(run, quantap_dsp_live_emit_bits(0, widths.emitBits));
     quantap_dsp_run_set_dither(run, dither);
     const int egressCeiling =

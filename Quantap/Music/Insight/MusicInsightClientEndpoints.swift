@@ -231,7 +231,7 @@ extension MusicInsightClient {
                     album: albumName,
                     releaseGroupID: discoveredReleaseGroupID,
                     userAgent: userAgent,
-                    fetch: mbFetch
+                    fetch: fetch
                 )
                 if let url = albumPage.images.first?.url {
                     return .found(url)

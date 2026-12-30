@@ -11,10 +11,10 @@ inline int32_t recoverInt24(float f) {
         return 0;
     }
     const float scaled = f * quantap::pcm::kInt24FullScaleF;
-    if (scaled <= -quantap::pcm::kInt24FullScaleF) {
+    if (scaled <= quantap::pcm::kInt24MinF) {
         return quantap::pcm::kInt24Min;
     }
-    if (scaled >= static_cast<float>(quantap::pcm::kInt24Max)) {
+    if (scaled >= quantap::pcm::kInt24MaxF) {
         return quantap::pcm::kInt24Max;
     }
     return static_cast<int32_t>(std::nearbyintf(scaled));
@@ -30,8 +30,8 @@ inline float foldPeak(float peak, float sample) {
 inline int32x4_t recoverInt24x4(float32x4_t f) {
     const uint32x4_t nan = vmvnq_u32(vceqq_f32(f, f));
     const float32x4_t scaled = vmulq_n_f32(f, quantap::pcm::kInt24FullScaleF);
-    const uint32x4_t under = vcleq_f32(scaled, vdupq_n_f32(-quantap::pcm::kInt24FullScaleF));
-    const uint32x4_t over = vcgeq_f32(scaled, vdupq_n_f32(static_cast<float>(quantap::pcm::kInt24Max)));
+    const uint32x4_t under = vcleq_f32(scaled, vdupq_n_f32(quantap::pcm::kInt24MinF));
+    const uint32x4_t over = vcgeq_f32(scaled, vdupq_n_f32(quantap::pcm::kInt24MaxF));
     const int32x4_t rounded = vcvtq_s32_f32(vrndnq_f32(scaled));
     int32x4_t result = vbslq_s32(under, vdupq_n_s32(quantap::pcm::kInt24Min), rounded);
     result = vbslq_s32(over, vdupq_n_s32(quantap::pcm::kInt24Max), result);

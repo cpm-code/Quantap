@@ -93,6 +93,24 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
         convolution != nil
     }
 
+    var shortBadge: String {
+        if usesConvolution { return "IR" }
+        if usesGraphicEQ { return "GEQ" }
+        return "PEQ"
+    }
+
+    var sectionTitle: String {
+        if usesConvolution { return "EQ · Convolution" }
+        if usesGraphicEQ { return "EQ · Graphic" }
+        return "EQ · Parametric"
+    }
+
+    var explainerToneKindCode: Int32 {
+        if usesConvolution { return 3 }
+        if usesGraphicEQ { return 2 }
+        return 1
+    }
+
     var isShaping: Bool {
         let dbs = graphicNodes.map(\.db)
         return dbs.withUnsafeBufferPointer { graphic in

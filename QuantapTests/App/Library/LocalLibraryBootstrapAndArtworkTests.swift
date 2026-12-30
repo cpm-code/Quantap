@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 @testable import Quantap
 import Testing
@@ -111,5 +112,66 @@ struct LocalLibraryBootstrapAndArtworkTests {
         let resolved = LocalLibraryBookmarks.resolveBookmarkRecords(reader.unresolvedRecords())
         reader.applyResolvedBookmarks(resolved)
         #expect(reader.activeURLs[added.id] != nil)
+    }
+
+    @Test func nowPlayingArtworkEqualityHandlesSharedDistinctAndNilData() {
+        let shared = Data(repeating: 0xAB, count: 4_096)
+        let copy = shared
+        let sameBytes = Data(repeating: 0xAB, count: 4_096)
+        var diffBytes = Data(repeating: 0xAB, count: 4_096)
+        diffBytes[4_095] = 0xAC
+        let shorter = Data(repeating: 0xAB, count: 16)
+
+        #expect(NowPlayingArtworkEquality.isEqual(nil, nil))
+        #expect(!NowPlayingArtworkEquality.isEqual(shared, nil))
+        #expect(!NowPlayingArtworkEquality.isEqual(nil, shared))
+        #expect(NowPlayingArtworkEquality.isEqual(Data(), Data()))
+        #expect(NowPlayingArtworkEquality.isEqual(shared, copy))
+        #expect(NowPlayingArtworkEquality.isEqual(shared, sameBytes))
+        #expect(!NowPlayingArtworkEquality.isEqual(shared, diffBytes))
+        #expect(!NowPlayingArtworkEquality.isEqual(shared, shorter))
+    }
+
+    @Test func albumArtCacheDeduplicatesConcurrentLoadsAndDownsamplesSidecar() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("quantap-art-cache-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let image = NSImage(size: NSSize(width: 64, height: 64))
+        image.lockFocus()
+        NSColor.red.setFill()
+        NSRect(x: 0, y: 0, width: 64, height: 64).fill()
+        image.unlockFocus()
+        let tiff = try #require(image.tiffRepresentation)
+        let rep = try #require(NSBitmapImageRep(data: tiff))
+        let png = try #require(rep.representation(using: .png, properties: [:]))
+        try png.write(to: dir.appendingPathComponent("cover.png"))
+
+        let trackPath = dir.appendingPathComponent("song.flac").path
+        let images = await withTaskGroup(of: CGImage?.self) { group in
+            for _ in 0..<4 {
+                group.addTask {
+                    await LocalLibraryAlbumArtCache.loadThumbnail(forPath: trackPath, maxPixelSize: 32)
+                }
+            }
+            var out: [CGImage?] = []
+            for await img in group {
+                out.append(img)
+            }
+            return out
+        }
+        #expect(images.count == 4)
+        for img in images {
+            let cg = try #require(img)
+            #expect(max(cg.width, cg.height) <= 32)
+        }
+
+        let cancelledTask = Task {
+            await LocalLibraryAlbumArtCache.loadThumbnail(forPath: trackPath, maxPixelSize: 16)
+        }
+        cancelledTask.cancel()
+        let cancelledResult = await cancelledTask.value
+        #expect(try cancelledResult == nil || max(#require(cancelledResult?.width), #require(cancelledResult?.height)) <= 16)
     }
 }

@@ -12,20 +12,27 @@ class MetalLayerHostView: NSView {
     let metalLayer: CAMetalLayer = {
         let layer = CAMetalLayer()
         layer.pixelFormat = .bgra8Unorm
-        layer.framebufferOnly = false
+        layer.framebufferOnly = true
         layer.isOpaque = false
         layer.allowsNextDrawableTimeout = true
         layer.maximumDrawableCount = 3
         return layer
     }()
 
+    private nonisolated let metalLayerID: ObjectIdentifier
+
     override init(frame frameRect: NSRect) {
+        metalLayerID = ObjectIdentifier(metalLayer)
         super.init(frame: frameRect)
         wantsLayer = true
         if layer !== metalLayer {
             layer = metalLayer
         }
         layerContentsRedrawPolicy = .never
+    }
+
+    deinit {
+        MetalAlphaPipeline.evictDrawableFlights(for: [metalLayerID])
     }
 
     required init?(coder: NSCoder) {
@@ -147,58 +154,46 @@ nonisolated struct MetalAlphaPipeline: Sendable {
         return inFlight < maximumDrawableCount - 1
     }
 
-    private nonisolated struct BatchedDraw: Sendable {
-        let pipeline: MetalAlphaPipeline
-        let layer: MetalHandle<CAMetalLayer?>
-        let viewport: SIMD2<Float>?
-        let checkout: MetalVertexPool.Checkout?
-        let vertexCount: Int
-        let pool: MetalVertexPool?
-        let onCommitted: (@Sendable () -> Void)?
-    }
-
     private nonisolated struct FrameBatchState {
         var depth = 0
-        var pending: [BatchedDraw] = []
+        var pendingWork: [@Sendable () -> Void] = []
+        var presentBatchOpen = false
+        var presentBatchBuffers: [ObjectIdentifier: MetalHandle<MTLCommandBuffer>] = [:]
     }
 
     private static let frameBatch = Mutex(FrameBatchState())
 
     /// Coalesces multiple Metal layer encodes from one vsync tick into one queue dispatch
-    /// and one shared `MTLCommandBuffer` (single `commit()`).
+    /// and one shared `MTLCommandBuffer` per command queue (single `commit()`).
     @MainActor
     static func withFrameBatch(_ body: () -> Void) {
         frameBatch.withLock { $0.depth += 1 }
         defer {
-            let draws = frameBatch.withLock { state -> [BatchedDraw] in
+            let work = frameBatch.withLock { state -> [@Sendable () -> Void] in
                 state.depth -= 1
-                guard state.depth == 0, !state.pending.isEmpty else { return [] }
-                let out = state.pending
-                state.pending.removeAll(keepingCapacity: true)
+                guard state.depth == 0, !state.pendingWork.isEmpty else { return [] }
+                let out = state.pendingWork
+                state.pendingWork.removeAll(keepingCapacity: true)
                 return out
             }
-            if !draws.isEmpty {
-                Self.runOnPresentQueue {
-                    var commandBuffer: MTLCommandBuffer?
-                    for draw in draws {
-                        if commandBuffer == nil {
-                            commandBuffer = draw.pipeline.commandQueue.makeCommandBuffer()
-                        }
-                        if let cb = commandBuffer {
-                            _ = draw.pipeline.encodeTrianglesInto(
-                                commandBuffer: cb,
-                                to: draw.layer.value,
-                                viewport: draw.viewport,
-                                checkout: draw.checkout,
-                                vertexCount: draw.vertexCount,
-                                pool: draw.pool,
-                                onCommitted: draw.onCommitted
-                            )
-                        } else if let checkout = draw.checkout, let pool = draw.pool {
-                            pool.recycle(checkout.id)
-                        }
+            if !work.isEmpty {
+                presentQueue.async {
+                    frameBatch.withLock { state in
+                        state.presentBatchOpen = true
+                        state.presentBatchBuffers.removeAll(keepingCapacity: true)
                     }
-                    commandBuffer?.commit()
+                    for item in work {
+                        item()
+                    }
+                    let buffers = frameBatch.withLock { state -> [MetalHandle<MTLCommandBuffer>] in
+                        state.presentBatchOpen = false
+                        let out = Array(state.presentBatchBuffers.values)
+                        state.presentBatchBuffers.removeAll(keepingCapacity: true)
+                        return out
+                    }
+                    for cb in buffers {
+                        cb.value.commit()
+                    }
                 }
             }
         }
@@ -216,22 +211,6 @@ nonisolated struct MetalAlphaPipeline: Sendable {
     ) -> Bool {
         if !Self.onPresentQueue {
             let layer = MetalHandle(metal)
-            if Thread.isMainThread {
-                let queued = Self.frameBatch.withLock { state -> Bool in
-                    guard state.depth > 0 else { return false }
-                    state.pending.append(BatchedDraw(
-                        pipeline: self,
-                        layer: layer,
-                        viewport: viewport,
-                        checkout: checkout,
-                        vertexCount: vertexCount,
-                        pool: pool,
-                        onCommitted: onCommitted
-                    ))
-                    return true
-                }
-                if queued { return true }
-            }
             Self.runOnPresentQueue {
                 _ = encodeTriangles(
                     to: layer.value,
@@ -244,12 +223,24 @@ nonisolated struct MetalAlphaPipeline: Sendable {
             }
             return true
         }
-        guard let commandBuffer = commandQueue.makeCommandBuffer() else {
-            if let checkout, let pool { pool.recycle(checkout.id) }
-            return false
-        }
+        var standaloneBuffer: MTLCommandBuffer?
         let ok = encodeTrianglesInto(
-            commandBuffer: commandBuffer,
+            commandBufferProvider: {
+                let batched = Self.frameBatch.withLock { state -> MetalHandle<MTLCommandBuffer>? in
+                    guard state.presentBatchOpen else { return nil }
+                    let key = ObjectIdentifier(commandQueue)
+                    if let existing = state.presentBatchBuffers[key] { return existing }
+                    guard let created = commandQueue.makeCommandBuffer() else { return nil }
+                    let wrapped = MetalHandle(created)
+                    state.presentBatchBuffers[key] = wrapped
+                    return wrapped
+                }
+                if let batched { return batched.value }
+                if standaloneBuffer == nil {
+                    standaloneBuffer = commandQueue.makeCommandBuffer()
+                }
+                return standaloneBuffer
+            },
             to: metal,
             viewport: viewport,
             checkout: checkout,
@@ -257,15 +248,15 @@ nonisolated struct MetalAlphaPipeline: Sendable {
             pool: pool,
             onCommitted: onCommitted
         )
-        if ok {
-            commandBuffer.commit()
+        if ok, let standaloneBuffer {
+            standaloneBuffer.commit()
         }
         return ok
     }
 
     @discardableResult
     private func encodeTrianglesInto(
-        commandBuffer: MTLCommandBuffer,
+        commandBufferProvider: () -> MTLCommandBuffer?,
         to metal: CAMetalLayer?,
         viewport: SIMD2<Float>? = nil,
         checkout: MetalVertexPool.Checkout? = nil,
@@ -306,13 +297,14 @@ nonisolated struct MetalAlphaPipeline: Sendable {
                 pool: pool,
                 onCommitted: onCommitted
             )
-            if let immediate = Self.drawableFlights.setPending(id: id, redraw: redraw) {
+            if let immediate = Self.drawableFlights.setPending(id: id, redraw: redraw, maximumDrawableCount: drawableCap) {
                 immediate.redraw()
             }
             return false
         }
         flight = (id, ticket)
         guard let drawable = metal.nextDrawable(),
+              let commandBuffer = commandBufferProvider(),
               let encoder = commandBuffer.makeRenderCommandEncoder(
                   descriptor: Self.makeClearPass(texture: drawable.texture)
               ) else {
@@ -401,18 +393,40 @@ nonisolated struct MetalAlphaPipeline: Sendable {
         drawable.addPresentedHandler { _ in
             releaseFlight(true)
         }
-        // Release the ticket if Metal fails the command buffer before a present callback can arrive.
+        // Release on GPU error immediately; otherwise record GPU completion timestamp so tryBegin
+        // reaps wedged tickets if CoreAnimation drops addPresentedHandler (without spawning per-frame timers).
         commandBuffer.addCompletedHandler { buffer in
             if buffer.status == .error {
                 releaseFlight(false)
+                return
             }
+            let nowNs = DispatchTime.now().uptimeNanoseconds
+            Self.drawableFlights.markCompleted(
+                id: id,
+                ticket: ticket,
+                atNs: nowNs,
+                maximumDrawableCount: drawableCap
+            )
         }
     }
 
     static func resetDrawableFlights(for layerIDs: [ObjectIdentifier]) {
         guard !layerIDs.isEmpty else { return }
+        let dropped = drawableFlights.reset(layerIDs: layerIDs)
+        guard !dropped.isEmpty else { return }
         presentQueue.async {
-            let dropped = drawableFlights.reset(layerIDs: layerIDs)
+            for item in dropped {
+                item.recycle()
+            }
+        }
+    }
+
+    static func evictDrawableFlights(for layerIDs: [ObjectIdentifier]) {
+        guard !layerIDs.isEmpty else { return }
+        // Evict synchronously while caller still owns the layer address so ObjectIdentifier reuse cannot race.
+        let dropped = drawableFlights.evict(layerIDs: layerIDs)
+        guard !dropped.isEmpty else { return }
+        presentQueue.async {
             for item in dropped {
                 item.recycle()
             }
@@ -430,7 +444,19 @@ nonisolated struct MetalAlphaPipeline: Sendable {
     }
 
     static func runOnPresentQueue(_ body: @escaping @Sendable () -> Void) {
-        if onPresentQueue { body() } else { presentQueue.async(execute: body) }
+        if onPresentQueue {
+            body()
+            return
+        }
+        if Thread.isMainThread {
+            let queued = frameBatch.withLock { state -> Bool in
+                guard state.depth > 0 else { return false }
+                state.pendingWork.append(body)
+                return true
+            }
+            if queued { return }
+        }
+        presentQueue.async(execute: body)
     }
 
     static func syncOnPresentQueue<T>(_ body: () -> T) -> T {
@@ -477,18 +503,67 @@ struct MetalDrawableRedraw {
 }
 
 final class MetalDrawableFlightLedger: Sendable {
+    static let completedFlightTimeoutNs: UInt64 = 250_000_000
+
     private struct FlightSlot: Sendable {
-        var count = 0, t0: UInt64 = 0, t1: UInt64 = 0, t2: UInt64 = 0
+        var count = 0
+        var t0: UInt64 = 0, t1: UInt64 = 0, t2: UInt64 = 0
+        var c0: UInt64 = 0, c1: UInt64 = 0, c2: UInt64 = 0
+
         mutating func append(_ ticket: UInt64) {
-            if count == 0 { t0 = ticket } else if count == 1 { t1 = ticket } else { t2 = ticket }
+            if count == 0 { t0 = ticket; c0 = 0 }
+            else if count == 1 { t1 = ticket; c1 = 0 }
+            else { t2 = ticket; c2 = 0 }
             count += 1
         }
 
         mutating func remove(_ ticket: UInt64) -> Bool {
-            if count >= 1, t0 == ticket { t0 = t1; t1 = t2; t2 = 0; count -= 1; return true }
-            if count >= 2, t1 == ticket { t1 = t2; t2 = 0; count -= 1; return true }
-            if count >= 3, t2 == ticket { t2 = 0; count -= 1; return true }
+            if count >= 1, t0 == ticket { t0 = t1; c0 = c1; t1 = t2; c1 = c2; t2 = 0; c2 = 0; count -= 1; return true }
+            if count >= 2, t1 == ticket { t1 = t2; c1 = c2; t2 = 0; c2 = 0; count -= 1; return true }
+            if count >= 3, t2 == ticket { t2 = 0; c2 = 0; count -= 1; return true }
             return false
+        }
+
+        mutating func markCompleted(_ ticket: UInt64, atNs: UInt64) -> Bool {
+            let stamp = max(atNs, 1)
+            if count >= 1, t0 == ticket { c0 = stamp; return true }
+            if count >= 2, t1 == ticket { c1 = stamp; return true }
+            if count >= 3, t2 == ticket { c2 = stamp; return true }
+            return false
+        }
+
+        var hasCompleted: Bool {
+            (count >= 1 && c0 != 0) || (count >= 2 && c1 != 0) || (count >= 3 && c2 != 0)
+        }
+
+        func nextRemainingTimeoutNs(nowNs: UInt64, timeoutNs: UInt64) -> UInt64? {
+            var best: UInt64?
+            for idx in 0..<count {
+                let completedAt = idx == 0 ? c0 : (idx == 1 ? c1 : c2)
+                guard completedAt != 0 else { continue }
+                let remaining: UInt64
+                if nowNs >= completedAt {
+                    let elapsed = nowNs - completedAt
+                    remaining = elapsed >= timeoutNs ? 0 : (timeoutNs - elapsed)
+                } else {
+                    remaining = timeoutNs
+                }
+                best = best.map { min($0, remaining) } ?? remaining
+            }
+            return best
+        }
+
+        mutating func reapExpired(nowNs: UInt64, timeoutNs: UInt64) {
+            var idx = 0
+            while idx < count {
+                let completedAt = idx == 0 ? c0 : (idx == 1 ? c1 : c2)
+                if completedAt != 0, nowNs >= completedAt, nowNs - completedAt >= timeoutNs {
+                    let ticket = idx == 0 ? t0 : (idx == 1 ? t1 : t2)
+                    _ = remove(ticket)
+                } else {
+                    idx += 1
+                }
+            }
         }
     }
 
@@ -497,6 +572,7 @@ final class MetalDrawableFlightLedger: Sendable {
         var nextTicket: UInt64 = 1
         var epoch: [ObjectIdentifier: UInt64] = [:]
         var pending: [ObjectIdentifier: MetalDrawableRedraw] = [:]
+        var watchdogs: [ObjectIdentifier: Task<Void, Never>] = [:]
     }
 
     private let state = Mutex(State())
@@ -505,34 +581,113 @@ final class MetalDrawableFlightLedger: Sendable {
         state.withLock { $0.epoch[id] ?? 0 }
     }
 
-    func tryBegin(id: ObjectIdentifier, maximumDrawableCount: Int) -> UInt64? {
+    func tryBegin(
+        id: ObjectIdentifier,
+        maximumDrawableCount: Int,
+        nowNs: UInt64 = DispatchTime.now().uptimeNanoseconds
+    ) -> UInt64? {
         state.withLock { s in
-            let slot = s.tickets[id] ?? FlightSlot()
+            var slot = s.tickets[id] ?? FlightSlot()
+            slot.reapExpired(nowNs: nowNs, timeoutNs: Self.completedFlightTimeoutNs)
             guard MetalAlphaPipeline.shouldAcquireDrawable(
                 inFlight: slot.count,
                 maximumDrawableCount: maximumDrawableCount
-            ), slot.count < 3 else { return nil }
+            ), slot.count < 3 else {
+                if slot.count == 0 {
+                    s.tickets.removeValue(forKey: id)
+                } else {
+                    s.tickets[id] = slot
+                }
+                return nil
+            }
             s.epoch[id, default: 0] &+= 1
             let ticket = s.nextTicket
             s.nextTicket &+= 1
-            var updated = slot
-            updated.append(ticket)
-            s.tickets[id] = updated
+            slot.append(ticket)
+            s.tickets[id] = slot
             return ticket
         }
     }
 
-    func setPending(id: ObjectIdentifier, redraw: MetalDrawableRedraw) -> MetalDrawableRedraw? {
+    /// Records GPU completion for `ticket`; schedules a single watchdog only if a pending redraw is waiting.
+    func markCompleted(id: ObjectIdentifier, ticket: UInt64, atNs: UInt64, maximumDrawableCount: Int = 3) {
+        state.withLock { s in
+            guard var slot = s.tickets[id], slot.markCompleted(ticket, atNs: atNs) else { return }
+            s.tickets[id] = slot
+            armWatchdogLocked(&s, for: id, maximumDrawableCount: maximumDrawableCount)
+        }
+    }
+
+    private func armWatchdogLocked(
+        _ s: inout State,
+        for id: ObjectIdentifier,
+        maximumDrawableCount: Int,
+        delayNs: UInt64 = completedFlightTimeoutNs
+    ) {
+        guard s.tickets[id] != nil, s.pending[id] != nil, s.watchdogs[id] == nil else { return }
+        let clampedDelayNs = max(delayNs, 1_000_000)
+        s.watchdogs[id] = Task(priority: .utility) { [weak self] in
+            // SuspendingClock shares CLOCK_UPTIME_RAW with DispatchTime.now().uptimeNanoseconds.
+            try? await Task.sleep(for: .nanoseconds(clampedDelayNs), clock: .suspending)
+            guard let self, !Task.isCancelled else { return }
+            let nowNs = DispatchTime.now().uptimeNanoseconds
+            guard let pending = reapExpiredPending(id: id, nowNs: nowNs, maximumDrawableCount: maximumDrawableCount) else {
+                return
+            }
+            MetalAlphaPipeline.presentQueue.async {
+                if self.epoch(of: id) != pending.epoch {
+                    pending.recycle()
+                    return
+                }
+                pending.redraw()
+            }
+        }
+    }
+
+    func reapExpiredPending(id: ObjectIdentifier, nowNs: UInt64, maximumDrawableCount: Int) -> MetalDrawableRedraw? {
+        let (pending, oldWatchdog) = state.withLock { s -> (MetalDrawableRedraw?, Task<Void, Never>?) in
+            let prevWd = s.watchdogs.removeValue(forKey: id)
+            guard var slot = s.tickets[id] else { return (s.pending.removeValue(forKey: id), prevWd) }
+            slot.reapExpired(nowNs: nowNs, timeoutNs: Self.completedFlightTimeoutNs)
+            if slot.count == 0 {
+                s.tickets.removeValue(forKey: id)
+            } else {
+                s.tickets[id] = slot
+            }
+            if MetalAlphaPipeline.shouldAcquireDrawable(
+                inFlight: slot.count,
+                maximumDrawableCount: maximumDrawableCount
+            ) {
+                return (s.pending.removeValue(forKey: id), prevWd)
+            }
+            if s.pending[id] != nil,
+               let remaining = slot.nextRemainingTimeoutNs(nowNs: nowNs, timeoutNs: Self.completedFlightTimeoutNs) {
+                armWatchdogLocked(&s, for: id, maximumDrawableCount: maximumDrawableCount, delayNs: remaining)
+            }
+            return (nil, prevWd)
+        }
+        oldWatchdog?.cancel()
+        return pending
+    }
+
+    func setPending(
+        id: ObjectIdentifier,
+        redraw: MetalDrawableRedraw,
+        maximumDrawableCount: Int = 3
+    ) -> MetalDrawableRedraw? {
         enum Outcome {
             case notBusy
             case replaced(MetalDrawableRedraw?)
         }
         let outcome = state.withLock { s -> Outcome in
-            let busy = (s.tickets[id]?.count ?? 0) > 0
-            if !busy {
+            guard let slot = s.tickets[id], slot.count > 0 else {
                 return .notBusy
             }
-            return .replaced(s.pending.updateValue(redraw, forKey: id))
+            let prev = s.pending.updateValue(redraw, forKey: id)
+            if slot.hasCompleted {
+                armWatchdogLocked(&s, for: id, maximumDrawableCount: maximumDrawableCount)
+            }
+            return .replaced(prev)
         }
         switch outcome {
         case .notBusy:
@@ -549,37 +704,69 @@ final class MetalDrawableFlightLedger: Sendable {
         retry: Bool,
         maximumDrawableCount: Int = 3
     ) -> MetalDrawableRedraw? {
-        state.withLock { s in
-            guard var slot = s.tickets[id], slot.remove(ticket) else { return nil }
+        let (pending, watchdog) = state.withLock { s -> (MetalDrawableRedraw?, Task<Void, Never>?) in
+            guard var slot = s.tickets[id], slot.remove(ticket) else { return (nil, nil) }
             if slot.count == 0 {
                 s.tickets.removeValue(forKey: id)
             } else {
                 s.tickets[id] = slot
             }
             if !retry {
-                return slot.count == 0 ? s.pending.removeValue(forKey: id) : nil
+                let dropped = slot.count == 0 ? s.pending.removeValue(forKey: id) : nil
+                let wd = (slot.count == 0 || dropped != nil) ? s.watchdogs.removeValue(forKey: id) : nil
+                return (dropped, wd)
             }
             guard MetalAlphaPipeline.shouldAcquireDrawable(
                 inFlight: slot.count,
                 maximumDrawableCount: maximumDrawableCount
-            ) else { return nil }
-            return s.pending.removeValue(forKey: id)
+            ) else { return (nil, nil) }
+            let next = s.pending.removeValue(forKey: id)
+            let wd = (slot.count == 0 || next != nil) ? s.watchdogs.removeValue(forKey: id) : nil
+            return (next, wd)
         }
+        watchdog?.cancel()
+        return pending
     }
 
     func reset(layerIDs: [ObjectIdentifier]) -> [MetalDrawableRedraw] {
-        state.withLock { s in
-            layerIDs.compactMap { id -> MetalDrawableRedraw? in
+        let (dropped, watchdogs) = state.withLock { s -> ([MetalDrawableRedraw], [Task<Void, Never>]) in
+            var items: [MetalDrawableRedraw] = []
+            var tasks: [Task<Void, Never>] = []
+            for id in layerIDs {
                 let hadTickets = s.tickets.removeValue(forKey: id) != nil
-                let dropped = s.pending.removeValue(forKey: id)
-                if hadTickets || dropped != nil {
+                let item = s.pending.removeValue(forKey: id)
+                if let wd = s.watchdogs.removeValue(forKey: id) { tasks.append(wd) }
+                if hadTickets || item != nil {
                     s.epoch[id, default: 0] &+= 1
                 } else {
                     s.epoch.removeValue(forKey: id)
                 }
-                return dropped
+                if let item { items.append(item) }
             }
+            return (items, tasks)
         }
+        for wd in watchdogs {
+            wd.cancel()
+        }
+        return dropped
+    }
+
+    func evict(layerIDs: [ObjectIdentifier]) -> [MetalDrawableRedraw] {
+        let (dropped, watchdogs) = state.withLock { s -> ([MetalDrawableRedraw], [Task<Void, Never>]) in
+            var items: [MetalDrawableRedraw] = []
+            var tasks: [Task<Void, Never>] = []
+            for id in layerIDs {
+                s.tickets.removeValue(forKey: id)
+                s.epoch.removeValue(forKey: id)
+                if let wd = s.watchdogs.removeValue(forKey: id) { tasks.append(wd) }
+                if let item = s.pending.removeValue(forKey: id) { items.append(item) }
+            }
+            return (items, tasks)
+        }
+        for wd in watchdogs {
+            wd.cancel()
+        }
+        return dropped
     }
 }
 

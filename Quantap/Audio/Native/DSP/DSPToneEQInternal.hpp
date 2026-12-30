@@ -17,6 +17,9 @@ inline constexpr double kGainEps = 0.05;
 inline constexpr int kGraphicTaps = 2048;
 /// 705.6 / 768 kHz length; also the cap for any rate above.
 inline constexpr int kGraphicMaxTaps = 32768;
+/// Linear-phase odd-length Type I FIR base length (8191 taps) at 44.1 / 48 kHz for accurate 20–100 Hz resolution.
+inline constexpr int kGraphicLinearTaps = 8192;
+inline constexpr int kGraphicLinearMaxTaps = 131072;
 inline constexpr double kGraphicReferenceHz = kPCMRate48000;
 
 enum ToneKind {

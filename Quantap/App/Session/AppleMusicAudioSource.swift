@@ -155,12 +155,26 @@ final class AppleMusicAudioSource: AudioSource {
         in engine: PlaybackEngine
     ) {
         guard let session = engine.session else { return }
+        let wasUsingDSPSoftVol = session.volume.usesDSPSoftwareVolume
         // Mirror and persist before `applyPipeMode`, which reads `isUpsamplingEnabled` as `sessionOn` and skips writing prefs.
         commitDSPEnableState(dspOn, persist: persist, updateUserChoseOff: false, in: engine)
+        if !dspOn, !session.volume.usesHardwareVolume {
+            session.volume.applyOutputVolume(allowClientRestart: false)
+        }
         if postControlSettings {
             session.postControlSession(op: Int32(quantapControlSessionSettings), dspOn: dspOn)
         }
-        session.applyPipeMode(dspOn ? .mixTimesL : .mix, reason: reason, persist: persist)
+        let result = session.applyPipeMode(dspOn ? .mixTimesL : .mix, reason: reason, persist: persist)
+        if dspOn,
+           session.volume.usesDSPSoftwareVolume,
+           result.volumePending == 0,
+           result.spawn == 0,
+           result.blockLog.0 == 0 {
+            session.volume.applyOutputVolume(
+                allowClientRestart: false,
+                alignHoldDelay: !wasUsingDSPSoftVol
+            )
+        }
     }
 
     func prepareForDACRetarget(in engine: PlaybackEngine) {

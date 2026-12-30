@@ -68,7 +68,7 @@ struct DSPParametricEQTests {
         #expect(abs((eq.magnitudeDb(atHz: 1_000)) - 6) <= 0.35)
         #expect(abs(eq.magnitudeDb(atHz: 100)) < 1.5)
 
-        let n = 4_096
+        let n = 12_288
         var left = [Double](repeating: 0, count: n)
         var right = [Double](repeating: 0, count: n)
         let omega = 2 * Double.pi * 1_000 / StreamFormat.cdRate
@@ -82,7 +82,8 @@ struct DSPParametricEQTests {
                 eq.process(left: l.baseAddress!, right: r.baseAddress!, frames: n)
             }
         }
-        let rms = sqrt(left.dropFirst(2_000).reduce(0) { $0 + $1 * $1 } / Double(n - 2_000))
+        let settled = left.dropFirst(8_192)
+        let rms = sqrt(settled.reduce(0) { $0 + $1 * $1 } / Double(settled.count))
         #expect(rms > 0.1 * 1.5 / sqrt(2))
         #expect(rms < 0.1 * 2.4 / sqrt(2))
     }
@@ -244,6 +245,46 @@ struct DSPParametricEQTests {
         let story = dspPaintStory(snap)
         #expect(story.chips.contains("PEQ"))
         #expect(story.extra.contains("Room / Headphones PEQ"))
+        var geqSnap = snap
+        geqSnap.toneKindCode = 2
+        let geqStory = dspPaintStory(geqSnap)
+        #expect(geqStory.chips.contains("GEQ"))
+        #expect(geqStory.extra.contains("Room / Headphones GEQ"))
+        var irSnap = snap
+        irSnap.toneKindCode = 3
+        let irStory = dspPaintStory(irSnap)
+        #expect(irStory.chips.contains("IR"))
+        #expect(irStory.extra.contains("Room / Headphones IR"))
+        let peqCurve = DSPToneCurve.default
+        #expect(peqCurve.shortBadge == "PEQ")
+        #expect(peqCurve.sectionTitle == "EQ · Parametric")
+        #expect(peqCurve.explainerToneKindCode == 1)
+        let geqCurve = DSPToneCurve(
+            on: true,
+            trimDb: 0,
+            bands: [],
+            graphicNodes: [DSPToneGraphicNode(hz: 100, db: 1), DSPToneGraphicNode(hz: 1_000, db: -1)]
+        )
+        #expect(geqCurve.shortBadge == "GEQ")
+        #expect(geqCurve.sectionTitle == "EQ · Graphic")
+        #expect(geqCurve.explainerToneKindCode == 2)
+        let convCurve = DSPToneCurve(
+            on: true,
+            trimDb: 0,
+            bands: [],
+            graphicNodes: [],
+            convolution: DSPToneConvolution(
+                id: UUID(),
+                name: "Room",
+                fileName: "room.wav",
+                fileSampleRate: 48_000,
+                channelCount: 1,
+                tapCountAtFileRate: 256
+            )
+        )
+        #expect(convCurve.shortBadge == "IR")
+        #expect(convCurve.sectionTitle == "EQ · Convolution")
+        #expect(convCurve.explainerToneKindCode == 3)
         let hold = dspPaintHold(multiplier: 4, outputRateLabel: "176.4 kHz", toneShaping: true)
         #expect(hold.chips.contains("PEQ"))
         #expect(hold.ring.contains("Room / Headphones PEQ"))

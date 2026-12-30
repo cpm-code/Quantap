@@ -364,4 +364,94 @@ final class DeinitTeardownAndMetalHostTests {
         let count = VUMeterGPUMesh.write(present.barsInput, into: bytes, byteCapacity: 8_192)
         #expect(count > 0)
     }
+
+    @Test func metalDrawableFlightLedgerEvictClearsEpochWhileResetPreservesActiveEpoch() {
+        let ledger = MetalDrawableFlightLedger()
+        let token = NSObject()
+        let id = ObjectIdentifier(token)
+
+        let t1 = ledger.tryBegin(id: id, maximumDrawableCount: 3)
+        #expect(t1 != nil)
+        let epochAfterBegin = ledger.epoch(of: id)
+        #expect(epochAfterBegin == 1)
+
+        // Reset while active must bump epoch to invalidate in-flight completions.
+        _ = ledger.reset(layerIDs: [id])
+        #expect(ledger.epoch(of: id) == epochAfterBegin &+ 1)
+
+        // Reset when already idle clears epoch map entry so idle layers don't accumulate.
+        _ = ledger.reset(layerIDs: [id])
+        #expect(ledger.epoch(of: id) == 0)
+
+        // Evict on layer teardown drops active tickets and epoch entry immediately.
+        let t2 = ledger.tryBegin(id: id, maximumDrawableCount: 3)
+        #expect(t2 != nil)
+        #expect(ledger.epoch(of: id) == 1)
+        _ = ledger.evict(layerIDs: [id])
+        #expect(ledger.epoch(of: id) == 0)
+        if let t2 {
+            #expect(ledger.end(id: id, ticket: t2, retry: false) == nil)
+        }
+
+        // Dropped addPresentedHandler after GPU completion must auto-reap after completedFlightTimeoutNs instead of wedging.
+        let tA = ledger.tryBegin(id: id, maximumDrawableCount: 3, nowNs: 1_000)
+        let tB = ledger.tryBegin(id: id, maximumDrawableCount: 3, nowNs: 1_000)
+        #expect(tA != nil)
+        #expect(tB != nil)
+        #expect(ledger.tryBegin(id: id, maximumDrawableCount: 3, nowNs: 1_000) == nil)
+        if let tA {
+            ledger.markCompleted(id: id, ticket: tA, atNs: 2_000, maximumDrawableCount: 3)
+        }
+        // Before timeout: still held.
+        #expect(ledger.tryBegin(id: id, maximumDrawableCount: 3, nowNs: 2_000 + MetalDrawableFlightLedger.completedFlightTimeoutNs - 1) == nil)
+        // At/after timeout: wedged completed flight is reaped cleanly and next acquisition succeeds.
+        let tC = ledger.tryBegin(id: id, maximumDrawableCount: 3, nowNs: 2_000 + MetalDrawableFlightLedger.completedFlightTimeoutNs)
+        #expect(tC != nil)
+
+        // Queued pending redraw is released once a completed flight expires.
+        let redraw = MetalDrawableRedraw(epoch: ledger.epoch(of: id), recycle: {}, redraw: {})
+        #expect(ledger.setPending(id: id, redraw: redraw, maximumDrawableCount: 3) == nil)
+        if let tB {
+            ledger.markCompleted(id: id, ticket: tB, atNs: 3_000, maximumDrawableCount: 3)
+        }
+        let pendingAfterExpiry = ledger.reapExpiredPending(
+            id: id,
+            nowNs: 3_000 + MetalDrawableFlightLedger.completedFlightTimeoutNs,
+            maximumDrawableCount: 3
+        )
+        #expect(pendingAfterExpiry != nil)
+        _ = ledger.evict(layerIDs: [id])
+    }
+
+    @Test func metalLayerHostInitializesFramebufferOnlyAndWatchdogRearmsUntilRemainingTicketExpires() {
+        let host = MetalLayerHostView(frame: NSRect(x: 0, y: 0, width: 64, height: 64))
+        #expect(host.metalLayer.framebufferOnly)
+
+        let ledger = MetalDrawableFlightLedger()
+        let token = NSObject()
+        let id = ObjectIdentifier(token)
+        let t1 = ledger.tryBegin(id: id, maximumDrawableCount: 3, nowNs: 1_000)
+        let t2 = ledger.tryBegin(id: id, maximumDrawableCount: 3, nowNs: 1_000)
+        #expect(t1 != nil && t2 != nil)
+
+        let redraw = MetalDrawableRedraw(epoch: ledger.epoch(of: id), recycle: {}, redraw: {})
+        #expect(ledger.setPending(id: id, redraw: redraw, maximumDrawableCount: 3) == nil)
+        if let t1 {
+            ledger.markCompleted(id: id, ticket: t1, atNs: 5_000, maximumDrawableCount: 3)
+        }
+        let early = ledger.reapExpiredPending(
+            id: id,
+            nowNs: 5_000 + MetalDrawableFlightLedger.completedFlightTimeoutNs / 2,
+            maximumDrawableCount: 3
+        )
+        #expect(early == nil)
+
+        let released = ledger.reapExpiredPending(
+            id: id,
+            nowNs: 5_000 + MetalDrawableFlightLedger.completedFlightTimeoutNs,
+            maximumDrawableCount: 3
+        )
+        #expect(released != nil)
+        _ = ledger.evict(layerIDs: [id])
+    }
 }

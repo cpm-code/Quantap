@@ -1,6 +1,7 @@
 #include "DSPCrossfeed.hpp"
 #include "DSPBlock.h"
 #include "DSPStageFadeSlew.hpp"
+#include <arm_neon.h>
 #include <cmath>
 #include <cstring>
 #include "DSPCrossfeed.h"
@@ -162,6 +163,28 @@ int32_t quantap_crossfeed_is_active(const QuantapCrossfeed* xf) QUANTAP_RT {
 
 namespace {
 
+bool blockInRange(const double* __restrict left, const double* __restrict right, int n) QUANTAP_RT {
+    const float64x2_t vLim = vdupq_n_f64(1e6);
+    uint64x2_t ok = vdupq_n_u64(~uint64_t{0});
+    int i = 0;
+    for (; i + 4 <= n; i += 4) {
+        const uint64x2_t m0 = vcleq_f64(vabsq_f64(vld1q_f64(left + i)), vLim);
+        const uint64x2_t m1 = vcleq_f64(vabsq_f64(vld1q_f64(left + i + 2)), vLim);
+        const uint64x2_t m2 = vcleq_f64(vabsq_f64(vld1q_f64(right + i)), vLim);
+        const uint64x2_t m3 = vcleq_f64(vabsq_f64(vld1q_f64(right + i + 2)), vLim);
+        ok = vandq_u64(ok, vandq_u64(vandq_u64(m0, m1), vandq_u64(m2, m3)));
+    }
+    if ((vgetq_lane_u64(ok, 0) & vgetq_lane_u64(ok, 1)) == 0) {
+        return false;
+    }
+    for (; i < n; ++i) {
+        if (!(std::fabs(left[i]) <= 1e6) || !(std::fabs(right[i]) <= 1e6)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // Fixed-parameter kernel (ramped frames pass n=1 so output is block-size independent).
 void kernel(QuantapCrossfeed* __restrict xf, double* __restrict left, double* __restrict right, int n) QUANTAP_RT {
     const double gb = xf->gb, b = xf->b, a1 = xf->a1, depth = xf->depth, weight = xf->weight;
@@ -173,36 +196,60 @@ void kernel(QuantapCrossfeed* __restrict xf, double* __restrict left, double* __
     uint32_t w = xf->write;
     double* ring = xf->ring;
     constexpr uint32_t mask = QuantapCrossfeed::kMask;
-    for (int i = 0; i < n; ++i) {
-        const double lRaw = left[i];
-        const double rRaw = right[i];
-        // Leave NaN/Inf untouched so runFadeSlewProcess resets state; clamp huge finite values against overflow.
-        const double l = std::isfinite(lRaw) ? std::max(-1e6, std::min(1e6, lRaw)) : lRaw;
-        const double r = std::isfinite(rRaw) ? std::max(-1e6, std::min(1e6, rRaw)) : rRaw;
-        const double side = l - r;
-        bassY = flushTiny(bassB * (side + sidePrev) - bassA1 * bassY);
-        sidePrev = side;
-        const double centred = side - depth * bassY;
-        ring[w & mask] = std::isfinite(centred) ? std::max(-1e6, std::min(1e6, centred)) : centred;
-        const uint32_t at = w - base;
-        const double delayed = h0 * ring[at & mask] + h1 * ring[(at - 1) & mask] + h2 * ring[(at - 2) & mask] + h3 * ring[(at - 3) & mask];
-        y1 = flushTiny(b * (delayed + crossPrev) - a1 * y1);
-        crossPrev = delayed;
-        y = flushTiny(gb * (y1 + y1Prev) - a1 * y);
-        y1Prev = y1;
-        ++w;
-        const double t = weight * ((side - centred) * 0.5 + y);
-        if (t != 0) {
-            left[i] = l - t;
-            right[i] = r + t;
+    if (stateFinite(xf) && blockInRange(left, right, n)) {
+        for (int i = 0; i < n; ++i) {
+            const double l = left[i];
+            const double r = right[i];
+            const double side = l - r;
+            bassY = bassB * (side + sidePrev) - bassA1 * bassY;
+            sidePrev = side;
+            const double centred = side - depth * bassY;
+            ring[w & mask] = std::max(-1e6, std::min(1e6, centred));
+            const uint32_t at = w - base;
+            const double delayed = h0 * ring[at & mask] + h1 * ring[(at - 1) & mask] + h2 * ring[(at - 2) & mask] + h3 * ring[(at - 3) & mask];
+            y1 = b * (delayed + crossPrev) - a1 * y1;
+            crossPrev = delayed;
+            y = gb * (y1 + y1Prev) - a1 * y;
+            y1Prev = y1;
+            ++w;
+            const double t = weight * ((side - centred) * 0.5 + y);
+            if (t != 0) {
+                left[i] = l - t;
+                right[i] = r + t;
+            }
+        }
+    } else {
+        for (int i = 0; i < n; ++i) {
+            const double lRaw = left[i];
+            const double rRaw = right[i];
+            // Leave NaN/Inf untouched so runFadeSlewProcess resets state; clamp huge finite values against overflow.
+            const double l = std::isfinite(lRaw) ? std::max(-1e6, std::min(1e6, lRaw)) : lRaw;
+            const double r = std::isfinite(rRaw) ? std::max(-1e6, std::min(1e6, rRaw)) : rRaw;
+            const double side = l - r;
+            bassY = bassB * (side + sidePrev) - bassA1 * bassY;
+            sidePrev = side;
+            const double centred = side - depth * bassY;
+            ring[w & mask] = std::isfinite(centred) ? std::max(-1e6, std::min(1e6, centred)) : centred;
+            const uint32_t at = w - base;
+            const double delayed = h0 * ring[at & mask] + h1 * ring[(at - 1) & mask] + h2 * ring[(at - 2) & mask] + h3 * ring[(at - 3) & mask];
+            y1 = b * (delayed + crossPrev) - a1 * y1;
+            crossPrev = delayed;
+            y = gb * (y1 + y1Prev) - a1 * y;
+            y1Prev = y1;
+            ++w;
+            const double t = weight * ((side - centred) * 0.5 + y);
+            if (t != 0) {
+                left[i] = l - t;
+                right[i] = r + t;
+            }
         }
     }
     xf->sidePrev = sidePrev;
-    xf->bassY = bassY;
+    xf->bassY = flushTiny(bassY);
     xf->crossPrev = crossPrev;
-    xf->y1 = y1;
-    xf->y1Prev = y1Prev;
-    xf->y = y;
+    xf->y1 = flushTiny(y1);
+    xf->y1Prev = flushTiny(y1Prev);
+    xf->y = flushTiny(y);
     xf->write = w;
 }
 

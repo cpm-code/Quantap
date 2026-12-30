@@ -62,10 +62,15 @@ extension StreamSession {
     }
 
     var suggestedOutputProfileName: String {
-        OutputProfile.suggestedName(
+        let toneName: String? = if dsp.dspTone.on {
+            dsp.matchedDSPToneUserConfig?.displayLabelWithKind ?? dsp.dspTone.shortBadge
+        } else {
+            nil
+        }
+        return OutputProfile.suggestedName(
             outputName: activeOutputDisplayName,
             dspEnabled: dsp.isUpsamplingEnabled,
-            tonePresetName: dsp.matchedDSPToneUserConfig?.name,
+            tonePresetName: toneName,
             dspPresetName: dsp.matchedDSPUserConfig?.name
         )
     }

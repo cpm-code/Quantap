@@ -2,6 +2,7 @@
 
 #include "HostDiagPresentationBridge.h"
 #include "QuantapNow.h"
+#include "QuantapPCMWord.hpp"
 #include "SSDPWireBridge.h"
 #include "TextOps.hpp"
 #include "UPnPBridge.h"
@@ -11,7 +12,6 @@
 #include <time.h>
 #include <algorithm>
 #include <cerrno>
-#include <climits>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -222,8 +222,8 @@ inline int parseMSearch(const uint8_t* data, int len, int* mx, char* st, int stC
         if (*p != '-') {
             while (*p >= '0' && *p <= '9') {
                 digits = true;
-                if (value < INT32_MAX) {
-                    value = std::min<int64_t>(value * 10 + (*p - '0'), INT32_MAX);
+                if (value < quantap::pcm::kInt32Max) {
+                    value = std::min<int64_t>(value * 10 + (*p - '0'), quantap::pcm::kInt32Max);
                 }
                 ++p;
             }

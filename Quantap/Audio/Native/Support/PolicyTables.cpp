@@ -6,6 +6,7 @@
 #include "AudioDeadlineShared.h"
 #include "PolicyTables.h"
 #include "PresentationTable.hpp"
+#include "QuantapPCMWord.hpp"
 #include "TapHALBridge.h"
 #include <array>
 #include "AudioDeadline.h"
@@ -263,7 +264,7 @@ int quantap_play_hold_samples(double sampleRate) {
     long long out = base;
     if (keep > out) out = keep;
     if (scrubCover > out) out = scrubCover;
-    if (out > INT_MAX) return INT_MAX;
+    if (out > quantap::pcm::kInt32Max) return quantap::pcm::kInt32Max;
     return (int)out;
 }
 
@@ -449,13 +450,13 @@ int quantap_ring_consumer_floor_frames(int leadFrames, int readFrames) {
     const long long q = quantapTapIOProcFrames;
     const long long need = (long long)std::max(leadFrames, 0) + std::max(readFrames, 0) + q;
     const long long whole = ((need + q - 1) / q) * q;
-    return (int)std::min<long long>(whole, INT32_MAX / 64);
+    return (int)std::min<long long>(whole, quantap::pcm::kInt32Max / 64);
 }
 
 int quantap_dac_play_block_lead_frames(int sourceBlockFrames, int multiplier) {
     const int source = sourceBlockFrames > 0 ? sourceBlockFrames : quantapDSPSourceBlockFrames;
     const int mult = multiplier > 1 ? multiplier : 1;
-    if (source > INT32_MAX / mult) return INT32_MAX / 64;
+    if (source > quantap::pcm::kInt32Max / mult) return quantap::pcm::kInt32Max / 64;
     return source * mult;
 }
 

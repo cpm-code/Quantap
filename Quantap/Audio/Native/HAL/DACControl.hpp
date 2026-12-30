@@ -17,6 +17,14 @@ struct QuantapDACDeadline;
 
 namespace quantap::dac {
 
+inline float resolvedSoftwareGain(const QuantapDACVolumeRequest& req) {
+    const float scalar = quantap_volume_clamp_unit_gain(req.scalar);
+    if (req.muted != 0 || quantap_volume_slider_is_silent(scalar, req.muted) != 0) {
+        return 0.f;
+    }
+    return quantap_volume_clamp_unit_gain(req.pcmGain);
+}
+
 inline bool dopShouldMute(const QuantapDACVolumeRequest& req, int32_t analogMuted, int32_t egressAccepting) {
     if (egressAccepting == 0 || analogMuted != 0 || req.muted != 0) {
         return true;
@@ -93,6 +101,11 @@ class DACControl {
     void bind(uint32_t device);
     void syncReopenedOutput();
     void applyBoundDeviceVolume();
+    float resolvedSoftwareGain(const QuantapDACVolumeRequest& req) const;
+    void syncSoftBalance(const QuantapDACVolumeRequest& req);
+    void applyHardwarePan(const QuantapDACVolumeRequest& req);
+    void applyDoPVolume(const QuantapDACVolumeRequest& req, uint64_t ticket, bool completeTicketNow);
+    void cancelPendingTicketsOnRebind();
     void completeTicket(uint64_t ticket);
     void setVolume(const QuantapDACVolumeRequest& req, uint64_t ticket);
     void startHandoff(const QuantapDACVolumeRequest& req, uint64_t ticket);
@@ -164,8 +177,6 @@ class DACControl {
         mLastVolumePub.write(VolumeReqSnap{mHaveVolumeRequest, mLastVolumeReq});
     }
 
-    support::UnfairLock mPendingSlotLock;
-    Seqlock<QuantapDACVolumeRequest> mPendingVolume;
     Seqlock<VolumeReqSnap> mLastVolumePub;
     Seqlock<QuantapDACControlSnapshot> mPublished;
     uint64_t mActiveTicket = 0;
@@ -182,11 +193,6 @@ class DACControl {
         }
         *out = snap.mReq;
         return 1;
-    }
-
-    void writePendingVolume(const QuantapDACVolumeRequest& req) {
-        support::UnfairLockGuard guard(mPendingSlotLock);
-        mPendingVolume.write(req);
     }
 };
 

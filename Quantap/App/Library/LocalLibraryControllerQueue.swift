@@ -429,8 +429,13 @@ extension LocalLibraryController {
         preArmedNext = nextArm
         if isPlaying, session?.isPreview != true {
             let bridge = fileBridge
-            let dsdLP = session.map { $0.dsp.dsdPCMFilterPhase.encodeLowPassHz($0.dsp.dsdPCMLowPass) } ?? 0
-            let dsdGain = Int32(session?.dsp.dsdPCMGain.rawValue ?? 0)
+            let dspOn = session?.dsp.isUpsamplingEnabled == true
+            let defaultLP = session.map { $0.dsp.dsdPCMFilterPhase.encodeLowPassHz($0.dsp.dsdPCMLowPass) } ?? 0
+            let defaultGain: Int32 = dspOn ? 0 : Int32(session?.dsp.dsdPCMGain.rawValue ?? 0)
+            let isNextDSDDecimated = nextIdx.flatMap { queue.indices.contains($0) ? queue[$0].info?.isDSD : nil } == true
+                && nextArm?.dopEnabled == false
+            let dsdLP = isNextDSDDecimated ? (nextArm?.dsdLowPassHz ?? defaultLP) : defaultLP
+            let dsdGain = isNextDSDDecimated ? (nextArm?.dsdGainDb ?? defaultGain) : defaultGain
             enqueueFileControl {
                 _ = bridge.setNext(nextArm?.path, nextArm?.dopEnabled ?? false, dsdLP, dsdGain)
             }

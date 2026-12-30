@@ -18,20 +18,42 @@ final class ReleaseUpdateChecker {
 
     var available: ReleaseUpdateInfo?
     @ObservationIgnored private var checked = false
+    @ObservationIgnored private var inFlight = false
+    @ObservationIgnored private var lastFailureAt: Date?
+    private static let failureRetryInterval: TimeInterval = 60
 
-    func checkIfNeeded(isPreview: Bool) {
-        guard !isPreview, !checked, !QuantapLog.isRunningUnderXCTest else { return }
-        checked = true
-        let current = QuantapVersion.current()?.shortVersion ?? ""
-        guard !current.isEmpty else { return }
+    func checkIfNeeded(
+        isPreview: Bool,
+        now: Date? = nil,
+        fetch: (@Sendable (URLRequest) async -> MusicInsightHTTP)? = nil
+    ) {
+        let bypassXCTestGuard = fetch != nil
+        guard !isPreview, !checked, !inFlight, bypassXCTestGuard || !QuantapLog.isRunningUnderXCTest else { return }
+        let startTime = now ?? Date()
+        if let lastFailureAt, startTime.timeIntervalSince(lastFailureAt) < Self.failureRetryInterval {
+            return
+        }
+        guard let currentInfo = QuantapVersion.current(), !currentInfo.shortVersion.isEmpty else { return }
+        let current = currentInfo.shortVersion
+        let allowPrerelease = currentInfo.maturity != .gold
+        inFlight = true
         let userAgent = "Quantap/\(current) (com.quantap.app)"
+        let transport = fetch ?? { await MusicInsightURLFetch.data(for: $0) }
         Task { [weak self] in
             var req = URLRequest(url: Self.endpointURL)
             req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
             req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-            let http = await MusicInsightURLFetch.data(for: req)
-            guard let body = http.ok, let self else { return }
-            if let info = Self.parseRelease(from: body, currentVersion: current) {
+            let http = await transport(req)
+            guard let self else { return }
+            defer { inFlight = false }
+            guard let body = http.ok,
+                  let list = try? JSONSerialization.jsonObject(with: body) as? [[String: Any]] else {
+                lastFailureAt = now ?? Date()
+                return
+            }
+            checked = true
+            lastFailureAt = nil
+            if let info = Self.parseRelease(from: list, currentVersion: current, allowPrerelease: allowPrerelease) {
                 available = info
             }
         }
@@ -63,27 +85,44 @@ final class ReleaseUpdateChecker {
         return cand > cur
     }
 
-    nonisolated static func parseRelease(from data: Data, currentVersion: String) -> ReleaseUpdateInfo? {
-        guard let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
-              let currentTuple = parseVersionTuple(currentVersion) else {
+    nonisolated static func parseRelease(
+        from data: Data,
+        currentVersion: String,
+        allowPrerelease: Bool = true
+    ) -> ReleaseUpdateInfo? {
+        guard let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
             return nil
         }
-        var best: (tuple: (Int, Int, Int), info: ReleaseUpdateInfo)?
+        return parseRelease(from: list, currentVersion: currentVersion, allowPrerelease: allowPrerelease)
+    }
+
+    private nonisolated static func parseRelease(
+        from list: [[String: Any]],
+        currentVersion: String,
+        allowPrerelease: Bool
+    ) -> ReleaseUpdateInfo? {
+        guard let currentTuple = parseVersionTuple(currentVersion) else {
+            return nil
+        }
+        var best: (tuple: (Int, Int, Int), isPrerelease: Bool, info: ReleaseUpdateInfo)?
         for item in list {
             if (item["draft"] as? Bool) == true { continue }
-            guard let tag = item["tag_name"] as? String,
-                  let urlText = item["html_url"] as? String,
+            guard let tag = item["tag_name"] as? String else { continue }
+            let isPrerelease = (item["prerelease"] as? Bool) == true || tag.contains("-")
+            if !allowPrerelease, isPrerelease { continue }
+            guard let urlText = item["html_url"] as? String,
                   urlText.hasPrefix(allowedURLPrefix),
                   let url = URL(string: urlText),
                   let tuple = parseVersionTuple(tag),
                   tuple > currentTuple else {
                 continue
             }
-            if let existing = best, tuple <= existing.tuple {
-                continue
+            if let existing = best {
+                if tuple < existing.tuple { continue }
+                if tuple == existing.tuple, isPrerelease || !existing.isPrerelease { continue }
             }
             let version = "\(tuple.0).\(tuple.1).\(tuple.2)"
-            best = (tuple, ReleaseUpdateInfo(version: version, tag: tag, pageURL: url))
+            best = (tuple, isPrerelease, ReleaseUpdateInfo(version: version, tag: tag, pageURL: url))
         }
         return best?.info
     }

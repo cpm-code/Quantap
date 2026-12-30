@@ -9,12 +9,12 @@ extension StreamSession {
         postControlSession(op: Int32(quantapControlSessionSettings), multiplierMode: forcedMultiplierMode)
     }
 
-    func stageSourceToSinkControlDSPIfOwned(dspOn: Bool) {
+    func stageSourceToSinkControlDSPIfOwned(dspOn: Bool, dopActiveOverride: Bool? = nil) {
         var live = QuantapSourceToSinkLiveRun()
         live.limitCeilingDb = dsp.dspLimitCeiling.db
         live.soloDelta = dsp.dspSoloDelta ? 1 : 0
         live.crossfeedCode = dsp.dspCrossfeed
-        live.loudnessCode = currentLoudnessCode()
+        live.loudnessCode = currentLoudnessCode(dspEnabledOverride: dspOn, dopActiveOverride: dopActiveOverride)
         guard dspOn else {
             quantap_source_to_sink_stage_dsp_kernel(nil, live)
             return

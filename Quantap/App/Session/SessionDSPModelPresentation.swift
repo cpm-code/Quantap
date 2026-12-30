@@ -161,6 +161,7 @@ extension SessionDSPModel {
             delaySeconds: session.telemetry.dspDelaySeconds,
             delayRemainingSeconds: 0,
             toneShaping: session.dsp.isUpsamplingEnabled && session.dspAB.isHearingToneShaping,
+            toneKindCode: session.dsp.dspTone.explainerToneKindCode,
             toneABBypass: session.dsp.isUpsamplingEnabled && (
                 session.dspAB.dspToneABBypass
                     || (session.dspAB.abEffectiveListenIsB && session.dspAB.dspABPEQSlot == .bypass)

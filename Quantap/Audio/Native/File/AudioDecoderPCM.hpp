@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -52,12 +53,12 @@ inline int32_t floatToS32(float f) {
     }
     const double clamped = std::max(-1.0, std::min(1.0, static_cast<double>(f)));
     if (clamped <= -1.0) {
-        return INT32_MIN;
+        return quantap::pcm::kInt32Min;
     }
     if (clamped >= 1.0) {
-        return INT32_MAX;
+        return quantap::pcm::kInt32Max;
     }
-    return static_cast<int32_t>(std::llround(clamped * 2147483647.0));
+    return static_cast<int32_t>(std::llround(clamped * quantap::pcm::kInt32MaxD));
 }
 
 inline std::string trimNullTerminated(const uint8_t* data, size_t len) {
@@ -118,7 +119,8 @@ class PCMFileDecoder final : public AudioDecoder {
         uint16_t bytesPerSample,
         uint16_t blockAlign,
         bool littleEndian,
-        bool isFloat)
+        bool isFloat,
+        uint16_t validBitsPerSample = 0)
         : mFile(fp),
           mInfo(info),
           mMeta(std::move(meta)),
@@ -126,7 +128,8 @@ class PCMFileDecoder final : public AudioDecoder {
           mBytesPerSample(bytesPerSample),
           mBlockAlign(blockAlign),
           mLittleEndian(littleEndian),
-          mIsFloat(isFloat) {}
+          mIsFloat(isFloat),
+          mValidBits(validBitsPerSample > 0 ? validBitsPerSample : static_cast<uint16_t>(bytesPerSample * 8u)) {}
 
     ~PCMFileDecoder() override {
         if (mFile != nullptr) {
@@ -142,13 +145,14 @@ class PCMFileDecoder final : public AudioDecoder {
     const AudioFileMetadata& metadata() const override { return mMeta; }
 
     uint64_t readFramesS32(int32_t* outInterleaved, uint64_t frames) override {
+        const uint16_t ch = mInfo.channels;
         if (mFile == nullptr || outInterleaved == nullptr || frames == 0 || mFrame >= mInfo.totalFrames ||
-            mBlockAlign == 0) {
+            ch == 0 || mBytesPerSample == 0 ||
+            mBlockAlign < static_cast<uint32_t>(ch) * static_cast<uint32_t>(mBytesPerSample)) {
             return 0;
         }
         constexpr uint64_t kReadChunkFrames = 16384;
         const uint64_t totalToRead = std::min(frames, mInfo.totalFrames - mFrame);
-        const uint16_t ch = mInfo.channels;
         uint64_t totalGot = 0;
         while (totalGot < totalToRead) {
             const uint64_t chunkFrames = std::min(kReadChunkFrames, totalToRead - totalGot);
@@ -162,30 +166,27 @@ class PCMFileDecoder final : public AudioDecoder {
                 break;
             }
             int32_t* dst = outInterleaved + static_cast<size_t>(totalGot) * ch;
-            for (uint64_t f = 0; f < gotFrames; ++f) {
-                const uint8_t* framePtr = mScratch.data() + static_cast<size_t>(f) * mBlockAlign;
-                for (uint16_t c = 0; c < ch; ++c) {
-                    const uint8_t* s = framePtr + static_cast<size_t>(c) * mBytesPerSample;
-                    int32_t v = 0;
-                    if (mIsFloat && mBytesPerSample == 4) {
-                        const uint32_t bits = mLittleEndian ? readLE32(s) : readBE32(s);
-                        float flt = 0.0f;
-                        std::memcpy(&flt, &bits, 4);
-                        v = floatToS32(flt);
-                    } else if (mBytesPerSample == 2) {
-                        const uint32_t u = mLittleEndian ? readLE16(s) : readBE16(s);
-                        v = static_cast<int32_t>(u << 16);
-                    } else if (mBytesPerSample == 3) {
-                        const uint32_t u = mLittleEndian
-                                               ? (static_cast<uint32_t>(s[0]) | (static_cast<uint32_t>(s[1]) << 8) |
-                                                  (static_cast<uint32_t>(s[2]) << 16))
-                                               : ((static_cast<uint32_t>(s[0]) << 16) | (static_cast<uint32_t>(s[1]) << 8) |
-                                                  static_cast<uint32_t>(s[2]));
-                        v = static_cast<int32_t>(u << 8);
-                    } else if (mBytesPerSample == 4) {
-                        v = static_cast<int32_t>(mLittleEndian ? readLE32(s) : readBE32(s));
-                    }
-                    dst[static_cast<size_t>(f) * ch + c] = v;
+            const size_t sampleCount = static_cast<size_t>(gotFrames) * ch;
+            const uint32_t validMask =
+                (!mIsFloat && mValidBits > 0 && mValidBits < 32u) ? (~0u << (32u - mValidBits)) : ~0u;
+            if (mBlockAlign == static_cast<uint32_t>(ch) * static_cast<uint32_t>(mBytesPerSample)) {
+                quantap::pcm::unpackPCMToLJ(
+                    mScratch.data(), sampleCount, mBytesPerSample, mLittleEndian, mIsFloat, dst);
+            } else {
+                for (uint64_t f = 0; f < gotFrames; ++f) {
+                    const uint8_t* framePtr = mScratch.data() + static_cast<size_t>(f) * mBlockAlign;
+                    quantap::pcm::unpackPCMToLJ(
+                        framePtr, ch, mBytesPerSample, mLittleEndian, mIsFloat, dst + static_cast<size_t>(f) * ch);
+                }
+            }
+            if (validMask != ~0u) {
+                const uint32x4_t vMask = vdupq_n_u32(validMask);
+                size_t i = 0;
+                for (; i + 4 <= sampleCount; i += 4) {
+                    vst1q_s32(dst + i, vreinterpretq_s32_u32(vandq_u32(vreinterpretq_u32_s32(vld1q_s32(dst + i)), vMask)));
+                }
+                for (; i < sampleCount; ++i) {
+                    dst[i] = static_cast<int32_t>(static_cast<uint32_t>(dst[i]) & validMask);
                 }
             }
             totalGot += gotFrames;
@@ -198,11 +199,19 @@ class PCMFileDecoder final : public AudioDecoder {
     }
 
     bool seekToFrame(uint64_t frame) override {
-        if (mFile == nullptr) {
+        if (mFile == nullptr || mBlockAlign == 0) {
             return false;
         }
         const uint64_t clamped = std::min(frame, mInfo.totalFrames);
-        const auto pos = static_cast<off_t>(mDataOffset + clamped * mBlockAlign);
+        if (clamped > std::numeric_limits<uint64_t>::max() / mBlockAlign) {
+            return false;
+        }
+        const uint64_t byteOff = clamped * static_cast<uint64_t>(mBlockAlign);
+        constexpr uint64_t kMaxOff = static_cast<uint64_t>(std::numeric_limits<off_t>::max());
+        if (byteOff > kMaxOff || mDataOffset > kMaxOff - byteOff) {
+            return false;
+        }
+        const auto pos = static_cast<off_t>(mDataOffset + byteOff);
         if (fseeko(mFile, pos, SEEK_SET) != 0) {
             return false;
         }
@@ -221,6 +230,7 @@ class PCMFileDecoder final : public AudioDecoder {
     uint16_t mBlockAlign = 0;
     bool mLittleEndian = true;
     bool mIsFloat = false;
+    uint16_t mValidBits = 0;
     uint64_t mFrame = 0;
     std::vector<uint8_t> mScratch;
 };

@@ -148,10 +148,13 @@ extension StreamSession {
         let result = slot.result.pointee
         if result.enabledValid != 0 {
             dsp.setIsUpsamplingEnabled(result.isUpsamplingEnabled != 0)
-            slot.work.pointee.volume = volume.dacVolumeRequest(allowClientRestart: false)
+            let allowRestart = slot.result.pointee.volumePending != 0 && slot.result.pointee.volume.allowClientRestart != 0
+            let refreshed = volume.dacVolumeRequest(allowClientRestart: allowRestart)
+            slot.work.pointee.volume = refreshed
+            slot.result.pointee.volume = refreshed
             slot.work.pointee.liveRun = pipeModeLiveRun(on: false)
             slot.work.pointee.liveRunOn = pipeModeLiveRun(on: true)
-            if !volume.usesHardwareVolume {
+            if !volume.usesHardwareVolume, result.spawn != 1 {
                 slot.result.pointee.volumePending = 1
             }
         }
@@ -201,14 +204,17 @@ extension StreamSession {
         if result.clockCleared != 0 {
             QuantapLog.mixClock(.general, "DACIOPhase finalEgress=0 (DSP-off arm)", component: .mixClock)
         }
-        var pan = result.volumePending != 0
+        var pan = slot.result.pointee.volumePending != 0
         if pan, result.volumeNeedsUSBGate != 0,
            !reenterPipeReadyUSBGate(label: pipeModeSourceVolumeGateLabel()) {
             slot.result.pointee.volumePending = 0
             pan = false
         }
+        if pan, volume.usesDSPSoftwareVolume {
+            volume.applyPanAndPublishDecibels()
+        }
         commitPipeModePlanPosts(slot.work, slot.result)
-        if pan { volume.applyPanAndPublishDecibels() }
+        if pan, !volume.usesDSPSoftwareVolume { volume.applyPanAndPublishDecibels() }
         if result.publishDelay != 0 { analyser.publishDSPDelayVisual() }
         if result.syncAB != 0 { syncDSPABCompareAfterLiveChange() }
         if !playbackEngine.usesHostPackedPipe {

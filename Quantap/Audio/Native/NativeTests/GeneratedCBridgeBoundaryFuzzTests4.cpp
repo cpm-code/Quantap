@@ -40,6 +40,11 @@ void fuzzGeneratedBridgesBatch4() {
     (void)kBadCaps;
     (void)kBadFloats;
     (void)kBadCStrs;
+    (void)quantap_spectrum_lrebin_source_frames(0, 0);
+    (void)quantap_spectrum_lrebin_source_frames(1, 1);
+    (void)quantap_spectrum_lrebin_source_frames(-1, -1);
+    (void)quantap_spectrum_lrebin_source_frames(INT32_MIN, INT32_MIN);
+    (void)quantap_spectrum_lrebin_source_frames(INT32_MAX, INT32_MAX);
     (void)quantap_spectrum_lrebin_stride(0);
     (void)quantap_spectrum_lrebin_stride(1);
     (void)quantap_spectrum_lrebin_stride(-1);

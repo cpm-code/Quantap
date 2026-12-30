@@ -41,8 +41,17 @@ extension LocalLibraryController {
         session?.lan.setDLNAFormat(pipeFmt)
     }
 
+    func flushDeferredVolumeSyncIfNeeded() {
+        guard pendingDeferredVolumeSync else { return }
+        pendingDeferredVolumeSync = false
+        session?.volume.applyOutputVolume(allowClientRestart: false)
+    }
+
     func reconfigureActivePlaybackIfNeeded() {
-        guard isPlaying, let idx = currentIndex, queue.indices.contains(idx) else { return }
+        guard isPlaying, let idx = currentIndex, queue.indices.contains(idx) else {
+            flushDeferredVolumeSyncIfNeeded()
+            return
+        }
         let item = queue[idx]
         let prevConfig = activeConfig
         var next = currentPlaybackConfig(forSampleRate: item.info?.sampleRate, codec: item.info?.codec)
@@ -57,6 +66,7 @@ extension LocalLibraryController {
             if next.dspOn {
                 session?.playbackEngine.applyLiveDSPSettingsToActiveFilePlayback()
             }
+            flushDeferredVolumeSyncIfNeeded()
             return
         }
         if session?.isPreview == true {
@@ -64,6 +74,7 @@ extension LocalLibraryController {
             syncPreArmedNext()
             noteLiveReconfigure()
             updateNowPlayingChrome(for: item, config: next)
+            flushDeferredVolumeSyncIfNeeded()
             return
         }
         if session?.usesLocalDAC == true, next.outputDevice == 0 {
@@ -83,6 +94,7 @@ extension LocalLibraryController {
         if let prev = prevConfig, !isDSDDecimated, prev.equalsIgnoringDSDPCM(next) {
             setActiveConfig(next)
             syncPreArmedNext()
+            flushDeferredVolumeSyncIfNeeded()
             return
         }
         let gen = startGeneration
@@ -105,13 +117,19 @@ extension LocalLibraryController {
                 }
             }
             guard gen == startGeneration, reconfGen == reconfigureGeneration, !Task.isCancelled,
-                  matchesAsyncEpoch(startEpoch),
-                  isPlaying else { return }
+                  matchesAsyncEpoch(startEpoch) else { return }
+            if !isPlaying {
+                flushDeferredVolumeSyncIfNeeded()
+                return
+            }
             if currentIndex != idx {
                 reconfigureActivePlaybackIfNeeded()
                 return
             }
-            guard queue.indices.contains(idx) else { return }
+            guard queue.indices.contains(idx) else {
+                flushDeferredVolumeSyncIfNeeded()
+                return
+            }
 
             if let info = queue[idx].info {
                 await prepareHTTPOutput(for: info, config: next, generation: gen)
@@ -119,7 +137,7 @@ extension LocalLibraryController {
                       matchesAsyncEpoch(startEpoch) else { return }
             }
 
-            session?.stageSourceToSinkControlDSPIfOwned(dspOn: next.dspOn)
+            session?.stageSourceToSinkControlDSPIfOwned(dspOn: next.dspOn, dopActiveOverride: next.dopEnabled)
             let bridge = fileBridge
             let resolvedNext = next
             let ok = await runFileControl {
@@ -140,6 +158,8 @@ extension LocalLibraryController {
 
             lastError = nil
             setActiveConfig(next)
+            pendingDeferredVolumeSync = false
+            session?.volume.applyOutputVolume(allowClientRestart: false)
             syncPreArmedNext()
             noteLiveReconfigure()
             updateNowPlayingChrome(for: queue[idx], config: next)
@@ -171,7 +191,10 @@ extension LocalLibraryController {
     }
 
     func startQueueItem(at index: Int, resumeSeconds: Double = 0, startPaused: Bool = false) {
-        guard queue.indices.contains(index) else { return }
+        guard queue.indices.contains(index) else {
+            flushDeferredVolumeSyncIfNeeded()
+            return
+        }
         if let session, session.inputSource != .localFiles {
             session.setInputSource(.localFiles)
         }
@@ -203,6 +226,7 @@ extension LocalLibraryController {
             durationSeconds = item.effectiveDurationSeconds
             preArmedNext = previewNextArm
             updateNowPlayingChrome(for: item, config: cfg)
+            flushDeferredVolumeSyncIfNeeded()
             return
         }
 
@@ -233,7 +257,10 @@ extension LocalLibraryController {
                     }
                 }
             }
-            guard queue.firstIndex(where: { $0.id == item.id }) != nil else { return }
+            guard queue.firstIndex(where: { $0.id == item.id }) != nil else {
+                flushDeferredVolumeSyncIfNeeded()
+                return
+            }
 
             var cfg = currentPlaybackConfig(forSampleRate: resolvedItem.info?.sampleRate, codec: resolvedItem.info?.codec)
             if session?.usesLocalDAC == true, cfg.outputDevice == 0 {
@@ -241,6 +268,7 @@ extension LocalLibraryController {
                 lastError = msg
                 session?.log(.error, "Library play failed — \(msg)")
                 setPlaybackRunning(playing: false, paused: false)
+                flushDeferredVolumeSyncIfNeeded()
                 return
             }
 
@@ -250,8 +278,11 @@ extension LocalLibraryController {
                       matchesAsyncEpoch(startEpoch) else { return }
             }
 
-            guard let preStartIdx = queue.firstIndex(where: { $0.id == item.id }) else { return }
-            session?.stageSourceToSinkControlDSPIfOwned(dspOn: cfg.dspOn)
+            guard let preStartIdx = queue.firstIndex(where: { $0.id == item.id }) else {
+                flushDeferredVolumeSyncIfNeeded()
+                return
+            }
+            session?.stageSourceToSinkControlDSPIfOwned(dspOn: cfg.dspOn, dopActiveOverride: cfg.dopEnabled)
             session?.syncReplayGain(
                 tags: resolvedItem.metadata?.replayGain,
                 adjacentSameAlbum: isTrackInAlbumSequence(at: preStartIdx),
@@ -283,19 +314,26 @@ extension LocalLibraryController {
             }
             var activeNextArm = nextArm
             if cfg.dopEnabled, !started {
-                dopFallbackGeneration = gen
-                let pcmCfg = withDoPDisabled(cfg)
+                guard let retryIdx = queue.firstIndex(where: { $0.id == item.id }) else {
+                    flushDeferredVolumeSyncIfNeeded()
+                    return
+                }
+                guard let pcmCfg = await stageDoPFallbackToPCM(
+                    from: cfg,
+                    item: resolvedItem,
+                    at: retryIdx,
+                    generation: gen,
+                    epoch: startEpoch,
+                    logPrefix: "DoP open failed"
+                ) else { return }
                 let pcmStartFrame = resolvedItem.info?.frame(atSeconds: resolvedItem.cueOffsetSeconds + resumeSeconds) ?? 0
-                session?.log(.stream, "DoP open failed for \(resolvedItem.url.lastPathComponent) — falling back to PCM")
                 cfg = pcmCfg
-                guard let retryIdx = queue.firstIndex(where: { $0.id == item.id }) else { return }
-                let retryNextArm = resolveNextPreArm(forCurrentItem: resolvedItem, currentIndex: retryIdx)
+                guard let postStageIdx = queue.firstIndex(where: { $0.id == item.id }) else {
+                    flushDeferredVolumeSyncIfNeeded()
+                    return
+                }
+                let retryNextArm = resolveNextPreArm(forCurrentItem: resolvedItem, currentIndex: postStageIdx)
                 activeNextArm = retryNextArm
-                session?.syncReplayGain(
-                    tags: resolvedItem.metadata?.replayGain,
-                    adjacentSameAlbum: isTrackInAlbumSequence(at: retryIdx),
-                    isDecimatedDSD: resolvedItem.info?.isDSD == true
-                )
                 started = await runFileControl {
                     bridge.start(
                         path, retryNextArm?.path, pcmCfg.outputDevice,
@@ -313,9 +351,13 @@ extension LocalLibraryController {
                 }
             }
             guard started else {
-                guard let liveIdx = queue.firstIndex(where: { $0.id == item.id }) else { return }
+                guard let liveIdx = queue.firstIndex(where: { $0.id == item.id }) else {
+                    flushDeferredVolumeSyncIfNeeded()
+                    return
+                }
                 let reason = resolvedItem.info?.unsupportedReason ?? "out=\(cfg.outputDevice) bits=\(cfg.endpointBits) dsp=\(cfg.dspOn) mult=\(cfg.multiplier)"
                 handleTrackOpenFailure(at: liveIdx, fileName: resolvedItem.url.lastPathComponent, reason: reason)
+                flushDeferredVolumeSyncIfNeeded()
                 return
             }
             guard let liveIdx = queue.firstIndex(where: { $0.id == item.id }) else {
@@ -326,6 +368,7 @@ extension LocalLibraryController {
                 preArmedNext = nil
                 session?.syncReplayGainForActiveTrack()
                 session?.playbackEngine.noteSourceStopped(.localFiles)
+                flushDeferredVolumeSyncIfNeeded()
                 return
             }
             consecutiveSkipFailures = 0
@@ -339,6 +382,7 @@ extension LocalLibraryController {
             preArmedNext = activeNextArm
             setLastObservedTransitionGen(bridge.status().transitionGen)
             setPlaybackActive(playing: true, paused: startPaused, config: cfg)
+            flushDeferredVolumeSyncIfNeeded()
             syncPreArmedNext()
             currentSeconds = resumeSeconds
             durationSeconds = resolvedItem.effectiveDurationSeconds
@@ -353,6 +397,33 @@ extension LocalLibraryController {
             persistQueueState()
             publishNowPlaying(force: true)
         }
+    }
+
+    func stageDoPFallbackToPCM(
+        from cfg: DownstreamPlaybackConfig,
+        item: LocalQueueItem,
+        at index: Int,
+        generation: UInt64,
+        epoch: SessionAsyncEpoch?,
+        logPrefix: String
+    ) async -> DownstreamPlaybackConfig? {
+        dopFallbackGeneration = generation
+        let pcmCfg = withDoPDisabled(cfg)
+        session?.log(.stream, "\(logPrefix) for \(item.url.lastPathComponent) — falling back to PCM")
+        if let info = item.info {
+            await prepareHTTPOutput(for: info, config: pcmCfg, generation: generation)
+            guard generation == startGeneration, !Task.isCancelled, matchesAsyncEpoch(epoch) else {
+                return nil
+            }
+        }
+        session?.stageSourceToSinkControlDSPIfOwned(dspOn: pcmCfg.dspOn, dopActiveOverride: false)
+        let liveIdx = queue.firstIndex(where: { $0.id == item.id }) ?? index
+        session?.syncReplayGain(
+            tags: item.metadata?.replayGain,
+            adjacentSameAlbum: isTrackInAlbumSequence(at: liveIdx),
+            isDecimatedDSD: item.info?.isDSD == true
+        )
+        return pcmCfg
     }
 
     func withDoPDisabled(_ cfg: DownstreamPlaybackConfig) -> DownstreamPlaybackConfig {

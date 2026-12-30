@@ -409,6 +409,9 @@ int halBringUpAU(Slot* slot, AudioUnit unit, double egress, int start) {
         }
     }
     halPrepare(slot);
+    static_assert(
+        kScratchBytes >= static_cast<int>(quantapTapMaxIOFrames) * kMaxBytesPerFrame,
+        "DAC deadline scratch must fit MaximumFramesPerSlice at max channel width");
     if (quantap_dac_auhal_set_max_frames_per_slice(
             unit, static_cast<UInt32>(quantapTapMaxIOFrames)) != noErr) {
         return 1;
@@ -450,13 +453,21 @@ int halFailIntegerClient(Slot* slot, double rate, double physicalHz, const char*
 
 void halTeardownDACOutput(Slot* slot, bool detachTimingHealth) {
     const uint32_t prevUnitDevice = slot->hal.unitDevice;
+    bool auStoppedOrDisposed = true;
     if (slot->hal.unit != nullptr) {
         auto* unit = slot->hal.unit;
+        bool stopped = true;
         if (slot->hal.unitRunning != 0 && halStopRunningAU(slot) == 0) {
-            quantap_dac_deadline_unbind_timing(slot->hal.deadline);
+            stopped = false;
+            // AUHAL may still run render callbacks; detach global pointer without mutating RT timing fields.
+            quantap::dac::unbindTiming(slot->hal.deadline, false);
         }
-        (void)halUninitAU(unit);
-        (void)halDisposeAU(unit);
+        const int uninited = halUninitAU(unit);
+        const int disposed = halDisposeAU(unit);
+        auStoppedOrDisposed = stopped || (uninited != 0 && disposed != 0);
+        if (!stopped && auStoppedOrDisposed && slot->hal.deadline != nullptr) {
+            slot->hal.deadline->timingDAC.reset();
+        }
         {
             std::lock_guard<std::mutex> lock(gTapPathMu);
             slot->hal.unit = nullptr;
@@ -487,7 +498,8 @@ void halTeardownDACOutput(Slot* slot, bool detachTimingHealth) {
         slot->hal.deadline = nullptr;
     }
     if (dead != nullptr) {
-        quantap_dac_deadline_destroy(dead);
+        quantap::dac::unbindTiming(dead, auStoppedOrDisposed);
+        quantap_dac_deadline_release(dead);
     }
 }
 

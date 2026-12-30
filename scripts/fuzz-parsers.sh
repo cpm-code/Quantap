@@ -17,11 +17,12 @@ CORPUS_DIR="$OUT_DIR/corpus"
 HARNESS="$OUT_DIR/fuzz_parsers.cpp"
 BIN="$OUT_DIR/fuzz_parsers"
 export QUANTAP_FUZZ_TMP="$OUT_DIR/fuzz_input.bin"
-trap 'rm -f "$QUANTAP_FUZZ_TMP" "$QUANTAP_FUZZ_TMP".{wav,aiff,flac,m4a}' EXIT
+trap 'rm -f "$QUANTAP_FUZZ_TMP" "$QUANTAP_FUZZ_TMP".{wav,aiff,flac,m4a,dsf,dff}' EXIT
 mkdir -p "$OUT_DIR" "$CORPUS_DIR"
 
 cat >"$HARNESS" <<'EOF'
 #include "AudioDecoder.hpp"
+#include "DSPToneCurveBridge.h"
 #include "FileDecoderBridge.h"
 #include "HTTPFetchBridge.h"
 #include "HTTPStreamMath.h"
@@ -38,6 +39,7 @@ cat >"$HARNESS" <<'EOF'
 
 #include <dispatch/dispatch.h>
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -89,18 +91,39 @@ extern "C" int32_t quantap_usb_pcm_rates(double* out, int32_t cap) {
 }
 extern "C" double quantap_hal_stage_ema_seconds(void) { return 0.0; }
 double quantap_timing_device_safety_ms(double) { return 0.0; }
+extern "C" double quantap_tone_q_from_bandwidth_octaves(double bw) {
+    const double w = bw > 1e-6 ? bw : 1e-6;
+    return 1.0 / (2.0 * std::sinh(std::log(2.0) / 2.0 * w));
+}
+extern "C" double quantap_dsp_tone_band_min_hz(void) { return 10.0; }
+extern "C" double quantap_dsp_tone_q_min(void) { return 0.05; }
+extern "C" double quantap_dsp_tone_q_max(void) { return 40.0; }
+extern "C" double quantap_dsp_tone_band_gain_min_db(void) { return -24.0; }
+extern "C" double quantap_dsp_tone_band_gain_max_db(void) { return 24.0; }
 
 namespace {
 
-const char* kProbeExts[] = {".wav", ".aiff", ".flac", ".m4a"};
+const char* kProbeExts[] = {".wav", ".aiff", ".flac", ".m4a", ".dsf", ".dff"};
 
 QuantapSSDPBrowser* gFuzzBrowser = nullptr;
+dispatch_queue_t gFuzzDMRQueue = nullptr;
+QuantapDMRRenderer* gFuzzDMR = nullptr;
 
 QuantapSSDPBrowser* fuzzBrowser() {
     if (gFuzzBrowser == nullptr) {
         gFuzzBrowser = quantap_ssdp_browser_create();
     }
     return gFuzzBrowser;
+}
+
+QuantapDMRRenderer* fuzzDMR() {
+    if (gFuzzDMRQueue == nullptr) {
+        gFuzzDMRQueue = dispatch_queue_create("quantap.fuzz.dmr", DISPATCH_QUEUE_SERIAL);
+    }
+    if (gFuzzDMR == nullptr && gFuzzDMRQueue != nullptr) {
+        gFuzzDMR = quantap_dmr_renderer_create(gFuzzDMRQueue, quantap_dmr_fuzz_event, nullptr);
+    }
+    return gFuzzDMR;
 }
 
 struct FuzzTmpState {
@@ -113,6 +136,14 @@ struct FuzzTmpState {
         }
     }
     ~FuzzTmpState() {
+        if (gFuzzDMR != nullptr) {
+            quantap_dmr_renderer_destroy(gFuzzDMR);
+            gFuzzDMR = nullptr;
+        }
+        if (gFuzzDMRQueue != nullptr) {
+            dispatch_release(gFuzzDMRQueue);
+            gFuzzDMRQueue = nullptr;
+        }
         if (gFuzzBrowser != nullptr) {
             quantap_ssdp_browser_stop(gFuzzBrowser);
             quantap_ssdp_browser_destroy(gFuzzBrowser);
@@ -131,15 +162,17 @@ std::string& fuzzTmpPath() {
 }
 
 std::string fuzzExtPath(uint8_t sel) {
-    return fuzzTmpPath() + kProbeExts[sel & 3u];
+    return fuzzTmpPath() + kProbeExts[sel % (sizeof(kProbeExts) / sizeof(kProbeExts[0]))];
 }
 
 void registerCleanupOnce() {
     (void)fuzzTmpPath();
 }
 
-void fuzzDecoder(const quantap::file::AudioDecoderBackend& backend, const char* path) {
-    auto dec = backend.open(path, true, true);
+void fuzzDecoder(const quantap::file::AudioDecoderBackend& backend, const char* path, bool dopEnabled = false) {
+    auto dec = (dopEnabled && backend.openDoP != nullptr)
+        ? backend.openDoP(path, true, true, true)
+        : backend.open(path, true, true);
     if (!dec) {
         return;
     }
@@ -202,20 +235,17 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     char uriPathOut[256] = {};
     (void)quantap_dmr_stream_uri_request_path(
         raw.c_str(), raw.c_str(), uriPathOut, static_cast<int>(sizeof(uriPathOut)));
-    {
-        dispatch_queue_t q = dispatch_queue_create("quantap.fuzz.dmr", DISPATCH_QUEUE_SERIAL);
-        QuantapDMRRenderer* renderer = quantap_dmr_renderer_create(q, quantap_dmr_fuzz_event, nullptr);
-        if (renderer != nullptr) {
-            static QuantapHTTPTcpConnection* const kFakeConn =
-                reinterpret_cast<QuantapHTTPTcpConnection*>(static_cast<uintptr_t>(1));
-            const int methodKind = static_cast<int>(data[0] % 4u);
-            quantap_dmr_renderer_handle(
-                renderer, methodKind, raw.c_str(), raw.c_str(),
-                data, static_cast<int32_t>(size),
-                "192.168.1.5", "http://192.168.1.5:8080", "uuid:fuzz", kFakeConn);
-            quantap_dmr_renderer_destroy(renderer);
-        }
-        dispatch_release(q);
+    // Exercise Equalizer APO / REW PEQ line importer.
+    (void)quantap_tone_import_filter_line(raw.c_str());
+
+    if (QuantapDMRRenderer* renderer = fuzzDMR(); renderer != nullptr) {
+        static QuantapHTTPTcpConnection* const kFakeConn =
+            reinterpret_cast<QuantapHTTPTcpConnection*>(static_cast<uintptr_t>(1));
+        const int methodKind = static_cast<int>(data[0] % 4u);
+        quantap_dmr_renderer_handle(
+            renderer, methodKind, raw.c_str(), raw.c_str(),
+            data, static_cast<int32_t>(size),
+            "192.168.1.5", "http://192.168.1.5:8080", "uuid:fuzz", kFakeConn);
     }
 
     char didlOut[2048] = {};
@@ -318,7 +348,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         fuzzDecoder(quantap::file::aiffBackend(), tmpPath.c_str());
         fuzzDecoder(quantap::file::flacBackend(), tmpPath.c_str());
         fuzzDecoder(quantap::file::alacBackend(), tmpPath.c_str());
-        fuzzDecoder(quantap::file::dsdBackend(), tmpPath.c_str());
+        fuzzDecoder(quantap::file::dsdBackend(), tmpPath.c_str(), false);
+        fuzzDecoder(quantap::file::dsdBackend(), tmpPath.c_str(), true);
     }
     const std::string probePath = fuzzExtPath(data[0]);
     if (FILE* fp = std::fopen(probePath.c_str(), "wb")) {
@@ -341,6 +372,7 @@ done < <(python3 "$PWD/scripts/native-build-manifest.py" include_flags)
 
 "$FUZZ_CLANGXX" \
   -std=c++23 -O1 -g -fno-omit-frame-pointer \
+  -DQUANTAP_FUZZ_SKIP_DNS=1 \
   -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
   -isysroot "$SDK" \
   "${NATIVE_INC_FLAGS[@]}" \
@@ -352,6 +384,7 @@ done < <(python3 "$PWD/scripts/native-build-manifest.py" include_flags)
   -framework SystemConfiguration \
   "$HARNESS" \
   -x objective-c++ -fobjc-arc "$PWD/Quantap/Audio/Native/Network/HTTPFetchBridgeWait.cpp" -x c++ \
+  "$PWD/Quantap/Audio/Native/DSP/DSPToneImportBridge.cpp" \
   "$PWD/Quantap/Audio/Native/File/WAVDecoder.cpp" \
   "$PWD/Quantap/Audio/Native/File/AIFFDecoder.cpp" \
   "$PWD/Quantap/Audio/Native/File/FLACDecoder.cpp" \

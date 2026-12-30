@@ -14,9 +14,9 @@ struct QuantapStereoInt24x4 {
 
 inline QuantapStereoInt24x4 loadStereoInt24x4(const uint8_t* s) {
     alignas(16) constexpr uint8_t leftIdx[16] = {
-        0, 1, 2, 0xFF, 6, 7, 8, 0xFF, 12, 13, 14, 0xFF, 18, 19, 20, 0xFF};
+        0xFF, 0, 1, 2, 0xFF, 6, 7, 8, 0xFF, 12, 13, 14, 0xFF, 18, 19, 20};
     alignas(16) constexpr uint8_t rightIdx[16] = {
-        3, 4, 5, 0xFF, 9, 10, 11, 0xFF, 15, 16, 17, 0xFF, 21, 22, 23, 0xFF};
+        0xFF, 3, 4, 5, 0xFF, 9, 10, 11, 0xFF, 15, 16, 17, 0xFF, 21, 22, 23};
     const uint8x16_t lo = vld1q_u8(s);
     const uint8x16_t hi = vcombine_u8(vld1_u8(s + 16), vdup_n_u8(0));
     uint8x16x2_t table;
@@ -25,19 +25,17 @@ inline QuantapStereoInt24x4 loadStereoInt24x4(const uint8_t* s) {
     const int32x4_t left = vreinterpretq_s32_u8(vqtbl2q_u8(table, vld1q_u8(leftIdx)));
     const int32x4_t right = vreinterpretq_s32_u8(vqtbl2q_u8(table, vld1q_u8(rightIdx)));
     QuantapStereoInt24x4 out;
-    out.left = vshrq_n_s32(vshlq_n_s32(left, 8), 8);
-    out.right = vshrq_n_s32(vshlq_n_s32(right, 8), 8);
+    out.left = vshrq_n_s32(left, 8);
+    out.right = vshrq_n_s32(right, 8);
     return out;
 }
 
 /// Reads exactly 12 bytes (no over-read past buffer end).
 inline int32x4_t loadPlanarInt24x4(const uint8_t* s) {
-    alignas(16) uint8_t tmp[16] = {};
-    std::memcpy(tmp, s, 12);
     alignas(16) constexpr uint8_t idx[16] = {
-        0, 1, 2, 0xFF, 3, 4, 5, 0xFF, 6, 7, 8, 0xFF, 9, 10, 11, 0xFF};
-    const int32x4_t words = vreinterpretq_s32_u8(vqtbl1q_u8(vld1q_u8(tmp), vld1q_u8(idx)));
-    return vshrq_n_s32(vshlq_n_s32(words, 8), 8);
+        0xFF, 0, 1, 2, 0xFF, 3, 4, 5, 0xFF, 6, 7, 8, 0xFF, 9, 10, 11};
+    const int32x4_t words = vreinterpretq_s32_u8(vqtbl1q_u8(quantap::pcm::loadBytes12(s), vld1q_u8(idx)));
+    return vshrq_n_s32(words, 8);
 }
 
 inline void storeStereoInt24x4(uint8_t* p, uint32x4_t left, uint32x4_t right) {
@@ -77,9 +75,7 @@ inline void storeStereoInt24x4(uint8_t* p, uint32x4_t left, uint32x4_t right) {
 inline void storePlanarInt24x4(uint8_t* dest, int32x4_t words) {
     alignas(16) constexpr uint8_t packIdx[16] = {0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 0, 0, 0, 0};
     const uint8x16_t packed = vqtbl1q_u8(vreinterpretq_u8_s32(words), vld1q_u8(packIdx));
-    alignas(16) uint8_t tmp[16];
-    vst1q_u8(tmp, packed);
-    std::memcpy(dest, tmp, 12);
+    quantap::pcm::storeBytes12(dest, packed);
 }
 
 inline int32_t absPeakS32x4(int32x4_t words) {

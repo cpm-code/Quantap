@@ -104,8 +104,12 @@ class HPSSDSP {
         if (count <= 0) {
             return;
         }
+        const uint64_t oldBits = __builtin_bit_cast(uint64_t, oldVal);
+        const uint64_t newBits = __builtin_bit_cast(uint64_t, newVal);
+        if (oldBits == newBits) {
+            return;
+        }
         if (oldVal == oldVal && newVal == newVal && sorted[count - 1] == sorted[count - 1]) {
-            const uint64_t oldBits = __builtin_bit_cast(uint64_t, oldVal);
             int lo = 0;
             int hi = count;
             while (lo < hi) {
@@ -126,29 +130,19 @@ class HPSSDSP {
                     oldIdx += 1;
                 }
             }
-            int insLo = 0;
-            int insHi = count;
-            while (insLo < insHi) {
-                const int mid = (insLo + insHi) >> 1;
-                if (newVal < sorted[mid]) {
-                    insHi = mid;
-                } else {
-                    insLo = mid + 1;
+            int i = oldIdx;
+            if (newVal > oldVal) {
+                while (i + 1 < count && sorted[i + 1] < newVal) {
+                    sorted[i] = sorted[i + 1];
+                    i += 1;
+                }
+            } else if (newVal < oldVal) {
+                while (i > 0 && sorted[i - 1] > newVal) {
+                    sorted[i] = sorted[i - 1];
+                    i -= 1;
                 }
             }
-            const int dst = insLo > oldIdx ? insLo - 1 : insLo;
-            if (dst > oldIdx) {
-                std::memmove(
-                    sorted + oldIdx,
-                    sorted + oldIdx + 1,
-                    static_cast<size_t>(dst - oldIdx) * sizeof(double));
-            } else if (dst < oldIdx) {
-                std::memmove(
-                    sorted + dst + 1,
-                    sorted + dst,
-                    static_cast<size_t>(oldIdx - dst) * sizeof(double));
-            }
-            sorted[dst] = newVal;
+            sorted[i] = newVal;
             return;
         }
         int c = count;

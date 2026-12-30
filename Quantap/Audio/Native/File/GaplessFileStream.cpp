@@ -1,5 +1,7 @@
 #include "GaplessFileStream.hpp"
 
+#include <cstring>
+
 namespace quantap::file {
 
 bool GaplessFileStream::open(const char* path, bool loadMetadata, bool dopEnabled) {
@@ -99,20 +101,38 @@ uint64_t GaplessFileStream::currentFrame() const {
     return mCurrent != nullptr ? mCurrent->currentFrame() : 0;
 }
 
-void GaplessFileStream::ensureNextDoPMode(bool dopEnabled) {
-    if (mNext == nullptr || mNextPath.empty() || mNext->info().isDoP == dopEnabled) {
-        return;
+bool GaplessFileStream::ensureNextDoPMode(bool dopEnabled) {
+    if (mNext == nullptr) {
+        return false;
     }
-    if (auto reopened = AudioDecoderRegistry::openFile(mNextPath.c_str(), false, false, dopEnabled)) {
-        mNext = std::move(reopened);
+    const auto& nextInfo = mNext->info();
+    if (nextInfo.isDoP == dopEnabled) {
+        return true;
     }
+    const bool isDSD = std::strncmp(nextInfo.codec, "DSD", 3) == 0;
+    if (dopEnabled && !nextInfo.isDoP && !isDSD) {
+        return true;
+    }
+    if (!mNextPath.empty()) {
+        if (auto reopened = AudioDecoderRegistry::openFile(mNextPath.c_str(), false, false, dopEnabled)) {
+            mNext = std::move(reopened);
+        }
+    }
+    if (!dopEnabled && mNext->info().isDoP) {
+        mNext.reset();
+        mNextPath.clear();
+        return false;
+    }
+    return true;
 }
 
 bool GaplessFileStream::advanceAfterFormatSwitch(bool dopEnabled) {
     if (mNext == nullptr) {
         return false;
     }
-    ensureNextDoPMode(dopEnabled);
+    if (!ensureNextDoPMode(dopEnabled)) {
+        return false;
+    }
     mCurrent = std::move(mNext);
     mNextPath.clear();
     mDoPEnabled = dopEnabled;

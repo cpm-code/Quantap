@@ -1,5 +1,6 @@
 import AVFoundation
 @testable import Quantap
+import QuantapCore
 import Testing
 
 struct DSPConvolutionIRTests {
@@ -405,5 +406,86 @@ struct DSPConvolutionIRTests {
         #expect(DSPConvolutionImport.recommendedAutoTrimDb(left: [2.0], right: nil, sampleRate: 0) == 0)
         #expect(DSPConvolutionImport.recommendedAutoTrimDb(left: [2.0], right: nil, sampleRate: .nan) == 0)
         #expect(DSPConvolutionImport.recommendedAutoTrimDb(left: [2.0], right: nil, sampleRate: 20) == 0)
+    }
+
+    @Test func convolutionStoreRejectsNonFiniteSamplesAndInvalidRatesWithoutPoisoningCache() throws {
+        let id = UUID()
+        defer { DSPConvolutionStore.remove(id: id) }
+
+        #expect(throws: Error.self) {
+            try DSPConvolutionStore.save(id: id, sampleRate: 48_000, left: [0.0, .nan, 0.0], right: nil)
+        }
+        #expect(DSPConvolutionStore.load(id: id) == nil)
+        #expect(!FileManager.default.fileExists(atPath: DSPConvolutionStore.url(for: id).path))
+
+        #expect(throws: Error.self) {
+            try DSPConvolutionStore.save(id: id, sampleRate: 48_000, left: [1.0, 0.0], right: [0.0, .infinity])
+        }
+        #expect(DSPConvolutionStore.load(id: id) == nil)
+
+        #expect(throws: Error.self) {
+            try DSPConvolutionStore.save(id: id, sampleRate: 0, left: [1.0, 0.0], right: nil)
+        }
+        #expect(throws: Error.self) {
+            try DSPConvolutionStore.save(id: id, sampleRate: .nan, left: [1.0, 0.0], right: nil)
+        }
+        #expect(DSPConvolutionStore.load(id: id) == nil)
+
+        // Corrupt on-disk .qir with a NaN sample must fail load cleanly rather than returning NaN.
+        try DSPConvolutionStore.save(id: id, sampleRate: 48_000, left: [1.0, 0.5, 0.25, 0.0], right: nil)
+        let url = DSPConvolutionStore.url(for: id)
+        var raw = try Data(contentsOf: url)
+        #expect(raw.count == 24 + 4 * 8)
+        let nanBits = Double.nan.bitPattern.littleEndian
+        withUnsafeBytes(of: nanBits) { bytes in
+            raw.replaceSubrange(24..<(24 + 8), with: bytes)
+        }
+        DSPConvolutionStore.remove(id: id)
+        try raw.write(to: url)
+        #expect(DSPConvolutionStore.load(id: id) == nil)
+    }
+
+    @Test func convolutionImportCentersCropWindowAroundLinearPhasePeak() throws {
+        let total = 100_000
+        let peakIdx = 50_000
+        var samples = [Float](repeating: 0.001, count: total)
+        samples[peakIdx] = 1.0
+        let url = try writeFloat32WAV(left: samples, sampleRate: 48_000)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let imported = DSPConvolutionImport.importFile(at: url)
+        guard case .success(let result) = imported else {
+            Issue.record("expected centered crop import to succeed, got \(imported)")
+            return
+        }
+        defer { DSPConvolutionStore.remove(id: result.meta.id) }
+        #expect(result.meta.tapCountAtFileRate == DSPConvolutionStore.maxTaps)
+
+        let stored = try #require(DSPConvolutionStore.load(id: result.meta.id))
+        #expect(stored.left.count == DSPConvolutionStore.maxTaps)
+        let maxIndex = stored.left.enumerated().max(by: { abs($0.element) < abs($1.element) })?.offset ?? -1
+        let expectedCenter = DSPConvolutionStore.maxTaps / 2
+        #expect(abs(maxIndex - expectedCenter) <= 2)
+        #expect(abs(stored.left[maxIndex] - 1.0) < 1e-5)
+        // Both cropped edges must taper to 0 rather than truncating at raw step amplitude.
+        #expect(abs(stored.left[0]) < 1e-6)
+        #expect(abs(stored.left[stored.left.count - 1]) < 1e-6)
+    }
+
+    @Test func convolutionStoreLoadWithPrecomputedStampMatchesAndRejectsOversizedStamp() throws {
+        let id = UUID()
+        defer { DSPConvolutionStore.remove(id: id) }
+        try DSPConvolutionStore.save(id: id, sampleRate: 48_000, left: [1.0, -0.5, 0.25], right: [0.5, 0.25, -0.125])
+        let url = DSPConvolutionStore.url(for: id)
+        var stamp = try #require(FileStatStamp.read(path: url.path))
+
+        let direct = try #require(DSPConvolutionStore.load(id: id))
+        let stamped = try #require(DSPConvolutionStore.load(id: id, precomputedStamp: stamp))
+        #expect(stamped.sampleRate == direct.sampleRate)
+        #expect(stamped.left == direct.left)
+        #expect(stamped.right == direct.right)
+
+        stamp.size = off_t(24 + DSPConvolutionStore.maxTaps * 8 * 2 + 1)
+        #expect(DSPConvolutionStore.load(id: id, precomputedStamp: stamp) == nil)
     }
 }

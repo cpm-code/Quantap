@@ -8,6 +8,7 @@
 #include "DACDeadlineInternal.hpp"
 #include "File/AudioDecoder.hpp"
 #include "File/DSDDecimator.hpp"
+#include "File/GaplessFileStream.hpp"
 #include "FilePlaybackBridge.h"
 #include "HTTPIdleRearm.h"
 #include "LocalDACProgramTest.h"
@@ -634,6 +635,74 @@ void testDoPTeardownOnPowerSleepAndDeviceChange() {
     }
 }
 
+void testDoPIgnoresSoftBalanceAndMutedRestoreGainStaysSilent() {
+    DoPFileHarness h;
+    h.setUp();
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_source_to_sink_file_start(h.control, h.path.c_str(), nullptr, kOut, 24, 0, 1, 0, 0, 1, 0, 0, 0),
+        1);
+    QuantapDACDeadline* deadline = h.slot->hal.deadline;
+    QUANTAP_NATIVE_EXPECT(deadline != nullptr);
+    if (deadline == nullptr) {
+        h.tearDown();
+        return;
+    }
+
+    // Even if softBalance is injected directly, fillOut must ignore it on DoP passthrough
+    // and setUSBPassthrough must zero softBalance.
+    deadline->softBalance.store(50, std::memory_order_release);
+    std::vector<int32_t> rendered(16, 0);
+    AudioBufferList abl{};
+    abl.mNumberBuffers = 1;
+    abl.mBuffers[0].mNumberChannels = 2;
+    abl.mBuffers[0].mDataByteSize = static_cast<UInt32>(rendered.size() * sizeof(int32_t));
+    abl.mBuffers[0].mData = rendered.data();
+    // Feed a known DoP 0x05/0xFA marker pair into the ring and verify fillOut preserves bits.
+    const int32_t dopWords[4] = {
+        static_cast<int32_t>(0x05696900u),
+        static_cast<int32_t>(0x05696900u),
+        static_cast<int32_t>(0xFA696900u),
+        static_cast<int32_t>(0xFA696900u),
+    };
+    Transport t = deadline->loadTransport();
+    t.clientIsFloat = 0;
+    t.containerBytes = 4;
+    t.bits = 24;
+    t.alignedHigh = 1;
+    t.bytesPerFrame = 8;
+    t.channels = 2;
+    t.usbPassthrough = quantapDACTransportPassDoP;
+    (void)deadline->fillOut(&abl, 2, 2, t, 1.0f, 1.0f, reinterpret_cast<const uint8_t*>(dopWords));
+    QUANTAP_NATIVE_EXPECT_EQ(rendered[0], dopWords[0]);
+    QUANTAP_NATIVE_EXPECT_EQ(rendered[1], dopWords[1]);
+    QUANTAP_NATIVE_EXPECT_EQ(rendered[2], dopWords[2]);
+    QUANTAP_NATIVE_EXPECT_EQ(rendered[3], dopWords[3]);
+
+    quantap::dac::setUSBPassthrough(deadline, quantapDACTransportPassDoP);
+    QUANTAP_NATIVE_EXPECT_EQ(deadline->softBalance.load(std::memory_order_acquire), 0);
+
+    // Muted DoP must stay muted across halRestorePlaybackGain().
+    QuantapDACVolumeRequest mutedReq{};
+    mutedReq.mode = quantapDACVolumeSoftware;
+    mutedReq.pcmGain = 0.0f;
+    mutedReq.muted = 1;
+    mutedReq.stages = 1;
+    setVolumeAndPump(h.control, mutedReq);
+    halRestorePlaybackGain(h.slot, "test-dop-muted-restore");
+    QUANTAP_NATIVE_EXPECT_NEAR_FLOAT(deadline->outputGain, 0.0f);
+
+    // GaplessFileStream::ensureNextDoPMode(false) must fail closed if file cannot reopen as PCM.
+    quantap::file::GaplessFileStream stream;
+    QUANTAP_NATIVE_EXPECT(stream.open(h.path.c_str(), false, true));
+    QUANTAP_NATIVE_EXPECT(stream.setNext(h.path.c_str(), false, true));
+    QUANTAP_NATIVE_EXPECT(stream.hasNext());
+    std::remove(h.path.c_str());
+    QUANTAP_NATIVE_EXPECT(!stream.ensureNextDoPMode(false));
+    QUANTAP_NATIVE_EXPECT(!stream.hasNext());
+    QUANTAP_NATIVE_EXPECT(!stream.advanceAfterFormatSwitch(false));
+    h.tearDown();
+}
+
 } // namespace
 
 QUANTAP_NATIVE_TEST_VOID(DoPPlaybackAndHALTests) {
@@ -648,4 +717,5 @@ QUANTAP_NATIVE_TEST_VOID(DoPPlaybackAndHALTests) {
     testServiceHandoffDoPEarlyExitAppliesPan();
     testDoPHardwareVolumeRestoreGainResumesControl();
     testDoPTeardownOnPowerSleepAndDeviceChange();
+    testDoPIgnoresSoftBalanceAndMutedRestoreGainStaysSilent();
 }

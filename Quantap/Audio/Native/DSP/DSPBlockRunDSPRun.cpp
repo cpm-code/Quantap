@@ -106,18 +106,18 @@ void quantap_dsp_run_start(QuantapDSPRun* run, QuantapDSPBlock* block, void* ing
         s.hold.assign((size_t)toneFrames * 2, 0);
         s.dry.assign((size_t)toneFrames * 2, 0);
         s.packed.assign((size_t)outFrames * 8, 0);
-        prefault(s.outL.data(), s.outL.size() * sizeof(double));
-        prefault(s.outR.data(), s.outR.size() * sizeof(double));
-        prefault(s.tone.data(), s.tone.size() * sizeof(float));
-        prefault(s.hold.data(), s.hold.size() * sizeof(float));
-        prefault(s.dry.data(), s.dry.size() * sizeof(float));
-        prefault(s.packed.data(), s.packed.size());
+        prefaultBytes(s.outL.data(), s.outL.size() * sizeof(double));
+        prefaultBytes(s.outR.data(), s.outR.size() * sizeof(double));
+        prefaultBytes(s.tone.data(), s.tone.size() * sizeof(float));
+        prefaultBytes(s.hold.data(), s.hold.size() * sizeof(float));
+        prefaultBytes(s.dry.data(), s.dry.size() * sizeof(float));
+        prefaultBytes(s.packed.data(), s.packed.size());
 
         ChromeSlot& cs = run->compareSlots[i];
         cs.outL.assign((size_t)outFrames, 0.0);
         cs.outR.assign((size_t)outFrames, 0.0);
-        prefault(cs.outL.data(), cs.outL.size() * sizeof(double));
-        prefault(cs.outR.data(), cs.outR.size() * sizeof(double));
+        prefaultBytes(cs.outL.data(), cs.outL.size() * sizeof(double));
+        prefaultBytes(cs.outR.data(), cs.outR.size() * sizeof(double));
     }
     run->timing.reset();
     quantap_timing_bind(kTThDSP, &run->timing);
@@ -337,6 +337,9 @@ void dspRunNoteDisplay(QuantapDSPRun* run, const QuantapDSPChrome& src) QUANTAP_
     run->lastTonePeak.store(src.tonePeak, std::memory_order_relaxed);
     run->lastDeltaPeak.store(src.deltaPeak, std::memory_order_relaxed);
     run->lastLimitGain.store(src.limitGain, std::memory_order_relaxed);
+    run->lastOutGainL.store(src.outGainL, std::memory_order_relaxed);
+    run->lastOutGainR.store(src.outGainR, std::memory_order_relaxed);
+    run->lastOutGainActive.store(src.outGainActive, std::memory_order_relaxed);
     run->lastTapRate.store(src.tapRate, std::memory_order_relaxed);
     run->lastPipeRate.store(src.pipeRate, std::memory_order_relaxed);
     run->lastWidenNs.store(src.widenNs, std::memory_order_relaxed);
@@ -369,6 +372,9 @@ void quantap_dsp_run_copy_display(const QuantapDSPRun* run, QuantapDSPChrome* ch
     chrome->tonePeak = run->lastTonePeak.load(std::memory_order_relaxed);
     chrome->deltaPeak = run->lastDeltaPeak.load(std::memory_order_relaxed);
     chrome->limitGain = run->lastLimitGain.load(std::memory_order_relaxed);
+    chrome->outGainL = run->lastOutGainL.load(std::memory_order_relaxed);
+    chrome->outGainR = run->lastOutGainR.load(std::memory_order_relaxed);
+    chrome->outGainActive = run->lastOutGainActive.load(std::memory_order_relaxed);
     chrome->tapRate = run->lastTapRate.load(std::memory_order_relaxed);
     chrome->pipeRate = run->lastPipeRate.load(std::memory_order_relaxed);
     chrome->widenNs = run->lastWidenNs.load(std::memory_order_relaxed);

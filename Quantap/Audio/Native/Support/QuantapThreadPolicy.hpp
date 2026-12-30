@@ -1,6 +1,7 @@
 #pragma once
 
 // DSP and FIR workers may join the DAC output IO workgroup; the TAP IOProc never joins.
+#include "QuantapCBridge.h"
 #include <mach/mach.h>
 #include <mach/mach_time.h>
 #include <mach/thread_policy.h>
@@ -8,42 +9,55 @@
 #include <pthread.h>
 #include <pthread/qos.h>
 #include <stdint.h>
-#include <stdio.h>
 
-inline void quantap_prefer_ftz_daz(void) {
+inline constexpr uint64_t kQuantapFPCRFTZDAZMask = (1ull << 24) | (1ull << 25); // FZ, DN
+
+inline uint64_t quantap_read_fpcr(void) QUANTAP_RT {
     uint64_t fpcr = 0;
     __asm__ __volatile__("mrs %0, fpcr" : "=r"(fpcr));
-    fpcr |= (1ull << 24) | (1ull << 25); // FZ, DN
+    return fpcr;
+}
+
+inline void quantap_write_fpcr(uint64_t fpcr) QUANTAP_RT {
     __asm__ __volatile__("msr fpcr, %0" : : "r"(fpcr));
 }
 
-inline int quantap_ftz_daz_enabled(void) {
-    uint64_t fpcr = 0;
-    __asm__ __volatile__("mrs %0, fpcr" : "=r"(fpcr));
-    const uint64_t mask = (1ull << 24) | (1ull << 25);
-    return ((fpcr & mask) == mask) ? 1 : 0;
+inline void quantap_prefer_ftz_daz(void) QUANTAP_RT {
+    const uint64_t fpcr = quantap_read_fpcr();
+    if ((fpcr & kQuantapFPCRFTZDAZMask) != kQuantapFPCRFTZDAZMask) {
+        quantap_write_fpcr(fpcr | kQuantapFPCRFTZDAZMask);
+    }
 }
 
-inline void quantap_clear_ftz_daz(void) {
-    uint64_t fpcr = 0;
-    __asm__ __volatile__("mrs %0, fpcr" : "=r"(fpcr));
-    fpcr &= ~((1ull << 24) | (1ull << 25));
-    __asm__ __volatile__("msr fpcr, %0" : : "r"(fpcr));
+inline int quantap_ftz_daz_enabled(void) QUANTAP_RT {
+    return ((quantap_read_fpcr() & kQuantapFPCRFTZDAZMask) == kQuantapFPCRFTZDAZMask) ? 1 : 0;
 }
 
-/// Scoped FTZ/DAZ so XCTest/HAL callers restore denormal handling on exit.
+inline void quantap_clear_ftz_daz(void) QUANTAP_RT {
+    const uint64_t fpcr = quantap_read_fpcr();
+    if ((fpcr & kQuantapFPCRFTZDAZMask) != 0) {
+        quantap_write_fpcr(fpcr & ~kQuantapFPCRFTZDAZMask);
+    }
+}
+
+/// Scoped FTZ/DAZ so XCTest/HAL callers restore exact FPCR on exit.
 struct QuantapFTZScope {
-    int hadFtz;
-    QuantapFTZScope() : hadFtz(quantap_ftz_daz_enabled()) { quantap_prefer_ftz_daz(); }
-    ~QuantapFTZScope() {
-        if (!hadFtz) quantap_clear_ftz_daz();
+    uint64_t savedFpcr;
+    bool modified;
+    QuantapFTZScope() QUANTAP_RT
+        : savedFpcr(quantap_read_fpcr()),
+          modified((savedFpcr & kQuantapFPCRFTZDAZMask) != kQuantapFPCRFTZDAZMask) {
+        if (modified) quantap_write_fpcr(savedFpcr | kQuantapFPCRFTZDAZMask);
+    }
+    ~QuantapFTZScope() QUANTAP_RT {
+        if (modified) quantap_write_fpcr(savedFpcr);
     }
     QuantapFTZScope(const QuantapFTZScope&) = delete;
     QuantapFTZScope& operator=(const QuantapFTZScope&) = delete;
 };
 
 /// Clears QoS first so THREAD_TIME_CONSTRAINT takes effect; verifies via `thread_policy_get`.
-inline int quantap_time_constraint(double periodMs, double computeMs, const char* label, bool fallbackInteractive) {
+inline int quantap_time_constraint(double periodMs, double computeMs, const char*, bool fallbackInteractive) {
     pthread_set_qos_class_self_np(QOS_CLASS_UNSPECIFIED, 0);
     mach_timebase_info_data_t info;
     mach_timebase_info(&info);
@@ -88,12 +102,6 @@ inline int quantap_time_constraint(double periodMs, double computeMs, const char
     if (code != 0 && fallbackInteractive) {
         pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
     }
-    fprintf(stderr,
-            "Quantap %s realtime %s set=%d get=%d default=%d period=%u computation=%u "
-            "constraint=%u preemptible=%u\n",
-            label, code == 0 ? "on" : "off",
-            (int)setStatus, (int)getStatus, (int)isDefault,
-            got.period, got.computation, got.constraint, (unsigned)got.preemptible);
     return code;
 }
 
@@ -145,14 +153,20 @@ inline void quantap_prefer_path_worker_refresh(int* applied) {
     if (applied) *applied = 1;
 }
 
+#include <atomic>
+#include <cstdint>
+
 extern "C" void quantap_thread_workgroup_set_enabled(int enabled);
 /// Joined workgroups are never released so workers cannot hold a dangling handle.
 void quantap_thread_workgroup_publish(os_workgroup_t workgroup);
 void quantap_thread_workgroup_clear(void);
 
+extern std::atomic<uint64_t> gQuantapWorkgroupEpoch;
+
 struct QuantapWorkgroupMember {
     os_workgroup_t joined = nullptr;
     os_workgroup_t tried = nullptr;
+    uint64_t seenEpoch = UINT64_MAX;
     os_workgroup_join_token_s token{};
 
     QuantapWorkgroupMember() = default;
@@ -160,6 +174,11 @@ struct QuantapWorkgroupMember {
     QuantapWorkgroupMember& operator=(const QuantapWorkgroupMember&) = delete;
     ~QuantapWorkgroupMember() { leave(); }
 
-    void refresh();
+    void refresh() {
+        const uint64_t epoch = gQuantapWorkgroupEpoch.load(std::memory_order_acquire);
+        if (epoch == seenEpoch) return;
+        refreshSlow(epoch);
+    }
+    void refreshSlow(uint64_t epoch);
     void leave();
 };

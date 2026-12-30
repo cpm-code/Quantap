@@ -80,6 +80,18 @@ class OwnedSerialQueue {
         return true;
     }
 
+    void retain(dispatch_queue_t queue) {
+        reset();
+        if (queue == nullptr) {
+            return;
+        }
+        detail::retainDispatchObject(queue);
+        if (queue != dispatch_get_main_queue()) {
+            tagSerialQueue(queue);
+        }
+        mQueue = queue;
+    }
+
     dispatch_queue_t get() const { return mQueue; }
     operator dispatch_queue_t() const { return mQueue; }
 
@@ -96,7 +108,9 @@ class OwnedSerialQueue {
         if (queue == nullptr) {
             return;
         }
-        drainSerialQueue(queue);
+        if (queue != dispatch_get_main_queue()) {
+            drainSerialQueue(queue);
+        }
         detail::releaseDispatchObject(queue);
     }
 

@@ -3,9 +3,9 @@
 #include "AudioDeadlinePolicy.h"
 #include "AudioDeadlineShared.h"
 #include "MeterSyntheticBridge.h"
+#include "QuantapPCMWord.hpp"
 
 #include <algorithm>
-#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -155,7 +155,7 @@ int quantap_spectrum_lrebin_stride_rates(
 
 int quantap_spectrum_lrebin_source_frames(int tapFFT, int stride) {
     const int64_t prod = static_cast<int64_t>(std::max(tapFFT, 1)) * static_cast<int64_t>(std::max(stride, 1));
-    return static_cast<int>(std::min<int64_t>(prod, INT_MAX));
+    return static_cast<int>(std::min<int64_t>(prod, quantap::pcm::kInt32Max));
 }
 
 int quantap_spectrum_lrebin_tap_phase(int peakIndex, int stride) {
@@ -168,7 +168,7 @@ int quantap_spectrum_lrebin_tap_delay_frames(
     const int step = std::max(stride, 1);
     const int64_t total = static_cast<int64_t>(std::max(peakIndex, 0) / step) +
                           static_cast<int64_t>(std::max(queuedTapFrames, 0));
-    return static_cast<int>(std::min<int64_t>(total, INT_MAX));
+    return static_cast<int>(std::min<int64_t>(total, quantap::pcm::kInt32Max));
 }
 
 uint64_t quantap_spectrum_lrebin_source_hold_end(

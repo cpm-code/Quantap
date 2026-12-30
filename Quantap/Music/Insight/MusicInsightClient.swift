@@ -293,13 +293,10 @@ actor MusicBrainzRateLimiter {
             maxSeconds: Self.maxRetryAfterSeconds
         )
         let delayDuration = Duration.seconds(delay)
-        // Advance the shared slot so concurrent callers also honor the Retry-After backoff.
+        // Advance the shared slot and re-acquire so concurrent retrying callers stay serialized.
         advanceNextAllowed(to: now().advanced(by: delayDuration))
-        if delayDuration > .zero {
-            await sleep(delayDuration)
-        }
+        await acquireSlot()
         guard !Task.isCancelled else { return .failed }
-        advanceNextAllowed(to: now().advanced(by: .seconds(minSpacingSeconds)))
         return await transport(request)
     }
 

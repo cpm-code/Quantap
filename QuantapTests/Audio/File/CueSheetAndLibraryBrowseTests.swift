@@ -717,4 +717,45 @@ struct CueSheetAndLibraryBrowseTests {
         #expect(recorded.last?.path == dsdItem.url.path)
         #expect(recorded.last?.dopEnabled == false)
     }
+
+    @Test func cueParserSupportsTabsMotorolaAIFFAndGuardsNonMonotonicIndices() throws {
+        let cueURL = URL(fileURLWithPath: "/tmp/album/disc.cue")
+        let tabCue = [
+            "REM\tDATE\t2024",
+            "REM\tGENRE\tJazz",
+            "TITLE\t\"Tab Album\"",
+            "PERFORMER\t\"Tab Artist\"",
+            "FILE\t\"disc.aiff\"\tMOTOROLA",
+            "\tTRACK\t01\tAUDIO",
+            "\t\tTITLE\t\"First\"",
+            "\t\tINDEX\t01\t00:00:00",
+            "\tTRACK\t02\tAUDIO",
+            "\t\tTITLE\t\"OutOfOrder\"",
+            "\t\tINDEX\t01\t03:00:00",
+            "\tTRACK\t03\tAUDIO",
+            "\t\tTITLE\t\"EarlierTimestamp\"",
+            "\t\tINDEX\t01\t01:30:00",
+            "\tTRACK\t04\tAUDIO",
+            "\t\tTITLE\t\"Later\"",
+            "\t\tINDEX\t01\t05:00:00",
+        ].joined(separator: "\n")
+
+        let sheet = try #require(CueSheetParser.parse(text: tabCue, cueURL: cueURL))
+        #expect(sheet.title == "Tab Album")
+        #expect(sheet.performer == "Tab Artist")
+        #expect(sheet.year == "2024")
+        #expect(sheet.genre == "Jazz")
+        #expect(sheet.tracks.count == 4)
+        #expect(sheet.tracks[0].audioFileURL.lastPathComponent == "disc.aiff")
+        #expect(sheet.tracks[0].endSeconds == 180.0)
+        // Track 2 starts at 180s; track 3 starts at 90s (non-monotonic), so track 2 must skip to track 4 (300s) instead of <= startSeconds.
+        #expect(sheet.tracks[1].endSeconds == 300.0)
+        #expect(sheet.tracks[2].endSeconds == 300.0)
+        #expect(sheet.tracks[3].endSeconds == nil)
+        for track in sheet.tracks {
+            if let end = track.endSeconds {
+                #expect(end > track.startSeconds)
+            }
+        }
+    }
 }

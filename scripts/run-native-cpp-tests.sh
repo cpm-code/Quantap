@@ -47,16 +47,17 @@ NATIVE="$(python3 "$MANIFEST" native_root)"
 CXX_STD="$(python3 "$MANIFEST" cxx_std)"
 NATIVE_TESTS="$NATIVE/NativeTests"
 FW="$SDK/System/Library/Frameworks"
+_out_base="${QUANTAP_NATIVE_CPP_OUT_DIR:-$PWD/build/native-cpp-tests}"
 if [[ "$ASAN_BUILD" -eq 1 ]]; then
-  OUT_DIR="${QUANTAP_NATIVE_CPP_OUT_DIR:-$PWD/build/native-cpp-tests-asan}"
+  OUT_DIR="${_out_base%-asan}-asan"
 elif [[ "$TSAN_BUILD" -eq 1 ]]; then
-  OUT_DIR="${QUANTAP_NATIVE_CPP_OUT_DIR:-$PWD/build/native-cpp-tests-tsan}"
+  OUT_DIR="${_out_base%-tsan}-tsan"
 elif [[ "$COV_BUILD" -eq 1 ]]; then
-  OUT_DIR="${QUANTAP_NATIVE_CPP_OUT_DIR:-$PWD/build/native-cpp-tests-cov}"
+  OUT_DIR="${_out_base%-cov}-cov"
 elif [[ "$RTSAN_BUILD" -eq 1 ]]; then
-  OUT_DIR="${QUANTAP_NATIVE_CPP_OUT_DIR:-$PWD/build/native-cpp-tests-rtsan}"
+  OUT_DIR="${_out_base%-rtsan}-rtsan"
 else
-  OUT_DIR="${QUANTAP_NATIVE_CPP_OUT_DIR:-$PWD/build/native-cpp-tests}"
+  OUT_DIR="$_out_base"
 fi
 mkdir -p "$OUT_DIR"
 
@@ -95,11 +96,11 @@ LDFLAGS=(
   -lsqlite3
 )
 if [[ "$ASAN_BUILD" -eq 1 ]]; then
-  CXXFLAGS+=(-O1 -g -fno-omit-frame-pointer -DQUANTAP_NATIVE_ASAN_BUILD=1 "-fsanitize=address,undefined" -fno-sanitize-recover=all)
+  CXXFLAGS+=(-O2 -g -fno-omit-frame-pointer -DQUANTAP_NATIVE_ASAN_BUILD=1 "-fsanitize=address,undefined" -fno-sanitize-recover=all)
   LDFLAGS+=("-fsanitize=address,undefined" -fno-sanitize-recover=all)
 fi
 if [[ "$TSAN_BUILD" -eq 1 ]]; then
-  CXXFLAGS+=(-O1 -g -fno-omit-frame-pointer -DQUANTAP_NATIVE_TSAN_BUILD=1 -fsanitize=thread)
+  CXXFLAGS+=(-O2 -g -fno-omit-frame-pointer -DQUANTAP_NATIVE_TSAN_BUILD=1 -fsanitize=thread)
   LDFLAGS+=(-fsanitize=thread)
 fi
 if [[ "$COV_BUILD" -eq 1 ]]; then
@@ -115,7 +116,7 @@ if [[ "$RTSAN_BUILD" -eq 1 ]]; then
     exit 1
   fi
   TARGET_CLANGXX="$RTSAN_CLANGXX"
-  CXXFLAGS+=(-O1 -g -fno-omit-frame-pointer -DQUANTAP_NATIVE_RTSAN_BUILD=1 -fsanitize=realtime)
+  CXXFLAGS+=(-O2 -g -fno-omit-frame-pointer -DQUANTAP_NATIVE_RTSAN_BUILD=1 -fsanitize=realtime)
   LDFLAGS+=(-fsanitize=realtime)
 fi
 
@@ -207,7 +208,7 @@ MAKEFILE_TMP="$OUT_DIR/Makefile.tmp.$$"
   printf '\n'
   printf '%s\n' "PROD_LIB := \$(OUT_DIR)/libquantap_native.a"
   printf 'PROD_OBJS :=\n'
-  for src in "${PROD_CPP_SOURCES[@]}" "${PROD_C_SOURCES[@]}"; do
+  for src in "${PROD_CPP_SOURCES[@]}" ${PROD_C_SOURCES[@]+"${PROD_C_SOURCES[@]}"}; do
     base="$(basename "${src}" .cpp)"
     base="$(basename "$base" .c)"
     printf 'PROD_OBJS += $(OUT_DIR)/%s.o\n' "$base"
@@ -280,6 +281,34 @@ else
   fi
   quantap_report_width "native compile" "${COMPILE_JOBS} jobs" >&2
   echo "native-cpp-tests: compile ${COMPILE_JOBS} jobs"
+  python3 - "$OUT_DIR" <<'PY'
+import os, sys
+from pathlib import Path
+
+out_dir = Path(sys.argv[1])
+for dep_path in out_dir.glob("*.d"):
+    try:
+        text = dep_path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        continue
+    merged = text.replace("\\\n", " ")
+    deps = []
+    phonies = set()
+    first = True
+    for line in merged.splitlines():
+        line = line.strip()
+        if not line or ":" not in line:
+            continue
+        lhs, rhs = line.split(":", 1)
+        if first:
+            deps.extend(rhs.split())
+            first = False
+        elif not rhs.strip():
+            phonies.add(lhs.strip())
+    if any(d not in phonies and not os.path.exists(d) for d in deps):
+        dep_path.unlink(missing_ok=True)
+        dep_path.with_suffix(".o").unlink(missing_ok=True)
+PY
   _t_compile="$(date +%s)"
   make -f "$MAKEFILE" -j "$COMPILE_JOBS" all
   _t_built="$(date +%s)"
@@ -302,7 +331,11 @@ else
     PARTITION=1
   fi
   if quantap_wait_for_stage 1 "native shards"; then
-    WIDTH="$(quantap_run_width "$PARTITION")"
+    if [[ "${QUANTAP_NATIVE_DEADLINE_PHASE:-}" == "skip" && "$((ASAN_BUILD + TSAN_BUILD + RTSAN_BUILD))" -eq 1 ]]; then
+      WIDTH="$(quantap_sanitizer_run_width "$PARTITION")"
+    else
+      WIDTH="$(quantap_run_width "$PARTITION")"
+    fi
   else
     WIDTH=1
   fi

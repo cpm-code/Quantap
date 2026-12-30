@@ -80,10 +80,10 @@ void ControlLoop::stopThread() {
     if (mMode == Mode::kThreaded) {
         {
             quantap::support::UnfairLockGuard lock(mPostLock);
-            mStop.store(true, std::memory_order_release);
+            mStop.store(true, std::memory_order_seq_cst);
         }
         if (mThread.joinable() && mThread.get_id() != std::this_thread::get_id()) {
-            dispatch_semaphore_signal(mWake);
+            wake();
             mThread.join();
         }
         releaseQueuedCommands();
@@ -105,7 +105,11 @@ ControlLoop::~ControlLoop() {
 }
 
 void ControlLoop::wake() {
-    if (mMode == Mode::kThreaded) {
+    if (mMode != Mode::kThreaded) return;
+    // Dekker pair with run(): either run sees mWakeNeeded before sleeping, or we see mWakeAsleep and signal once.
+    mWakeNeeded.store(true, std::memory_order_seq_cst);
+    if (mWakeAsleep.load(std::memory_order_seq_cst) &&
+        mWakeAsleep.exchange(false, std::memory_order_seq_cst)) {
         dispatch_semaphore_signal(mWake);
     }
 }
@@ -152,12 +156,18 @@ void ControlLoop::run() {
     }
     while (!mStop.load(std::memory_order_acquire)) {
         drain(UINT32_MAX);
+        mWakeAsleep.store(true, std::memory_order_seq_cst);
+        if (mStop.load(std::memory_order_seq_cst) || mWakeNeeded.exchange(false, std::memory_order_seq_cst)) {
+            mWakeAsleep.store(false, std::memory_order_release);
+            continue;
+        }
         const uint64_t due = nextWaitDueNs();
         const uint64_t dacDue = mDAC.nextDueNs();
         const uint64_t wakeDue = due < dacDue ? due : dacDue;
         const dispatch_time_t until =
             wakeDue >= UINT64_MAX - 1 ? DISPATCH_TIME_FOREVER : wakeDispatchTime(wakeDue, mClock.nowNs());
         dispatch_semaphore_wait(mWake, until);
+        mWakeAsleep.store(false, std::memory_order_release);
     }
     drain(UINT32_MAX);
 }

@@ -4,6 +4,7 @@
 #include "TapGridBins.h"
 #include "PCMRingMeterBridge.h"
 #include "QuantapThreadPolicy.hpp"
+#include "UnfairLock.hpp"
 
 #include <atomic>
 #include <cmath>
@@ -193,39 +194,67 @@ int64_t quantap_fnv1a64(const uint8_t* bytes, int count) {
 
 } // extern "C"
 
+std::atomic<uint64_t> gQuantapWorkgroupEpoch{0};
+
 namespace {
 
+quantap::support::UnfairLock gWorkgroupMu;
 std::atomic<int> gWorkgroupEnabled{0};
 std::atomic<os_workgroup_t> gWorkgroup{nullptr};
+os_workgroup_t gLastWorkgroup = nullptr;
+constexpr size_t kSeenWorkgroupCap = 16;
+os_workgroup_t gSeenWorkgroups[kSeenWorkgroupCap]{};
+size_t gSeenWorkgroupCount = 0;
+
+bool workgroupAlreadyRetainedLocked(os_workgroup_t wg) {
+    if (gLastWorkgroup == wg) return true;
+    for (size_t i = 0; i < gSeenWorkgroupCount; ++i) {
+        if (gSeenWorkgroups[i] == wg) return true;
+    }
+    return false;
+}
 
 } // namespace
 
 extern "C" void quantap_thread_workgroup_set_enabled(int enabled) {
     gWorkgroupEnabled.store(enabled ? 1 : 0, std::memory_order_release);
+    gQuantapWorkgroupEpoch.fetch_add(1, std::memory_order_release);
 }
 
 void quantap_thread_workgroup_publish(os_workgroup_t workgroup) {
     if (workgroup == nullptr) return;
-    if (gWorkgroup.load(std::memory_order_acquire) == workgroup) {
+    quantap::support::UnfairLockGuard lock(gWorkgroupMu);
+    if (workgroupAlreadyRetainedLocked(workgroup)) {
+        // CoreAudio returns a +1 retained handle on every start/rate switch; drop duplicates.
         os_release(workgroup);
-        return;
+    } else if (gSeenWorkgroupCount < kSeenWorkgroupCap) {
+        // Distinct workgroups stay retained so workers finishing os_workgroup_leave never dangle.
+        gSeenWorkgroups[gSeenWorkgroupCount++] = workgroup;
     }
-    // The previous workgroup stays retained: a worker may still be joined.
-    // One small object per distinct workgroup for the life of the process.
-    gWorkgroup.store(workgroup, std::memory_order_release);
+    gLastWorkgroup = workgroup;
+    if (gWorkgroup.load(std::memory_order_relaxed) != workgroup) {
+        gWorkgroup.store(workgroup, std::memory_order_release);
+        gQuantapWorkgroupEpoch.fetch_add(1, std::memory_order_release);
+    }
 }
 
 void quantap_thread_workgroup_clear(void) {
-    gWorkgroup.store(nullptr, std::memory_order_release);
+    quantap::support::UnfairLockGuard lock(gWorkgroupMu);
+    if (gWorkgroup.load(std::memory_order_relaxed) != nullptr) {
+        gWorkgroup.store(nullptr, std::memory_order_release);
+        gQuantapWorkgroupEpoch.fetch_add(1, std::memory_order_release);
+    }
 }
 
-void QuantapWorkgroupMember::refresh() {
+void QuantapWorkgroupMember::refreshSlow(uint64_t epoch) {
+    seenEpoch = epoch;
     os_workgroup_t want = gWorkgroupEnabled.load(std::memory_order_acquire) != 0
                               ? gWorkgroup.load(std::memory_order_acquire)
                               : nullptr;
     if (want == tried) return;
     leave();
     tried = want;
+    seenEpoch = epoch;
     if (want == nullptr) return;
     if (os_workgroup_join(want, &token) == 0) joined = want;
 }
@@ -235,4 +264,5 @@ void QuantapWorkgroupMember::leave() {
     os_workgroup_leave(joined, &token);
     joined = nullptr;
     tried = nullptr;
+    seenEpoch = UINT64_MAX;
 }

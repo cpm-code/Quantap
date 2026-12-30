@@ -78,6 +78,7 @@ final class SessionDeviceController {
     @ObservationIgnored private static let halCardQueue = DispatchQueue(label: "com.quantap.dac-card-hal", qos: .utility)
     @ObservationIgnored var deviceListGeneration: UInt64 = 0
     @ObservationIgnored var dacRetargetGeneration: UInt64 = 0
+    @ObservationIgnored var pendingBoundProfileMonitorID: AudioObjectID?
 
     var deviceListRefreshTask: Task<Void, Never>? {
         get { teardownBag.task(forKey: "deviceListRefresh") }

@@ -1,8 +1,8 @@
 #include "UPnPBridge.h"
+#include "QuantapPCMWord.hpp"
 #include "TextOps.hpp"
 #include "UPnPXMLInternal.hpp"
 #include <cctype>
-#include <climits>
 #include <cstdint>
 #include <cstring>
 #include <string_view>
@@ -118,7 +118,7 @@ int quantap_upnp_xml_escape(const char* in, int inLen, char* out, int outCap) {
         } else {
             need64 += 1;
         }
-        if (need64 > INT_MAX) return 0;
+        if (need64 > quantap::pcm::kInt32Max) return 0;
     }
     const int need = static_cast<int>(need64);
     if (outCap <= 0 || out == nullptr) return need;
@@ -140,7 +140,7 @@ int quantap_upnp_xml_unescape(const char* in, int inLen, char* out, int outCap) 
     if (in == nullptr || inLen < 0) return 0;
     // worst case 1:1
     const int64_t need64 = static_cast<int64_t>(inLen) + 1;
-    if (need64 > INT_MAX) return 0;
+    if (need64 > quantap::pcm::kInt32Max) return 0;
     const int need = static_cast<int>(need64);
     if (outCap <= 0 || out == nullptr) return need;
     if (need > outCap) return need;

@@ -19,7 +19,7 @@ struct CueSheet: Equatable, Sendable {
 
 enum CueSheetParser {
     private static let maxFileBytes = 512 * 1_024
-    private static let supportedFileTypes: Set<String> = ["WAVE", "FLAC", "AIFF", "BINARY"]
+    private static let supportedFileTypes: Set<String> = ["WAVE", "FLAC", "AIFF", "BINARY", "MOTOROLA"]
 
     static func parseFile(at url: URL) -> CueSheet? {
         let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
@@ -74,26 +74,23 @@ enum CueSheetParser {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
             guard !line.isEmpty else { continue }
 
-            let upper = line.uppercased()
-            if upper.hasPrefix("REM ") {
-                let rest = String(line.dropFirst(4)).trimmingCharacters(in: .whitespaces)
-                let restUpper = rest.uppercased()
-                if restUpper.hasPrefix("DATE ") {
-                    sheetYear = unquote(String(rest.dropFirst(5)))
-                } else if restUpper.hasPrefix("GENRE ") {
-                    sheetGenre = unquote(String(rest.dropFirst(6)))
+            if let rest = stripDirective(line, keyword: "REM") {
+                if let dateValue = stripDirective(rest, keyword: "DATE") {
+                    sheetYear = unquote(dateValue)
+                } else if let genreValue = stripDirective(rest, keyword: "GENRE") {
+                    sheetGenre = unquote(genreValue)
                 }
-            } else if upper.hasPrefix("FILE ") {
-                let parsedFileURL = parseFileURL(from: String(line.dropFirst(5)), baseDir: baseDir)
+            } else if let rest = stripDirective(line, keyword: "FILE") {
+                let parsedFileURL = parseFileURL(from: rest, baseDir: baseDir)
                 if pending != nil, pending?.startSeconds == nil, let parsedFileURL {
                     pending?.audioFileURL = parsedFileURL
                 } else {
                     flushPending()
                 }
                 currentFileURL = parsedFileURL
-            } else if upper.hasPrefix("TRACK ") {
+            } else if let rest = stripDirective(line, keyword: "TRACK") {
                 flushPending()
-                if let number = parseAudioTrackNumber(from: String(line.dropFirst(6))) {
+                if let number = parseAudioTrackNumber(from: rest) {
                     pending = PendingTrack(
                         trackNumber: number,
                         title: "",
@@ -102,23 +99,23 @@ enum CueSheetParser {
                         startSeconds: nil
                     )
                 }
-            } else if upper.hasPrefix("TITLE ") {
-                let value = unquote(String(line.dropFirst(6)))
+            } else if let rest = stripDirective(line, keyword: "TITLE") {
+                let value = unquote(rest)
                 if pending != nil {
                     pending?.title = value
                 } else {
                     sheetTitle = value
                 }
-            } else if upper.hasPrefix("PERFORMER ") {
-                let value = unquote(String(line.dropFirst(10)))
+            } else if let rest = stripDirective(line, keyword: "PERFORMER") {
+                let value = unquote(rest)
                 if pending != nil {
                     pending?.performer = value
                 } else {
                     sheetPerformer = value
                 }
-            } else if upper.hasPrefix("INDEX ") {
+            } else if let rest = stripDirective(line, keyword: "INDEX") {
                 guard pending != nil else { continue }
-                let parts = line.dropFirst(6).split(whereSeparator: \.isWhitespace)
+                let parts = rest.split(whereSeparator: \.isWhitespace)
                 guard parts.count >= 2, parts[0] == "01",
                       let seconds = parseTimestamp(String(parts[1])) else { continue }
                 pending?.startSeconds = seconds
@@ -129,7 +126,9 @@ enum CueSheetParser {
         guard !completed.isEmpty else { return nil }
 
         for i in completed.indices {
-            if let nextIdx = completed[(i + 1)...].firstIndex(where: { $0.audioFileURL == completed[i].audioFileURL }) {
+            if let nextIdx = completed[(i + 1)...].firstIndex(where: {
+                $0.audioFileURL == completed[i].audioFileURL && $0.startSeconds > completed[i].startSeconds
+            }) {
                 completed[i].endSeconds = completed[nextIdx].startSeconds
             }
         }
@@ -141,6 +140,13 @@ enum CueSheetParser {
             genre: sheetGenre,
             tracks: completed
         )
+    }
+
+    private static func stripDirective(_ line: String, keyword: String) -> String? {
+        guard line.count > keyword.count else { return nil }
+        let splitIdx = line.index(line.startIndex, offsetBy: keyword.count)
+        guard line[..<splitIdx].caseInsensitiveCompare(keyword) == .orderedSame, line[splitIdx].isWhitespace else { return nil }
+        return String(line[splitIdx...]).trimmingCharacters(in: .whitespaces)
     }
 
     private static func parseFileURL(from rest: String, baseDir: URL) -> URL? {

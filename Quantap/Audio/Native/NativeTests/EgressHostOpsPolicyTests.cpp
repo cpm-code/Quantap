@@ -170,6 +170,17 @@ void testVolumeModeSwitchFailClosesWhenQueueIsFull() {
         req.stages = 1;
         QUANTAP_NATIVE_EXPECT(quantap_control_dac_volume_mode_switch(control, &req, nullptr) != 0);
         quantap_control_pump(control, UINT32_MAX);
+        if (mode == quantapDACVolumeSoftware) {
+            // Muted software handoff must remain silent even if pcmGain is 1.0f.
+            QuantapDACVolumeRequest mutedReq = req;
+            mutedReq.muted = 1;
+            mutedReq.pcmGain = 1.0f;
+            QUANTAP_NATIVE_EXPECT(quantap_control_dac_volume_mode_switch(control, &mutedReq, nullptr) != 0);
+            quantap_control_pump(control, UINT32_MAX);
+            QuantapDACControlSnapshot snap{};
+            quantap_control_dac_snapshot(control, &snap);
+            QUANTAP_NATIVE_EXPECT_DBL(static_cast<double>(snap.gainTarget), 0.0);
+        }
         quantap_control_destroy(control);
 
         QuantapControl* threaded =

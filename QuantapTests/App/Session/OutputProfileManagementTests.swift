@@ -183,4 +183,260 @@ struct OutputProfileManagementTests {
         let rows = ProfileSettingsRegistry.displayRows(for: decoded, session: session)
         #expect(!rows.isEmpty)
     }
+
+    @Test func legacyMinPhaseProfileAndNonApplicableDoPDoNotStickModified() throws {
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        defer {
+            session.localLibrary.stop()
+            session.http.stop()
+            quantap_source_to_sink_test_clear_slots()
+        }
+        // Legacy custom curve encoded before linearPhase defaulted to true, with extended setting false.
+        let legacyJSON = """
+        {
+          "id": "\(UUID().uuidString)",
+          "name": "Legacy MinPhase",
+          "dspEnabled": true,
+          "dspMultiplierMode": 0,
+          "toneEnabled": true,
+          "customToneCurve": { "on": true, "trimDb": -1.0, "bands": [] },
+          "crossfeedCode": 0,
+          "loudnessEnabled": false,
+          "extendedSettings": {
+            "dsp.peq.linearPhase": { "bool": { "_0": false } },
+            "outputs.dsd.dop": { "bool": { "_0": true } }
+          }
+        }
+        """
+        let profile = try JSONDecoder().decode(OutputProfile.self, from: Data(legacyJSON.utf8))
+        #expect(profile.customToneCurve?.linearPhase == true)
+        // On a remote renderer, outputs.dsd.dop is non-applicable and must not trigger Modified.
+        session.lan.setOutputModeState(.remoteRenderer)
+        #expect(ProfileSettingsRegistry.extendedMatchesLive(["outputs.dsd.dop": .bool(true)], session: session))
+
+        var liveCurve = DSPToneCurve(
+            on: true,
+            trimDb: -1.0,
+            bands: [],
+            linearPhase: false
+        ).clamped(sampleRate: 48_000)
+        #expect(liveCurve.linearPhase == false)
+        #expect(profile.matchesLive(
+            dspEnabled: true,
+            dspMultiplierMode: .auto,
+            matchedDSPConfigID: nil,
+            liveDSPOutputBits: nil,
+            matchedToneConfigID: nil,
+            toneOn: true,
+            toneCurve: liveCurve,
+            sampleRate: 48_000,
+            customDSP: nil,
+            crossfeedCode: 0,
+            loudnessEnabled: false
+        ))
+
+        // Diverging custom curve values must show differsFromLive == true in Inspector displayRows.
+        liveCurve.trimDb = -4.0
+        session.dsp.dspTone = liveCurve
+        let rows = ProfileSettingsRegistry.displayRows(for: profile, session: session)
+        let peqRow = try #require(rows.first { $0.id == "dsp.peq.preset" })
+        #expect(peqRow.differsFromLive == true)
+
+        // In .localDAC mode with no monitor selected, outputs.dsd.dop must not apply or trigger Modified.
+        session.lan.setOutputModeState(.localDAC)
+        session.devices.monitorDevices = []
+        session.devices.setSelectedMonitorID(0)
+        #expect(session.selectedMonitorUIDString == nil)
+        #expect(ProfileSettingsRegistry.extendedMatchesLive(["outputs.dsd.dop": .bool(true)], session: session))
+
+        // coreDisplayRows must clamp custom curves using dsp.toneSampleRate even when inputFormat is nil.
+        session.inputFormat = nil
+        let clampedRate = session.dsp.toneSampleRate
+        #expect(clampedRate > 0)
+        var highBandCurve = DSPToneCurve(
+            on: true,
+            trimDb: 0.0,
+            bands: [DSPToneBand(enabled: true, kind: .peak, frequency: clampedRate * 0.8, gainDb: 1.5, q: 1.0)],
+            linearPhase: false
+        )
+        let savedClamped = OutputProfile(
+            id: UUID(),
+            name: "High Band",
+            endpointKey: nil,
+            dspEnabled: true,
+            dspMultiplierMode: .auto,
+            dspConfigID: nil,
+            toneConfigID: nil,
+            toneEnabled: true,
+            customToneCurve: highBandCurve,
+            crossfeedCode: 0,
+            loudnessEnabled: false
+        )
+        highBandCurve = highBandCurve.clamped(sampleRate: clampedRate)
+        session.dsp.dspTone = highBandCurve
+        let toneRows = ProfileSettingsRegistry.displayRows(for: savedClamped, session: session)
+        let toneRow = try #require(toneRows.first { $0.id == "dsp.peq.preset" })
+        #expect(toneRow.differsFromLive == false)
+    }
+
+    @Test func applyMonitorDevicesAndSelectRendererDeferBoundProfileUntilAfterHandshake() async {
+        let keys = [
+            StreamSession.localDACEndpointByUIDKey,
+            StreamSession.isUpsamplingEnabledKey,
+            StreamSession.upsampleMultiplierModeKey,
+            StreamSession.dspOutputBitsKey,
+            StreamSession.outputProfilesKey,
+            StreamSession.activeOutputProfileByEndpointKey,
+        ]
+        let defaults = AppSettingsStore.defaults
+        var saved: [String: Any] = [:]
+        for key in keys {
+            if let value = defaults.object(forKey: key) { saved[key] = value }
+        }
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        defer {
+            session.output.armRendererURITask.cancel()
+            session.teardownBag.cancelTask(forKey: "handshakeCaps")
+            session.localLibrary.stop()
+            session.http.stop()
+            for key in keys {
+                if let value = saved[key] { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+            }
+            quantap_source_to_sink_test_clear_slots()
+        }
+
+        session.lan.setOutputModeState(.localDAC)
+        session.setUpsamplingEnabled(false, persist: false)
+        session.setDSPOutputBits(DSPOutputPick.follow.storedInt)
+
+        let hotplugUID = "usb-hotplug-\(UUID().uuidString)"
+        let hotplugDAC = HALAudioDevice(id: 901, name: "Hotplug DAC", uid: hotplugUID, inputChannels: 0, outputChannels: 2)
+        let dacEndpoint = OutputProfile.dacEndpointKey(uid: hotplugUID)
+        let custom24 = OutputProfileCustomDSP(
+            filterLength: DSPSincKernel.TapLength.k16,
+            phase: .minimum,
+            passband: .default,
+            allowImaging: false,
+            prototype: .default,
+            phaseMath: .default,
+            hybridSplit: .default,
+            convolve: DSPCompatible.clampConvolve(.default, phase: .minimum),
+            outputBits: .bits24
+        )
+        let customFollow = OutputProfileCustomDSP(
+            filterLength: DSPSincKernel.TapLength.k16,
+            phase: .minimum,
+            passband: .default,
+            allowImaging: false,
+            prototype: .default,
+            phaseMath: .default,
+            hybridSplit: .default,
+            convolve: DSPCompatible.clampConvolve(.default, phase: .minimum),
+            outputBits: .follow
+        )
+        let dacProfile = OutputProfile(
+            id: UUID(), name: "Hotplug · 24-bit", endpointKey: dacEndpoint,
+            dspEnabled: true, dspMultiplierMode: .times4, dspConfigID: nil,
+            dspOutputBits: .bits24, toneConfigID: nil, customDSPConfig: custom24,
+            crossfeedCode: 0, loudnessEnabled: false
+        )
+        let localRendererEndpoint = OutputProfile.rendererEndpointKey(profileKey: DLNARenderer.localRenderer.profileKey)
+        let localRendererProfile = OutputProfile(
+            id: UUID(), name: "Local Renderer · 2x", endpointKey: localRendererEndpoint,
+            dspEnabled: true, dspMultiplierMode: .times2, dspConfigID: nil,
+            dspOutputBits: .follow, toneConfigID: nil, customDSPConfig: customFollow,
+            crossfeedCode: 0, loudnessEnabled: false
+        )
+        session.dsp.setOutputProfiles([dacProfile, localRendererProfile])
+        session.dsp.setActiveOutputProfileByEndpoint([
+            dacEndpoint: dacProfile.id,
+            localRendererEndpoint: localRendererProfile.id,
+        ])
+
+        session.devices.applyMonitorDevices([hotplugDAC])
+        #expect(!session.dsp.isUpsamplingEnabled)
+        #expect(session.dsp.dspOutputBits == .follow)
+        await session.teardownBag.task(forKey: "handshakeCaps")?.value
+        #expect(session.dsp.isUpsamplingEnabled)
+        #expect(session.dsp.upsampleMultiplierMode == .times4)
+        #expect(session.dsp.dspOutputBits == .bits24)
+        #expect(session.activeOutputProfile?.id == dacProfile.id)
+
+        session.lan.setOutputModeState(.localRenderer)
+        session.lan.selectRenderer(.localRenderer)
+        #expect(session.dsp.upsampleMultiplierMode == .times4)
+        #expect(session.dsp.dspOutputBits == .bits24)
+        await session.output.armRendererURITask.join()
+        #expect(session.dsp.upsampleMultiplierMode == .times2)
+        #expect(session.dsp.dspOutputBits == .follow)
+        #expect(session.activeOutputProfile?.id == localRendererProfile.id)
+    }
+
+    @Test func applyMonitorDevicesDuplicateHotplugNotificationPreservesBoundProfileAndModeSwitchAbortsIt() async {
+        let keys = [
+            StreamSession.localDACEndpointByUIDKey,
+            StreamSession.isUpsamplingEnabledKey,
+            StreamSession.upsampleMultiplierModeKey,
+            StreamSession.dspOutputBitsKey,
+            StreamSession.outputProfilesKey,
+            StreamSession.activeOutputProfileByEndpointKey,
+        ]
+        let defaults = AppSettingsStore.defaults
+        var saved: [String: Any] = [:]
+        for key in keys {
+            if let value = defaults.object(forKey: key) { saved[key] = value }
+        }
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        defer {
+            session.output.armRendererURITask.cancel()
+            session.teardownBag.cancelTask(forKey: "handshakeCaps")
+            session.localLibrary.stop()
+            session.http.stop()
+            for key in keys {
+                if let value = saved[key] { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+            }
+            quantap_source_to_sink_test_clear_slots()
+        }
+
+        session.lan.setOutputModeState(.localDAC)
+        session.setUpsamplingEnabled(false, persist: false)
+        session.setDSPOutputBits(DSPOutputPick.follow.storedInt)
+
+        let dupUID = "usb-hotplug-dup-\(UUID().uuidString)"
+        let dupDAC = HALAudioDevice(id: 902, name: "Dup DAC", uid: dupUID, inputChannels: 0, outputChannels: 2)
+        let dupEndpoint = OutputProfile.dacEndpointKey(uid: dupUID)
+        let dupProfile = OutputProfile(
+            id: UUID(), name: "Dup DAC · 4x", endpointKey: dupEndpoint,
+            dspEnabled: true, dspMultiplierMode: .times4, dspConfigID: nil,
+            dspOutputBits: .bits24, toneConfigID: nil, crossfeedCode: 0, loudnessEnabled: false
+        )
+        session.dsp.setOutputProfiles([dupProfile])
+        session.dsp.setActiveOutputProfileByEndpoint([dupEndpoint: dupProfile.id])
+
+        // Duplicate CoreAudio hotplug notifications with the same device ID must not drop the bound profile.
+        session.devices.applyMonitorDevices([dupDAC])
+        session.devices.applyMonitorDevices([dupDAC])
+        await session.teardownBag.task(forKey: "handshakeCaps")?.value
+        #expect(session.dsp.isUpsamplingEnabled)
+        #expect(session.dsp.upsampleMultiplierMode == .times4)
+        #expect(session.activeOutputProfile?.id == dupProfile.id)
+
+        // Switching to Remote Renderer while a hotplug handshake is in flight must not apply the DAC profile onto Remote mode.
+        let abortUID = "usb-hotplug-abort-\(UUID().uuidString)"
+        let abortDAC = HALAudioDevice(id: 903, name: "Abort DAC", uid: abortUID, inputChannels: 0, outputChannels: 2)
+        let abortEndpoint = OutputProfile.dacEndpointKey(uid: abortUID)
+        let abortProfile = OutputProfile(
+            id: UUID(), name: "Abort DAC · 2x", endpointKey: abortEndpoint,
+            dspEnabled: true, dspMultiplierMode: .times2, dspConfigID: nil,
+            dspOutputBits: .follow, toneConfigID: nil, crossfeedCode: 0, loudnessEnabled: false
+        )
+        session.setUpsamplingEnabled(false, persist: false)
+        session.dsp.setOutputProfiles([abortProfile])
+        session.dsp.setActiveOutputProfileByEndpoint([abortEndpoint: abortProfile.id])
+
+        session.devices.applyMonitorDevices([abortDAC])
+        session.lan.setOutputModeState(.remoteRenderer)
+        await session.teardownBag.task(forKey: "handshakeCaps")?.value
+        #expect(!session.dsp.isUpsamplingEnabled)
+    }
 }

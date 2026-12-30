@@ -46,13 +46,12 @@ final class LocalLibraryController {
     struct PreArmedNext: Equatable, Sendable {
         let path: String
         let dopEnabled: Bool
-        // periphery:ignore - compared by synthesized Equatable
         var dsdLowPassHz: Int32 = 0
-        // periphery:ignore - compared by synthesized Equatable
         var dsdGainDb: Int32 = 0
     }
 
     @ObservationIgnored var preArmedNext: PreArmedNext?
+    @ObservationIgnored var pendingDeferredVolumeSync = false
     @ObservationIgnored private var suppressDoPVolumeSync = false
     @ObservationIgnored let teardownBag = DeinitTeardownBag()
     @ObservationIgnored private(set) lazy var httpOutputLatestTask = LatestTask(bag: teardownBag, key: "httpOutput")
@@ -63,6 +62,8 @@ final class LocalLibraryController {
     @ObservationIgnored private(set) var activeConfig: DownstreamPlaybackConfig?
     @ObservationIgnored private(set) var liveReconfigureCount: Int = 0
     @ObservationIgnored var coverLoadGeneration: UInt64 = 0
+    @ObservationIgnored var failedCoverData: Data?
+    var isDecodingCoverArt = false
     @ObservationIgnored var pendingResumeSeconds: Double = 0
     @ObservationIgnored private(set) var recoveryState: LocalLibraryRecoveryState = .none
 
@@ -470,9 +471,13 @@ final class LocalLibraryController {
             await runFileControl {
                 bridge.stop()
             }
-            if wasDoP {
+            if wasDoP || pendingDeferredVolumeSync {
+                pendingDeferredVolumeSync = false
                 session?.volume.applyOutputVolume(allowClientRestart: false)
             }
+        }
+        if isPreview {
+            flushDeferredVolumeSyncIfNeeded()
         }
         if !isPreview, let session, session.usesHTTPOut {
             session.output.beginChromeListenStop()
@@ -534,6 +539,7 @@ final class LocalLibraryController {
         activeConfig = nil
         playbackState = .stopped
         isDoPActive = false
+        flushDeferredVolumeSyncIfNeeded()
         pendingResumeSeconds = savedPosition
         currentSeconds = savedPosition
         preArmedNext = nil

@@ -45,7 +45,7 @@ void quantap_grid_hunt_arm_post_lock_restart_grace_seconds(QuantapGridHunt* hunt
     if (clamped > 25.0) clamped = 25.0;
     const long long want = static_cast<long long>(std::llround(clamped * hz));
     const long long frames = want > baseline ? want : baseline;
-    const int capped = frames > INT_MAX ? INT_MAX : static_cast<int>(frames);
+    const int capped = frames > quantap::pcm::kInt32Max ? quantap::pcm::kInt32Max : static_cast<int>(frames);
     hunt->postLockRestartGraceFrames.store(capped > 0 ? capped : 0, std::memory_order_relaxed);
 }
 
@@ -72,7 +72,7 @@ int quantap_grid_hunt_lossy_intro_active(void) {
 int quantap_grid_hunt_allowance_scrub_frames(double hz) {
     const long long pin = quantapTapIOProcFrames;
     const long long n = (long long)quantap_grid_hunt_allowance_scrub_units(hz) * pin;
-    if (n > INT_MAX) return INT_MAX;
+    if (n > quantap::pcm::kInt32Max) return quantap::pcm::kInt32Max;
     if (n < pin) return (int)pin;
     return (int)n;
 }
@@ -314,7 +314,7 @@ int quantap_grid_ioproc_locked_off(
 int roundedHz(double hz) {
     if (!std::isfinite(hz)) return 0;
     const long long n = std::llround(hz);
-    if (n > INT_MAX) return INT_MAX;
+    if (n > quantap::pcm::kInt32Max) return quantap::pcm::kInt32Max;
     if (n < 0) return 0;
     return (int)n;
 }

@@ -146,6 +146,7 @@ LockFreePCMRingBuffer::LockFreePCMRingBuffer(size_t physicalCapacityBytes)
         mStorage = static_cast<uint8_t*>(std::calloc(physicalCapacityBytes, 1));
         if (mStorage != nullptr) {
             mPhysical = physicalCapacityBytes;
+            prefaultBytes(mStorage, mPhysical);
         }
     }
     mCapacity.store(mPhysical, std::memory_order_relaxed);
@@ -161,20 +162,29 @@ LockFreePCMRingBuffer::~LockFreePCMRingBuffer() {
     std::free(mStorage);
 }
 
-void LockFreePCMRingBuffer::setConsumerWake(QuantapWake* wake) {
-    QuantapWake* old = mConsumerWake.exchange(wake, std::memory_order_acq_rel);
-    if (old == nullptr || old == wake) return;
-    // Dekker pair with endProducerWrite: it sees the waiter, or we see the new epoch.
-    mEpochWaiters.fetch_add(1, std::memory_order_seq_cst);
-    uint64_t epoch = mProducerEpoch.load(std::memory_order_seq_cst);
-    while ((epoch & 1ull) != 0ull) {
-        if (mEpochIdle)
-            mEpochIdle.wait();
-        else
-            sched_yield();
-        epoch = mProducerEpoch.load(std::memory_order_seq_cst);
+void LockFreePCMRingBuffer::setConsumerWake(QuantapWake* wake, std::atomic<int>* asleep) {
+    quantap::support::UnfairLockGuard lock(mConsumerWakeLock);
+    QuantapWake* old = mConsumerWake.load(std::memory_order_relaxed);
+    std::atomic<int>* oldAsleep = mConsumerAsleep.load(std::memory_order_relaxed);
+    if (old == wake && oldAsleep == asleep) return;
+    if (old != nullptr) {
+        mConsumerWake.store(nullptr, std::memory_order_seq_cst);
+        // Dekker pair with endProducerWrite: it sees the waiter, or we see the new epoch.
+        mEpochWaiters.fetch_add(1, std::memory_order_seq_cst);
+        uint64_t epoch = mProducerEpoch.load(std::memory_order_seq_cst);
+        while ((epoch & 1ull) != 0ull) {
+            if (mEpochIdle)
+                mEpochIdle.wait();
+            else
+                sched_yield();
+            epoch = mProducerEpoch.load(std::memory_order_seq_cst);
+        }
+        mEpochWaiters.fetch_sub(1, std::memory_order_acq_rel);
     }
-    mEpochWaiters.fetch_sub(1, std::memory_order_acq_rel);
+    mConsumerAsleep.store(asleep, std::memory_order_release);
+    if (wake != nullptr) {
+        mConsumerWake.store(wake, std::memory_order_release);
+    }
 }
 
 #if QUANTAP_TEST_HOOKS
@@ -212,8 +222,23 @@ size_t LockFreePCMRingBuffer::copyCommit(
         *refused = true;
         return 0;
     }
-    mWrite.store(w + toWrite, std::memory_order_release);
-    if (QuantapWake* wake = mConsumerWake.load(std::memory_order_acquire)) wake->signal();
+    QuantapWake* wake = mConsumerWake.load(std::memory_order_acquire);
+    if (wake == nullptr) {
+        mWrite.store(w + toWrite, std::memory_order_release);
+    } else {
+        std::atomic<int>* asleep = mConsumerAsleep.load(std::memory_order_relaxed);
+        if (asleep == nullptr) {
+            mWrite.store(w + toWrite, std::memory_order_release);
+            wake->signal();
+        } else {
+            // Dekker pair with consumer sleep: seq_cst mWrite then seq_cst asleep check.
+            mWrite.store(w + toWrite, std::memory_order_seq_cst);
+            if (asleep->load(std::memory_order_seq_cst) != 0 &&
+                asleep->exchange(0, std::memory_order_seq_cst) != 0) {
+                wake->signal();
+            }
+        }
+    }
     return toWrite;
 }
 
@@ -227,7 +252,7 @@ size_t LockFreePCMRingBuffer::drop(size_t size) {
     for (;;) {
         const uint64_t w = mWrite.load(std::memory_order_acquire);
         if (w <= claim) {
-            if (!mReading.load(std::memory_order_acquire)) advanceConsumed(claim);
+            if (!mReading.load(std::memory_order_seq_cst)) advanceConsumed(claim);
             return 0;
         }
         const uint64_t available = w - claim;
@@ -235,13 +260,15 @@ size_t LockFreePCMRingBuffer::drop(size_t size) {
         if (toDrop > cap) toDrop = cap;
         if (toDrop == 0) return 0;
         if (mClaim.compare_exchange_weak(claim, claim + toDrop,
-                                         std::memory_order_acq_rel,
+                                         std::memory_order_seq_cst,
                                          std::memory_order_acquire)) {
             break;
         }
     }
 
-    if (!mReading.load(std::memory_order_acquire)) {
+    // Dekker pair with finishRead(): either we see !mReading and advance mConsumed,
+    // or finishRead() sees our mClaim increment after clearing mReading.
+    if (!mReading.load(std::memory_order_seq_cst)) {
         advanceConsumed(claim + toDrop);
     }
     return toDrop;
@@ -299,7 +326,7 @@ void LockFreePCMRingBuffer::wipe() {
     const uint64_t claim = mClaim.load(std::memory_order_acquire);
     if (w > claim) {
         drop(static_cast<size_t>(w - claim));
-    } else if (w >= claim && !mReading.load(std::memory_order_acquire)) {
+    } else if (w >= claim && !mReading.load(std::memory_order_seq_cst)) {
         advanceConsumed(claim);
     }
 }
@@ -329,12 +356,14 @@ size_t LockFreePCMRingBuffer::claimRead(size_t size, ReadSpans& spans) QUANTAP_R
 
     mReading.store(true, std::memory_order_seq_cst);
     if (mResizing.load(std::memory_order_seq_cst)) {
-        mReading.store(false, std::memory_order_release);
+        mReading.store(false, std::memory_order_seq_cst);
+        advanceConsumed(mClaim.load(std::memory_order_seq_cst));
         return 0;
     }
     const size_t cap = mCapacity.load(std::memory_order_acquire);
     if (cap == 0) {
-        mReading.store(false, std::memory_order_release);
+        mReading.store(false, std::memory_order_seq_cst);
+        advanceConsumed(mClaim.load(std::memory_order_seq_cst));
         return 0;
     }
 
@@ -344,15 +373,15 @@ size_t LockFreePCMRingBuffer::claimRead(size_t size, ReadSpans& spans) QUANTAP_R
     for (;;) {
         const uint64_t w = mWrite.load(std::memory_order_acquire);
         if (w <= claim) {
-            advanceConsumed(claim);
-            mReading.store(false, std::memory_order_release);
+            mReading.store(false, std::memory_order_seq_cst);
+            advanceConsumed(mClaim.load(std::memory_order_seq_cst));
             return 0;
         }
         toRead = static_cast<size_t>(std::min<uint64_t>(size, w - claim));
         if (toRead > cap) toRead = cap;
         if (toRead == 0) {
-            advanceConsumed(claim);
-            mReading.store(false, std::memory_order_release);
+            mReading.store(false, std::memory_order_seq_cst);
+            advanceConsumed(mClaim.load(std::memory_order_seq_cst));
             return 0;
         }
         if (mClaim.compare_exchange_weak(claim, claim + toRead,
@@ -377,8 +406,13 @@ size_t LockFreePCMRingBuffer::claimRead(size_t size, ReadSpans& spans) QUANTAP_R
 
 void LockFreePCMRingBuffer::finishRead(const ReadSpans& spans) QUANTAP_RT {
     if (spans.total == 0) return;
-    advanceConsumed(std::max(spans.claim + spans.total, mClaim.load(std::memory_order_acquire)));
-    mReading.store(false, std::memory_order_release);
+    advanceConsumed(spans.claim + spans.total);
+    // Dekker pair with drop(): publish !mReading before reloading mClaim to catch concurrent drops.
+    mReading.store(false, std::memory_order_seq_cst);
+    const uint64_t claimNow = mClaim.load(std::memory_order_seq_cst);
+    if (claimNow > mConsumed.load(std::memory_order_relaxed)) {
+        advanceConsumed(claimNow);
+    }
 }
 
 size_t LockFreePCMRingBuffer::read(void* dest, size_t size) {

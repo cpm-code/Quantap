@@ -133,7 +133,7 @@ struct AudioDeadlineTests {
             .dropFirst()
             .first(where: { $0.contains("{") })
             ?? ""
-        let loopbackBody = loopback.components(separatedBy: "AURenderCallback quantapLoopbackRenderCallback").first ?? ""
+        let loopbackBody = loopback.components(separatedBy: "} // extern \"C\"").first ?? ""
         #expect(!(loopbackBody.contains("quantap_tap_path_on_buffer")), "loopback render copies into the TAP handoff; it does not pack")
         #expect(!(loopbackBody.contains("handoff->fn")))
         #expect(loopbackBody.contains("quantap_loopback_pull_publish"))

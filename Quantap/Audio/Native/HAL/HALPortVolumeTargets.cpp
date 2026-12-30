@@ -7,6 +7,7 @@
 #include <CoreAudio/CoreAudio.h>
 #include <algorithm>
 #include <cstring>
+#include <vector>
 
 namespace quantap {
 namespace control {
@@ -16,6 +17,7 @@ namespace {
 constexpr uint32_t kGlobalScope = kAudioObjectPropertyScopeGlobal;
 constexpr uint32_t kOutputScope = kAudioDevicePropertyScopeOutput;
 constexpr uint32_t kMainElement = kAudioObjectPropertyElementMain;
+constexpr uint32_t kMaxControlListCount = 4096;
 
 int32_t getObjectIDs(uint32_t object, uint32_t selector, uint32_t* out, uint32_t cap, uint32_t* outCount) {
     uint32_t byteSize = 0;
@@ -68,7 +70,7 @@ int32_t isSettable(uint32_t object, uint32_t selector, uint32_t scope, uint32_t 
 
 int32_t appendVolumeTarget(QuantapVolumeTargets* out, uint32_t object, uint32_t scope, uint32_t element) {
     const int32_t fit = quantap_hal_port_target_list_status(
-        out->volumeCount + 1, quantapDACVolumeTargetCap);
+        static_cast<uint32_t>(out->volumeCount + 1), quantapDACVolumeTargetCap);
     if (fit != 0) {
         return fit;
     }
@@ -82,8 +84,8 @@ int32_t appendVolumeTarget(QuantapVolumeTargets* out, uint32_t object, uint32_t 
 }
 
 int32_t appendMuteTarget(QuantapVolumeTargets* out, uint32_t object, uint32_t scope, uint32_t element) {
-    const int32_t fit =
-        quantap_hal_port_target_list_status(out->muteCount + 1, quantapDACVolumeTargetCap);
+    const int32_t fit = quantap_hal_port_target_list_status(
+        static_cast<uint32_t>(out->muteCount + 1), quantapDACVolumeTargetCap);
     if (fit != 0) {
         return fit;
     }
@@ -99,6 +101,38 @@ uint32_t controlElement(uint32_t object) {
     uint32_t element = kMainElement;
     const int32_t status = getScopeElement(object, kAudioControlPropertyElement, &element);
     return quantap_hal_port_control_element(status, element);
+}
+
+struct OutputControlEntry {
+    uint32_t object = 0;
+    uint32_t element = 0;
+};
+
+int32_t readControlList(uint32_t device, std::vector<uint32_t>& controls) {
+    uint32_t totalCount = 0;
+    int32_t st = getObjectIDs(device, kAudioObjectPropertyControlList, nullptr, 0, &totalCount);
+    if (st != 0 || totalCount == 0) {
+        controls.clear();
+        return st;
+    }
+    const uint32_t cap = std::min(totalCount, kMaxControlListCount);
+    controls.resize(cap);
+    uint32_t size = cap * static_cast<uint32_t>(sizeof(uint32_t));
+    st = quantap_hal_get_property_data(
+        device, kAudioObjectPropertyControlList, kGlobalScope, kMainElement, controls.data(), &size);
+    if (st != 0) {
+        controls.clear();
+        return st;
+    }
+    controls.resize(std::min(cap, size / static_cast<uint32_t>(sizeof(uint32_t))));
+    return 0;
+}
+
+void sortOutputControlsByElement(std::vector<OutputControlEntry>& entries) {
+    // Stable sort keeps master (0) and main stereo pair (1, 2) inside the target cap on high-channel interfaces.
+    std::stable_sort(entries.begin(), entries.end(), [](const OutputControlEntry& a, const OutputControlEntry& b) {
+        return a.element < b.element;
+    });
 }
 
 } // namespace
@@ -129,51 +163,60 @@ int32_t halPortVolumeTargets(uint32_t device, QuantapVolumeTargets* out) {
         return static_cast<int32_t>(kAudioHardwareIllegalOperationError);
     }
     QuantapVolumeTargets next{};
-    uint32_t controls[64]{};
-    uint32_t count = 0;
-    int32_t st = getObjectIDs(device, kAudioObjectPropertyControlList, controls, 64, &count);
+    std::vector<uint32_t> controls;
+    const int32_t st = readControlList(device, controls);
     if (st != 0) {
         return st;
     }
-    auto forEachOutputControl = [&](uint32_t wantedClass, auto&& fn) {
-        for (uint32_t i = 0; i < count; ++i) {
-            uint32_t classID = 0;
-            if (getClassID(controls[i], &classID) != 0 || classID != wantedClass) {
-                continue;
-            }
-            uint32_t scope = kGlobalScope;
-            getScopeElement(controls[i], kAudioControlPropertyScope, &scope);
-            if (scope == kAudioDevicePropertyScopeInput) {
-                continue;
-            }
-            if (!fn(controls[i])) {
-                break;
-            }
+    std::vector<OutputControlEntry> volumeControls;
+    std::vector<OutputControlEntry> muteControls;
+    std::vector<OutputControlEntry> panControls;
+    for (uint32_t control : controls) {
+        uint32_t classID = 0;
+        if (getClassID(control, &classID) != 0) {
+            continue;
         }
-    };
-    auto forEachSettableElement = [&](AudioObjectPropertySelector selector, auto&& fn) -> int32_t {
+        if (classID != kAudioVolumeControlClassID &&
+            classID != kAudioMuteControlClassID &&
+            classID != kAudioStereoPanControlClassID) {
+            continue;
+        }
+        uint32_t scope = kGlobalScope;
+        getScopeElement(control, kAudioControlPropertyScope, &scope);
+        if (scope == kAudioDevicePropertyScopeInput) {
+            continue;
+        }
+        if (classID == kAudioVolumeControlClassID) {
+            volumeControls.push_back(OutputControlEntry{control, controlElement(control)});
+        } else if (classID == kAudioMuteControlClassID) {
+            muteControls.push_back(OutputControlEntry{control, controlElement(control)});
+        } else {
+            panControls.push_back(OutputControlEntry{control, controlElement(control)});
+        }
+    }
+    if (!panControls.empty()) {
+        sortOutputControlsByElement(panControls);
+        next.panObject = panControls.front().object;
+    }
+    auto forEachSettableElement = [&](AudioObjectPropertySelector selector, auto&& fn) {
         const uint32_t elements[] = {kMainElement, 1, 2};
         for (uint32_t element : elements) {
             if (isSettable(device, selector, kOutputScope, element) != 0) {
-                const int32_t fit = fn(element);
-                if (fit != 0) {
-                    return fit;
+                if (fn(element) != 0) {
+                    break;
                 }
             }
         }
-        return 0;
     };
 
-    int32_t fit = 0;
-    forEachOutputControl(kAudioVolumeControlClassID, [&](AudioObjectID control) {
-        fit = appendVolumeTarget(&next, control, kGlobalScope, controlElement(control));
-        return fit == 0;
-    });
-    if (fit != 0) {
-        return fit;
+    sortOutputControlsByElement(volumeControls);
+    for (const auto& entry : volumeControls) {
+        if (appendVolumeTarget(&next, entry.object, kGlobalScope, entry.element) != 0) {
+            break;
+        }
     }
     if (next.volumeCount == 0) {
-        fit = forEachSettableElement(kAudioDevicePropertyVolumeScalar, [&](uint32_t element) {
+        forEachSettableElement(kAudioDevicePropertyVolumeScalar, [&](uint32_t element) {
             const int32_t res = appendVolumeTarget(&next, device, kOutputScope, element);
             if (res == 0) {
                 QuantapVolumeTarget& t = next.volume[next.volumeCount - 1];
@@ -182,29 +225,18 @@ int32_t halPortVolumeTargets(uint32_t device, QuantapVolumeTargets* out) {
             }
             return res;
         });
-        if (fit != 0) {
-            return fit;
-        }
     }
-    forEachOutputControl(kAudioMuteControlClassID, [&](AudioObjectID control) {
-        fit = appendMuteTarget(&next, control, kGlobalScope, controlElement(control));
-        return fit == 0;
-    });
-    if (fit != 0) {
-        return fit;
+    sortOutputControlsByElement(muteControls);
+    for (const auto& entry : muteControls) {
+        if (appendMuteTarget(&next, entry.object, kGlobalScope, entry.element) != 0) {
+            break;
+        }
     }
     if (next.muteCount == 0) {
-        fit = forEachSettableElement(kAudioDevicePropertyMute, [&](uint32_t element) {
+        forEachSettableElement(kAudioDevicePropertyMute, [&](uint32_t element) {
             return appendMuteTarget(&next, device, kOutputScope, element);
         });
-        if (fit != 0) {
-            return fit;
-        }
     }
-    forEachOutputControl(kAudioStereoPanControlClassID, [&](AudioObjectID control) {
-        next.panObject = control;
-        return false;
-    });
     if (next.panObject == 0 &&
         isSettable(device, kAudioDevicePropertyStereoPan, kOutputScope, kMainElement) != 0) {
         next.hasDevicePan = 1;

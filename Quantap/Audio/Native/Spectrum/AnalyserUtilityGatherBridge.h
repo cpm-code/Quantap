@@ -152,6 +152,9 @@ typedef struct QuantapVUMeterGatherTickIn {
     float dspPeakL;
     float dspPeakR;
     int dspOn;
+    float dspOutGainL;
+    float dspOutGainR;
+    int dspOutGainActive;
     /// Source→Sink deadline. While its HAL is live the DAC lane is its render peaks.
     struct QuantapDACDeadline* _Nullable dacDeadline;
     double fill;

@@ -39,7 +39,6 @@ class Seqlock {
         slot.seq.store(nextGen << 1u, std::memory_order_release);
         mActive.store(nextGen, std::memory_order_release);
         mWriterCopy = value;
-        mVersion.fetch_add(1, std::memory_order_release);
     }
 
     const T& writerView() const QUANTAP_RT { return mWriterCopy; }
@@ -73,7 +72,7 @@ class Seqlock {
         return out;
     }
 
-    uint64_t version() const QUANTAP_RT { return mVersion.load(std::memory_order_acquire); }
+    uint64_t version() const QUANTAP_RT { return mActive.load(std::memory_order_acquire); }
 
   private:
     struct alignas(kQuantapCacheLineBytes) Slot {
@@ -91,7 +90,6 @@ class Seqlock {
 
     Slot mSlots[2];
     alignas(kQuantapCacheLineBytes) std::atomic<uint64_t> mActive{0};
-    std::atomic<uint64_t> mVersion{0};
     alignas(kQuantapCacheLineBytes) T mWriterCopy{};
 };
 

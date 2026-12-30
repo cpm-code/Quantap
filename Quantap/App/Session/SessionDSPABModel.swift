@@ -326,7 +326,8 @@ extension SessionDSPABModel {
             interpLabel: dspABExplainerLabel(.interpolator),
             peqLabel: dspABExplainerLabel(.peq),
             cheapCurveOff: session?.dspAB.dspToneABBypass ?? false,
-            peqOn: session?.dsp.dspTone.on ?? false
+            peqOn: session?.dsp.dspTone.on ?? false,
+            toneBadge: session?.dsp.dspTone.shortBadge ?? "PEQ"
         )
     }
 
@@ -357,11 +358,12 @@ extension SessionDSPABModel {
         if dspABEffectiveOutput == Int32(quantapDSPABOutputDual) {
             return "Hearing \(dspABExplainerLabel(.interpolator)) · \(dspABExplainerLabel(.peq)). \(dspABCostCaption)."
         }
+        let badge = session?.dsp.dspTone.shortBadge ?? "PEQ"
         if session?.dspAB.dspToneABBypass == true {
-            return "PEQ Bypass — PEQ stays on, curve not in the path."
+            return "\(badge) Bypass — \(badge) stays on, curve not in the path."
         }
         if session?.dsp.dspTone.on == true {
-            return "Room / Headphones PEQ is in Process at Source rate, before the interpolator."
+            return "Room / Headphones \(badge) is in Process at Source rate, before the interpolator."
         }
         return dspABHelp
     }

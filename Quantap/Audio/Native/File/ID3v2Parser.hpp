@@ -25,6 +25,59 @@ inline uint32_t readSynchsafe32(const uint8_t* p) {
            static_cast<uint32_t>(p[3] & 0x7Fu);
 }
 
+inline bool isValidID3v24FrameID(const uint8_t* p) {
+    for (int i = 0; i < 4; ++i) {
+        const uint8_t c = p[i];
+        const bool ok = (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+        if (!ok) {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline bool looksLikeID3v24Boundary(const uint8_t* base, size_t at, size_t end) {
+    if (at == end) {
+        return true;
+    }
+    if (at > end) {
+        return false;
+    }
+    if (base[at] == 0) {
+        return true;
+    }
+    if (at + 10 > end || !isValidID3v24FrameID(base + at)) {
+        return false;
+    }
+    if ((base[at + 8] & 0x8Fu) != 0u || (base[at + 9] & 0xB0u) != 0u) {
+        return false;
+    }
+    const size_t nextRem = end - (at + 10);
+    const uint32_t nextSynch = readSynchsafe32(base + at + 4);
+    const uint32_t nextBE = readBE32(base + at + 4);
+    return (nextSynch > 0 && nextSynch <= nextRem) || (nextBE > 0 && nextBE <= nextRem);
+}
+
+inline uint32_t resolveID3v24FrameSize(const uint8_t* base, size_t headerPos, size_t end) {
+    const uint8_t* sz = base + headerPos + 4;
+    const uint32_t rawBE = readBE32(sz);
+    const uint32_t synch = readSynchsafe32(sz);
+    if (((sz[0] | sz[1] | sz[2] | sz[3]) & 0x80u) != 0u) {
+        return rawBE;
+    }
+    if (rawBE == synch) {
+        return synch;
+    }
+    const size_t bodyStart = headerPos + 10;
+    const size_t remain = end - bodyStart;
+    const bool synchValid = synch > 0 && synch <= remain && looksLikeID3v24Boundary(base, bodyStart + synch, end);
+    const bool beValid = rawBE > 0 && rawBE <= remain && looksLikeID3v24Boundary(base, bodyStart + rawBE, end);
+    if (!synchValid && beValid) {
+        return rawBE;
+    }
+    return synch;
+}
+
 inline void deunsynchronise(const uint8_t* src, size_t len, std::vector<uint8_t>& out) {
     out.clear();
     out.reserve(len);
@@ -322,7 +375,7 @@ inline void parseID3v2(const uint8_t* data, size_t size, bool loadCover, AudioFi
             }
             std::memcpy(id, base + pos, 4);
             frameSize = (version == 4)
-                            ? detail::readSynchsafe32(base + pos + 4)
+                            ? detail::resolveID3v24FrameSize(base, pos, end)
                             : readBE32(base + pos + 4);
             frameFlags[0] = base[pos + 8];
             frameFlags[1] = base[pos + 9];
@@ -351,6 +404,11 @@ inline void parseID3v2(const uint8_t* data, size_t size, bool loadCover, AudioFi
             if ((frameFlags[1] & 0x0Cu) != 0) {
                 continue;
             }
+            if (tagUnsync || (frameFlags[1] & 0x02u) != 0) {
+                detail::deunsynchronise(body, bodyLen, frameBuf);
+                body = frameBuf.data();
+                bodyLen = frameBuf.size();
+            }
             if ((frameFlags[1] & 0x40u) != 0) {
                 if (bodyLen < 1) {
                     continue;
@@ -364,11 +422,6 @@ inline void parseID3v2(const uint8_t* data, size_t size, bool loadCover, AudioFi
                 }
                 body += 4;
                 bodyLen -= 4;
-            }
-            if (tagUnsync || (frameFlags[1] & 0x02u) != 0) {
-                detail::deunsynchronise(body, bodyLen, frameBuf);
-                body = frameBuf.data();
-                bodyLen = frameBuf.size();
             }
         }
 

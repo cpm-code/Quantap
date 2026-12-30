@@ -34,9 +34,16 @@ void handoffRetireAndQuiesceIO(QuantapTapHandoff* handoff) {
     }
 }
 
+void signalHandoffWake(QuantapTapHandoff* handoff) QUANTAP_RT {
+    if (handoff->asleep.load(std::memory_order_seq_cst) != 0 &&
+        handoff->asleep.exchange(0, std::memory_order_seq_cst) != 0) {
+        handoff->wake.signal();
+    }
+}
+
 void handoffQuiescePackBacklog(QuantapTapHandoff* handoff) {
     while (handoff->pending.load(std::memory_order_acquire) != 0) {
-        handoff->wake.signal();
+        signalHandoffWake(handoff);
         sched_yield();
     }
 }
@@ -47,8 +54,8 @@ QuantapTapPath* handoffTapPath(QuantapTapHandoff* handoff) {
 }
 
 void handoffFreeBody(QuantapTapHandoff* handoff) {
-    handoff->running.store(0, std::memory_order_release);
-    handoff->wake.signal();
+    handoff->running.store(0, std::memory_order_seq_cst);
+    signalHandoffWake(handoff);
     if (handoff->threadLive) pthread_join(handoff->thread, nullptr);
     if (QuantapTapPath* path = handoffTapPath(handoff); path != nullptr && handoff->threadLive) {
         const int left = path->packThreadsLive.fetch_sub(1, std::memory_order_seq_cst) - 1;
@@ -116,12 +123,17 @@ static void* tapPackMain(void* arg) {
     quantap_prefer_ftz_daz();
     (void)quantap_prefer_soft_rt();
     for (;;) {
-        handoff->wake.wait();
         packReadySlots(handoff);
         if (!handoff->running.load(std::memory_order_acquire)) {
             packReadySlots(handoff);
             break;
         }
+        handoff->asleep.store(1, std::memory_order_seq_cst);
+        if (handoff->pending.load(std::memory_order_seq_cst) == 0 &&
+            handoff->running.load(std::memory_order_seq_cst) != 0) {
+            handoff->wake.wait();
+        }
+        handoff->asleep.store(0, std::memory_order_release);
     }
     return nullptr;
 }
@@ -142,16 +154,10 @@ QuantapTapHandoff* quantap_tap_handoff_create(QuantapTapIngestFn fn, void* ctx) 
             handoff->wake.close();
             return nullptr;
         }
-        prefaultBytes(handoff->slots[i].storage.get(), kTapSlotBytes);
+        prefaultBytes(handoff->slots[i].storage.get(), static_cast<size_t>(kTapSlotBytes));
     }
-    handoff->running.store(1, std::memory_order_release);
-    if (pthread_create(&handoff->thread, nullptr, tapPackMain, handoff) != 0) {
-        handoff->running.store(0, std::memory_order_release);
-        handoff->wake.close();
-        return nullptr;
-    }
-    handoff->threadLive = true;
-    if (QuantapTapPath* path = handoffTapPath(handoff); path != nullptr) {
+    QuantapTapPath* path = handoffTapPath(handoff);
+    if (path != nullptr) {
         const int was = path->packThreadsLive.fetch_add(1, std::memory_order_acq_rel);
         if (was == 0) {
             path->timingPack.reset();
@@ -163,13 +169,32 @@ QuantapTapHandoff* quantap_tap_handoff_create(QuantapTapIngestFn fn, void* ctx) 
             quantap_grid_hunt_lease(hunt, 1);
         }
     }
+    handoff->running.store(1, std::memory_order_release);
+    if (pthread_create(&handoff->thread, nullptr, tapPackMain, handoff) != 0) {
+        handoff->running.store(0, std::memory_order_release);
+        if (path != nullptr) {
+            const int left = path->packThreadsLive.fetch_sub(1, std::memory_order_seq_cst) - 1;
+            if (left == 0) {
+                quantap_timing_unbind(kTThTapPack, &path->timingPack);
+                if (QuantapGridHunt* hunt = path->gridHunt.load(std::memory_order_acquire);
+                    hunt != nullptr &&
+                    path->sideThreadLive.load(std::memory_order_seq_cst) == 0 &&
+                    path->gridHuntLeaseHeld.exchange(0, std::memory_order_acq_rel) == 1) {
+                    quantap_grid_hunt_lease(hunt, 0);
+                }
+            }
+        }
+        handoff->wake.close();
+        return nullptr;
+    }
+    handoff->threadLive = true;
     return handoffOwned.release();
 }
 
 void quantap_tap_handoff_drain(QuantapTapHandoff* handoff) {
     if (!handoff) return;
     while (handoff->pending.load(std::memory_order_acquire) != 0) {
-        handoff->wake.signal();
+        signalHandoffWake(handoff);
         sched_yield();
     }
 }
@@ -228,25 +253,25 @@ void quantap_tap_handoff_destroy(QuantapTapHandoff* handoff) {
 static void noteTapIO(QuantapTapHandoff* handoff, const AudioBufferList* abl, uint64_t t0, uint64_t t1) QUANTAP_RT {
     QuantapTapPath* path = handoffTapPath(handoff);
     if (path == nullptr) return;
-    QuantapTapPathPlan plan = path->lastIOPlan;
-    if (path->plan.tryRead(plan)) {
-        path->lastIOPlan = plan;
+    const uint64_t ver = path->plan.version();
+    if (ver != path->seenIOPlanVersion && path->plan.tryRead(path->lastIOPlan)) {
+        path->seenIOPlanVersion = ver;
     }
+    const QuantapTapPathPlan& plan = path->lastIOPlan;
     const int frames = ablFrames(abl, plan);
     double rate = inputRate(plan.mixRate, plan.tapRate, plan.ioStartArmed);
     if (rate < kPCMMinRate) rate = plan.tapRate;
     if (rate < kPCMMinRate) rate = kPCMRate48000;
-    uint64_t stageNs[kTStCount] = {};
-    stageNs[kTStTapIOProc] = t1 >= t0 ? t1 - t0 : 0;
-    quantap_timing_note(
+    const uint64_t elapsed = t1 >= t0 ? t1 - t0 : 0;
+    quantap_timing_note_single_stage(
         &path->timingIO,
         t1,
         quantap_timing_period_ns(frames, rate),
         frames,
-        stageNs,
+        kTStTapIOProc,
+        elapsed,
         0,
-        0,
-        stageNs[kTStTapIOProc]);
+        0);
 }
 
 OSStatus quantapTapIOProc(
@@ -264,16 +289,17 @@ OSStatus quantapTapIOProc(
     HandoffIOScope ioScope(handoff);
     if (handoff->retired.load(std::memory_order_seq_cst) != 0) return noErr;
     const uint64_t t0 = quantap_now_ns();
-    quantap_signpost_tap_begin();
+    if (__builtin_expect(gQuantapAudioSignpostsOptIn, 0)) quantap_signpost_tap_begin();
     struct TapIONote {
         QuantapTapHandoff* handoff = nullptr;
         const AudioBufferList* abl = nullptr;
         uint64_t t0 = 0;
-        ~TapIONote() {
-            quantap_signpost_tap_end();
-            noteTapIO(handoff, abl, t0, quantap_now_ns());
+        uint64_t t1 = 0;
+        ~TapIONote() QUANTAP_RT {
+            if (__builtin_expect(gQuantapAudioSignpostsOptIn, 0)) quantap_signpost_tap_end();
+            noteTapIO(handoff, abl, t0, t1 != 0 ? t1 : quantap_now_ns());
         }
-    } ioNote{handoff, inInputData, t0};
+    } ioNote{handoff, inInputData, t0, 0};
     TapSlot* slot = nullptr;
     for (int i = 0; i < kTapSlots; i++) {
         int expected = kSlotEmpty;
@@ -294,10 +320,12 @@ OSStatus quantapTapIOProc(
     for (UInt32 b = 0; b < n; b++) {
         const AudioBuffer& src = inInputData->mBuffers[b];
         int size = (int)src.mDataByteSize;
-        if (size < 0 || used > kTapSlotBytes - size) {
+        const int alignedUsed = (used + 15) & ~15;
+        if (size < 0 || alignedUsed > kTapSlotBytes - size) {
             overflow = true;
             break;
         }
+        used = alignedUsed;
         if (size > 0) {
             if (src.mData != nullptr) {
                 std::memcpy(slot->storage.get() + used, src.mData, (size_t)size);
@@ -318,12 +346,15 @@ OSStatus quantapTapIOProc(
         return noErr;
     }
     slot->numberBuffers = n;
-    slot->stampNs = quantap_now_ns();
+    const uint64_t t1 = quantap_now_ns();
+    slot->stampNs = t1;
+    ioNote.t1 = t1;
     slot->captureNs = quantap_timing_stamp_ns(inInputTime);
     slot->seq.store(handoff->publishSeq.fetch_add(1, std::memory_order_relaxed), std::memory_order_relaxed);
-    handoff->pending.fetch_add(1, std::memory_order_release);
+    // Publish kSlotReady before pending so any consumer woken via pending sees the ready slot.
     slot->state.store(kSlotReady, std::memory_order_release);
-    handoff->wake.signal();
+    handoff->pending.fetch_add(1, std::memory_order_seq_cst);
+    signalHandoffWake(handoff);
     return noErr;
 }
 

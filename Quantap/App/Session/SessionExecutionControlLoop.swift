@@ -4,7 +4,6 @@ import os
 /// Thread-safe C control-loop handle; posts and wait cancellations may run from any thread.
 final class SessionExecutionControlLoop: Sendable {
     enum ThreadPolicy {
-        case softRT
         case userInteractive
     }
 
@@ -18,7 +17,7 @@ final class SessionExecutionControlLoop: Sendable {
     init(
         manual: Bool,
         virtualClock: Bool = false,
-        threadPolicy: ThreadPolicy = .softRT,
+        threadPolicy: ThreadPolicy = .userInteractive,
         bindSessionExecution: Bool = false
     ) {
         bindsSessionExecution = bindSessionExecution
@@ -47,13 +46,14 @@ final class SessionExecutionControlLoop: Sendable {
     private static func makeControl(
         manual: Bool,
         virtualClock: Bool,
-        threadPolicy: ThreadPolicy = .softRT
+        threadPolicy: ThreadPolicy = .userInteractive
     ) -> OpaquePointer? {
         let mode = manual ? Int32(quantapControlModeManual) : Int32(quantapControlModeThreaded)
         let clock = virtualClock ? Int32(quantapControlClockVirtual) : Int32(quantapControlClockSteady)
-        let thread = threadPolicy == .userInteractive
-            ? Int32(quantapControlThreadUserInteractive)
-            : Int32(quantapControlThreadSoftRT)
+        let thread = switch threadPolicy {
+        case .userInteractive:
+            Int32(quantapControlThreadUserInteractive)
+        }
         return quantap_control_create_with_thread(mode, clock, thread)
     }
 

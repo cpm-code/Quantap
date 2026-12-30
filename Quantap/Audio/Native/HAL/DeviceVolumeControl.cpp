@@ -26,6 +26,7 @@ void DeviceVolumeControl::setDevice(uint32_t dev) {
     mDirty.store(1, std::memory_order_release);
     if (dev == 0) {
         mTargets = QuantapVolumeTargets{};
+        mHAL.watchControlList(0, nullptr);
         return;
     }
     mHAL.watchControlList(dev, &mDirty);
@@ -37,18 +38,19 @@ int32_t DeviceVolumeControl::loadTargets() {
         mValid = false;
         return static_cast<int32_t>(kAudioHardwareBadObjectError);
     }
-    if (mDirty.load(std::memory_order_acquire) == 0 && mValid) {
+    // Clear dirty before reading HAL so a concurrent control-list change re-arms mDirty instead of being lost.
+    if (mDirty.exchange(0, std::memory_order_acq_rel) == 0 && mValid) {
         return 0;
     }
     QuantapVolumeTargets next{};
     const int32_t status = mHAL.volumeTargets(mDev, &next);
     if (status != 0) {
         mValid = false;
+        mDirty.store(1, std::memory_order_release);
         return status;
     }
     mTargets = next;
     mValid = true;
-    mDirty.store(0, std::memory_order_release);
     return 0;
 }
 
@@ -61,13 +63,16 @@ static inline uint32_t propElementOf(uint32_t scope, uint32_t element) {
 }
 
 bool DeviceVolumeControl::anyMuted() const {
-    for (int32_t i = 0; i < mTargets.muteCount; ++i) {
-        const auto& t = mTargets.mute[i];
-        uint32_t value = 0;
-        if (mHAL.getU32(t.object, t.selector, t.scope, propElementOf(t.scope, t.element), &value) == 0 &&
-            value == 1) {
-            return true;
+    if (mTargets.muteCount > 0) {
+        for (int32_t i = 0; i < mTargets.muteCount; ++i) {
+            const auto& t = mTargets.mute[i];
+            uint32_t value = 0;
+            if (mHAL.getU32(t.object, t.selector, t.scope, propElementOf(t.scope, t.element), &value) == 0 &&
+                value == 1) {
+                return true;
+            }
         }
+        return false;
     }
     for (uint32_t element : {static_cast<uint32_t>(kAudioObjectPropertyElementMain), 1u, 2u}) {
         uint32_t value = 0;
@@ -102,14 +107,16 @@ int32_t DeviceVolumeControl::setMuted(bool muted) {
             (unsigned)flag);
     }
     if (mTargets.muteCount == 0) {
-        int32_t lastGet = static_cast<int32_t>(kAudioHardwareUnknownPropertyError);
+        int32_t lastGet = 0;
         int sawMute = 0;
         for (uint32_t element : {static_cast<uint32_t>(kAudioObjectPropertyElementMain), 1u, 2u}) {
             uint32_t current = 0;
             const int32_t has =
                 mHAL.getU32(mDev, kAudioDevicePropertyMute, kAudioDevicePropertyScopeOutput, element, &current);
             if (has != 0) {
-                lastGet = has;
+                if (has != static_cast<int32_t>(kAudioHardwareUnknownPropertyError)) {
+                    lastGet = has;
+                }
                 continue;
             }
             sawMute = 1;
@@ -123,7 +130,13 @@ int32_t DeviceVolumeControl::setMuted(bool muted) {
             }
         }
         if (sawMute == 0) {
-            return lastGet;
+            // Hardware-volume DACs without kAudioDevicePropertyMute still succeeded on volume write.
+            if (lastGet != 0) {
+                return lastGet;
+            }
+            if (mTargets.volumeCount == 0) {
+                return static_cast<int32_t>(kAudioHardwareUnknownPropertyError);
+            }
         }
     }
     return 0;

@@ -1,13 +1,58 @@
 #include "DSPBlockInternal.hpp"
 #include "DSPBlockLane.hpp"
 #include "DSPBlockXInternal.h"
+#include "QuantapPCMWord.hpp"
 #include "QuantapStereoMix.hpp"
 
 #include <algorithm>
-#include <climits>
+#include <arm_neon.h>
 #include <cmath>
 
 namespace {
+
+void scanStereoPeakInt32NEON(const int32_t* interleaved, int frames, int32_t& maxL, int32_t& maxR) noexcept {
+    int32x4_t vMaxL = vdupq_n_s32(0);
+    int32x4_t vMaxR = vdupq_n_s32(0);
+    int i = 0;
+    for (; i + 4 <= frames; i += 4) {
+        const int32x4x2_t lr = vld2q_s32(interleaved + i * 2);
+        vMaxL = vmaxq_s32(vMaxL, vqabsq_s32(lr.val[0]));
+        vMaxR = vmaxq_s32(vMaxR, vqabsq_s32(lr.val[1]));
+    }
+    int32_t pL = vmaxvq_s32(vMaxL);
+    int32_t pR = vmaxvq_s32(vMaxR);
+    for (; i < frames; ++i) {
+        const int32_t wL = interleaved[i * 2];
+        const int32_t wR = interleaved[i * 2 + 1];
+        const int32_t mL = wL == quantap::pcm::kInt32Min ? quantap::pcm::kInt32Max : (wL < 0 ? -wL : wL);
+        const int32_t mR = wR == quantap::pcm::kInt32Min ? quantap::pcm::kInt32Max : (wR < 0 ? -wR : wR);
+        if (mL > pL) pL = mL;
+        if (mR > pR) pR = mR;
+    }
+    maxL = pL;
+    maxR = pR;
+}
+
+void scanStereoPeakFloatNEON(const float* interleaved, int frames, float& maxL, float& maxR) noexcept {
+    float32x4_t vMaxL = vdupq_n_f32(0.0f);
+    float32x4_t vMaxR = vdupq_n_f32(0.0f);
+    int i = 0;
+    for (; i + 4 <= frames; i += 4) {
+        const float32x4x2_t lr = vld2q_f32(interleaved + i * 2);
+        vMaxL = vmaxnmq_f32(vMaxL, vabsq_f32(lr.val[0]));
+        vMaxR = vmaxnmq_f32(vMaxR, vabsq_f32(lr.val[1]));
+    }
+    float pL = vmaxnmvq_f32(vMaxL);
+    float pR = vmaxnmvq_f32(vMaxR);
+    for (; i < frames; ++i) {
+        const float aL = std::fabs(interleaved[i * 2]);
+        const float aR = std::fabs(interleaved[i * 2 + 1]);
+        if (aL > pL) pL = aL;
+        if (aR > pR) pR = aR;
+    }
+    maxL = pL;
+    maxR = pR;
+}
 
 void dspRunPackScaledPlanar(
     QuantapDSPBlock* blk,
@@ -119,9 +164,15 @@ void dspRunProcessCompare(
         dspRunPublishCompareChromeRT(run, cmp, st.effBL, st.effBR, st.postGainB);
     }
     if (hearingHold || leavingHold) {
+        const bool usePre = cmp->hasPreOutGainPeaks;
         dspRunPackScaledPlanar(
             cmp, st.effBL, st.effBR, st.postGainB,
-            scratch.mixL, scratch.mixR, frames, scratch.comparePacked, &cL, &cR);
+            scratch.mixL, scratch.mixR, frames, scratch.comparePacked,
+            usePre ? nullptr : &cL, usePre ? nullptr : &cR);
+        if (usePre) {
+            cL = std::min(1.0f, static_cast<float>(cmp->preOutGainPeakL * st.postGainB));
+            cR = std::min(1.0f, static_cast<float>(cmp->preOutGainPeakR * st.postGainB));
+        }
     }
     if (quantap_dsp_lane_compare_ready(
             1, run->hearCompare.load(std::memory_order_acquire), run->compareFrames, st.compareNeed)) {
@@ -167,69 +218,158 @@ void dspRunPrepareHold(
     if (wantHold) {
         float hL = 0, hR = 0;
         const int holdBits = container >= 32 ? 32 : 24;
-        const double holdOutL = b->outGainTargetL;
-        const double holdOutR = b->outGainTargetR;
-        const bool hasOutGain = (holdOutL != 1.0 || holdOutR != 1.0);
+        const double targetL = b->outGainTargetL;
+        const double targetR = b->outGainTargetR;
+        if (b->holdGainPrimed == 0) {
+            b->holdGainL = b->outGainL;
+            b->holdGainR = b->outGainR;
+            b->holdGainTargetL = b->holdGainL;
+            b->holdGainTargetR = b->holdGainR;
+            b->holdGainRampLeft = 0;
+            b->holdGainStepL = 0.0;
+            b->holdGainStepR = 0.0;
+            b->holdGainPrimed = 1;
+        }
+        if (targetL != b->holdGainTargetL || targetR != b->holdGainTargetR) {
+            const int rampFrames = std::max(1, static_cast<int>(std::llround(std::max(b->sampleRate, 1.0) * 0.020)));
+            b->holdGainTargetL = targetL;
+            b->holdGainTargetR = targetR;
+            b->holdGainRampLeft = rampFrames;
+            b->holdGainStepL = (targetL - b->holdGainL) / static_cast<double>(rampFrames);
+            b->holdGainStepR = (targetR - b->holdGainR) / static_cast<double>(rampFrames);
+        }
+        const int rampK = std::min(b->blockFrames, b->holdGainRampLeft);
+        const double startL = b->holdGainL;
+        const double startR = b->holdGainR;
+        const double stepL = b->holdGainStepL;
+        const double stepR = b->holdGainStepR;
+        const bool ramping = rampK > 0;
+        const bool hasOutGain = ramping || (startL != 1.0 || startR != 1.0) || (targetL != 1.0 || targetR != 1.0);
+        auto sampleGainAt = [&](int i, double& curL, double& curR) {
+            if (i < rampK) {
+                if (i + 1 == b->holdGainRampLeft) {
+                    curL = targetL;
+                    curR = targetR;
+                } else {
+                    const double stepIdx = static_cast<double>(i + 1);
+                    curL = startL + stepL * stepIdx;
+                    curR = startR + stepR * stepIdx;
+                }
+            } else {
+                curL = targetL;
+                curR = targetR;
+            }
+        };
+        bool havePreHoldPeaks = false;
+        float preHoldL = 0.0f;
+        float preHoldR = 0.0f;
         if (canUseDryWords && holdGainB == 1.0 && !hasOutGain) {
             quantap_dsp_pack_hold_words(scratch.dryWords, b->blockFrames, b->multiplier, holdBits, scratch.holdPacked, &hL, &hR);
         } else if (canUseDryWords) {
             double effHoldGain = holdGainB;
-            if (effHoldGain > 1.0) {
-                int32_t maxSample = 0;
-                for (int i = 0; i < b->blockFrames * 2; ++i) {
-                    const int32_t v = scratch.dryWords[i];
-                    const int32_t mag = v == INT32_MIN ? INT32_MAX : (v < 0 ? -v : v);
-                    if (mag > maxSample) maxSample = mag;
+            int32_t preMaxL = 0;
+            int32_t preMaxR = 0;
+            if (effHoldGain > 1.0 || hasOutGain) {
+                scanStereoPeakInt32NEON(scratch.dryWords, b->blockFrames, preMaxL, preMaxR);
+                if (effHoldGain > 1.0) {
+                    const double peakNorm = static_cast<double>(std::max(preMaxL, preMaxR)) / quantap::pcm::kInt32MaxD;
+                    if (peakNorm * effHoldGain > 1.0) effHoldGain = 1.0 / peakNorm;
                 }
-                const double peakNorm = static_cast<double>(maxSample) / static_cast<double>(INT32_MAX);
-                if (peakNorm * effHoldGain > 1.0) effHoldGain = 1.0 / peakNorm;
+                if (hasOutGain) {
+                    havePreHoldPeaks = true;
+                    preHoldL = std::min(
+                        1.0f, static_cast<float>((static_cast<double>(preMaxL) / quantap::pcm::kInt32MaxD) * effHoldGain));
+                    preHoldR = std::min(
+                        1.0f, static_cast<float>((static_cast<double>(preMaxR) / quantap::pcm::kInt32MaxD) * effHoldGain));
+                }
             }
-            const double scaleL = effHoldGain * holdOutL;
-            const double scaleR = effHoldGain * holdOutR;
             for (int i = 0; i < b->blockFrames; ++i) {
+                double curL = targetL;
+                double curR = targetR;
+                sampleGainAt(i, curL, curR);
+                const double scaleL = effHoldGain * curL;
+                const double scaleR = effHoldGain * curR;
                 const int idxL = i * 2;
                 const int idxR = idxL + 1;
                 const double scaledL = std::clamp(
                     static_cast<double>(scratch.dryWords[idxL]) * scaleL,
-                    static_cast<double>(INT32_MIN),
-                    static_cast<double>(INT32_MAX));
+                    quantap::pcm::kInt32MinD,
+                    quantap::pcm::kInt32MaxD);
                 const double scaledR = std::clamp(
                     static_cast<double>(scratch.dryWords[idxR]) * scaleR,
-                    static_cast<double>(INT32_MIN),
-                    static_cast<double>(INT32_MAX));
+                    quantap::pcm::kInt32MinD,
+                    quantap::pcm::kInt32MaxD);
                 scratch.dryWords[idxL] = static_cast<int32_t>(std::llrint(scaledL));
                 scratch.dryWords[idxR] = static_cast<int32_t>(std::llrint(scaledR));
                 scratch.dryHold[idxL] = static_cast<float>(static_cast<double>(scratch.dryHold[idxL]) * scaleL);
                 scratch.dryHold[idxR] = static_cast<float>(static_cast<double>(scratch.dryHold[idxR]) * scaleR);
             }
-            quantap_dsp_pack_hold_words(scratch.dryWords, b->blockFrames, b->multiplier, holdBits, scratch.holdPacked, &hL, &hR);
+            quantap_dsp_pack_hold_words(
+                scratch.dryWords, b->blockFrames, b->multiplier, holdBits, scratch.holdPacked,
+                havePreHoldPeaks ? nullptr : &hL, havePreHoldPeaks ? nullptr : &hR);
         } else {
             if (holdGainB != 1.0 || hasOutGain) {
                 double effHoldGain = holdGainB;
-                if (effHoldGain > 1.0) {
-                    float maxFloat = 0.f;
-                    for (int i = 0; i < b->blockFrames * 2; ++i) {
-                        const float a = std::fabs(scratch.holdFloat[i]);
-                        if (a > maxFloat) maxFloat = a;
+                float preMaxL = 0.0f;
+                float preMaxR = 0.0f;
+                if (effHoldGain > 1.0 || hasOutGain) {
+                    scanStereoPeakFloatNEON(scratch.holdFloat, b->blockFrames, preMaxL, preMaxR);
+                    if (effHoldGain > 1.0) {
+                        const float maxFloat = std::max(preMaxL, preMaxR);
+                        if (static_cast<double>(maxFloat) * effHoldGain > 1.0) {
+                            effHoldGain = 1.0 / static_cast<double>(maxFloat);
+                        }
                     }
-                    if (static_cast<double>(maxFloat) * effHoldGain > 1.0) {
-                        effHoldGain = 1.0 / static_cast<double>(maxFloat);
+                    if (hasOutGain) {
+                        havePreHoldPeaks = true;
+                        preHoldL = std::min(1.0f, static_cast<float>(static_cast<double>(preMaxL) * effHoldGain));
+                        preHoldR = std::min(1.0f, static_cast<float>(static_cast<double>(preMaxR) * effHoldGain));
                     }
                 }
-                const float gL = static_cast<float>(effHoldGain * holdOutL);
-                const float gR = static_cast<float>(effHoldGain * holdOutR);
                 for (int i = 0; i < b->blockFrames; ++i) {
-                    scratch.holdFloat[i * 2] *= gL;
-                    scratch.holdFloat[i * 2 + 1] *= gR;
+                    double curL = targetL;
+                    double curR = targetR;
+                    sampleGainAt(i, curL, curR);
+                    const int idxL = i * 2;
+                    const int idxR = idxL + 1;
+                    scratch.holdFloat[idxL] *= static_cast<float>(effHoldGain * curL);
+                    scratch.holdFloat[idxR] *= static_cast<float>(effHoldGain * curR);
                 }
             }
-            quantap_dsp_pack_hold(holdSrc, b->blockFrames, b->multiplier, holdBits, scratch.holdPacked, &hL, &hR);
+            quantap_dsp_pack_hold(
+                holdSrc, b->blockFrames, b->multiplier, holdBits, scratch.holdPacked,
+                havePreHoldPeaks ? nullptr : &hL, havePreHoldPeaks ? nullptr : &hR);
+        }
+        if (havePreHoldPeaks) {
+            hL = preHoldL;
+            hR = preHoldR;
+        }
+        if (rampK > 0) {
+            b->holdGainRampLeft -= rampK;
+            if (b->holdGainRampLeft == 0) {
+                b->holdGainL = targetL;
+                b->holdGainR = targetR;
+                b->holdGainStepL = 0.0;
+                b->holdGainStepR = 0.0;
+            } else {
+                b->holdGainL = startL + stepL * static_cast<double>(rampK);
+                b->holdGainR = startR + stepR * static_cast<double>(rampK);
+            }
         }
         holdPtr = scratch.holdPacked;
         if (abHoldSnap != 0) {
             *pL = hL;
             *pR = hR;
         }
+    } else {
+        b->holdGainL = b->outGainL;
+        b->holdGainR = b->outGainR;
+        b->holdGainTargetL = b->outGainL;
+        b->holdGainTargetR = b->outGainR;
+        b->holdGainRampLeft = 0;
+        b->holdGainStepL = 0.0;
+        b->holdGainStepR = 0.0;
+        b->holdGainPrimed = 1;
     }
     *outHoldSrc = holdSrc;
     *outHoldPtr = holdPtr;
@@ -265,14 +405,27 @@ int dspRunMixAndSelectLane(
         lane = want;
         if (!primed || from == want || fadeFrames <= 0) {
             if (want == quantapDSPLaneCompare) {
+                const bool usePre = st.cmp != nullptr && st.cmp->hasPreOutGainPeaks;
                 dspRunPackScaledPlanar(
                     st.cmp, st.effBL, st.effBR, st.postGainB,
-                    scratch.mixL, scratch.mixR, frames, scratch.packed, pL, pR);
+                    scratch.mixL, scratch.mixR, frames, scratch.packed,
+                    usePre ? nullptr : pL, usePre ? nullptr : pR);
+                if (usePre) {
+                    if (pL != nullptr) *pL = std::min(1.0f, static_cast<float>(st.cmp->preOutGainPeakL * st.postGainB));
+                    if (pR != nullptr) *pR = std::min(1.0f, static_cast<float>(st.cmp->preOutGainPeakR * st.postGainB));
+                }
                 meterL = st.postGainB == 1.0 ? st.effBL : scratch.mixL;
                 meterR = st.postGainB == 1.0 ? st.effBR : scratch.mixR;
             } else {
                 if (deferPackA || st.padAOut > 0) {
-                    dspBlockPackPlanar(b, st.effAL, st.effAR, scratch.packed, pL, pR);
+                    const bool usePre = b->hasPreOutGainPeaks;
+                    dspBlockPackPlanar(
+                        b, st.effAL, st.effAR, scratch.packed,
+                        usePre ? nullptr : pL, usePre ? nullptr : pR);
+                    if (usePre) {
+                        if (pL != nullptr) *pL = b->preOutGainPeakL;
+                        if (pR != nullptr) *pR = b->preOutGainPeakR;
+                    }
                 }
                 meterL = st.effAL;
                 meterR = st.effAR;
@@ -307,13 +460,28 @@ int dspRunMixAndSelectLane(
                 memcpy(scratch.mixR + nFade, inR + nFade, tailBytes);
             }
             QuantapDSPBlock* fadeOwner = want == quantapDSPLaneCompare ? st.cmp : b;
-            dspBlockPackPlanar(fadeOwner, scratch.mixL, scratch.mixR, scratch.packed, pL, pR);
+            const bool usePre = fadeOwner != nullptr && fadeOwner->hasPreOutGainPeaks;
+            dspBlockPackPlanar(
+                fadeOwner, scratch.mixL, scratch.mixR, scratch.packed,
+                usePre ? nullptr : pL, usePre ? nullptr : pR);
+            if (usePre) {
+                const double fadePostGain = want == quantapDSPLaneCompare ? st.postGainB : 1.0;
+                if (pL != nullptr) *pL = std::min(1.0f, static_cast<float>(fadeOwner->preOutGainPeakL * fadePostGain));
+                if (pR != nullptr) *pR = std::min(1.0f, static_cast<float>(fadeOwner->preOutGainPeakR * fadePostGain));
+            }
             meterL = scratch.mixL;
             meterR = scratch.mixR;
         }
     } else {
         if (deferPackA && st.effAL != nullptr && st.effAR != nullptr) {
-            dspBlockPackPlanar(b, st.effAL, st.effAR, scratch.packed, pL, pR);
+            const bool usePre = b->hasPreOutGainPeaks;
+            dspBlockPackPlanar(
+                b, st.effAL, st.effAR, scratch.packed,
+                usePre ? nullptr : pL, usePre ? nullptr : pR);
+            if (usePre) {
+                if (pL != nullptr) *pL = b->preOutGainPeakL;
+                if (pR != nullptr) *pR = b->preOutGainPeakR;
+            }
         }
         lane = applyDSPLane(
             &run->lane, &run->lanePrimed, run->laneDither, want,

@@ -1,5 +1,6 @@
 @testable import Quantap
 import SwiftUI
+import Synchronization
 import Testing
 
 extension DashboardStabilityTests {
@@ -562,6 +563,59 @@ extension DashboardStabilityTests {
         #expect(highest?.version == "0.2.0")
         #expect(highest?.tag == "v0.2.0")
         #expect(ReleaseUpdateChecker.parseRelease(from: outOfOrder, currentVersion: "invalid") == nil)
+
+        let mixedStability = Data(#"""
+        [
+          {"tag_name":"v0.2.0-rc1","draft":false,"prerelease":false,"html_url":"https://github.com/cpm-code/Quantap/releases/tag/v0.2.0-rc1"},
+          {"tag_name":"v0.2.1","draft":false,"prerelease":true,"html_url":"https://github.com/cpm-code/Quantap/releases/tag/v0.2.1"},
+          {"tag_name":"v0.2.0","draft":false,"prerelease":false,"html_url":"https://github.com/cpm-code/Quantap/releases/tag/v0.2.0"}
+        ]
+        """#.utf8)
+        let stableOnly = ReleaseUpdateChecker.parseRelease(from: mixedStability, currentVersion: "0.1.347", allowPrerelease: false)
+        #expect(stableOnly?.tag == "v0.2.0")
+        let sameTuple = Data(#"""
+        [
+          {"tag_name":"v0.2.0-rc1","draft":false,"prerelease":true,"html_url":"https://github.com/cpm-code/Quantap/releases/tag/v0.2.0-rc1"},
+          {"tag_name":"v0.2.0","draft":false,"prerelease":false,"html_url":"https://github.com/cpm-code/Quantap/releases/tag/v0.2.0"}
+        ]
+        """#.utf8)
+        let preferredStable = ReleaseUpdateChecker.parseRelease(from: sameTuple, currentVersion: "0.1.347", allowPrerelease: true)
+        #expect(preferredStable?.tag == "v0.2.0")
+    }
+
+    @Test func releaseUpdateCheckerRetriesAfterOfflineFailureOnceCooldownElapses() async {
+        let checker = ReleaseUpdateChecker()
+        let attempts = Mutex(0)
+        let t0 = Date(timeIntervalSince1970: 1_000)
+
+        let body = Data(#"""
+        [{"tag_name":"v99.0.0","draft":false,"prerelease":false,"html_url":"https://github.com/cpm-code/Quantap/releases/tag/v99.0.0"}]
+        """#.utf8)
+
+        checker.checkIfNeeded(isPreview: false, now: t0) { _ in
+            attempts.withLock { $0 += 1 }
+            return .failed
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(attempts.withLock { $0 } == 1)
+        #expect(checker.available == nil)
+
+        // Within cooldown: skipped.
+        checker.checkIfNeeded(isPreview: false, now: t0.addingTimeInterval(10)) { _ in
+            attempts.withLock { $0 += 1 }
+            return MusicInsightHTTP(status: 200, body: body)
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(attempts.withLock { $0 } == 1)
+
+        // After cooldown: retries and succeeds.
+        checker.checkIfNeeded(isPreview: false, now: t0.addingTimeInterval(120)) { _ in
+            attempts.withLock { $0 += 1 }
+            return MusicInsightHTTP(status: 200, body: body)
+        }
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(attempts.withLock { $0 } == 2)
+        #expect(checker.available?.tag == "v99.0.0")
     }
 
     @Test func bitPerfectChecklistAllBranches() {

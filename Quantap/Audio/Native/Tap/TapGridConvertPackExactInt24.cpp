@@ -400,8 +400,8 @@ extern "C" void quantap_tap_convert_int16(
     const float* src, int stride, int count, float* scratch, int16_t* dest) {
     if (src == nullptr || scratch == nullptr || dest == nullptr || count <= 0 || stride <= 0) return;
     float scale = quantap::pcm::kInt16FullScaleF;
-    float lo = -quantap::pcm::kInt16FullScaleF;
-    float hi = static_cast<float>(quantap::pcm::kInt16Max);
+    float lo = quantap::pcm::kInt16MinF;
+    float hi = quantap::pcm::kInt16MaxF;
     vDSP_vsmul(src, stride, &scale, scratch, 1, (vDSP_Length)count);
     vDSP_vclip(scratch, 1, &lo, &hi, scratch, 1, (vDSP_Length)count);
     vDSP_vfixr16(scratch, 1, dest, 1, (vDSP_Length)count);
@@ -411,8 +411,8 @@ extern "C" void quantap_tap_convert_int24(
     const float* src, int stride, int count, float* scratch, int32_t* dest) {
     if (src == nullptr || scratch == nullptr || dest == nullptr || count <= 0 || stride <= 0) return;
     float scale = quantap::pcm::kInt24FullScaleF;
-    float lo = -quantap::pcm::kInt24FullScaleF;
-    float hi = static_cast<float>(quantap::pcm::kInt24Max);
+    float lo = quantap::pcm::kInt24MinF;
+    float hi = quantap::pcm::kInt24MaxF;
     vDSP_vsmul(src, stride, &scale, scratch, 1, (vDSP_Length)count);
     vDSP_vclip(scratch, 1, &lo, &hi, scratch, 1, (vDSP_Length)count);
     vDSP_vfixr32(scratch, 1, dest, 1, (vDSP_Length)count);
@@ -420,13 +420,13 @@ extern "C" void quantap_tap_convert_int24(
 
 /// Peak of one int16 sample on a full scale of 1 (INT16_MIN → 1).
 static inline float peakOfInt16(int16_t v) {
-    if (v == INT16_MIN) return 1.0f;
-    return (float)(v < 0 ? -v : v) * (quantap::pcm::kInt16UnitF);
+    if (v == quantap::pcm::kInt16Min) return 1.0f;
+    return (float)(v < 0 ? -v : v) * quantap::pcm::kInt16UnitF;
 }
 
 /// Peak of one int32 sample on a full scale of 1 (INT32_MIN → 1).
 static inline float peakOfInt32(int32_t v) {
-    if (v == INT32_MIN) return 1.0f;
+    if (v == quantap::pcm::kInt32Min) return 1.0f;
     return (float)((v < 0 ? -(double)v : (double)v) / quantap::pcm::kInt32FullScale);
 }
 
@@ -474,7 +474,7 @@ static void peaksInt32(const int32_t* a, const int32_t* b, int frames, float* pe
     int32x4_t accR = vdupq_n_s32(0);
     uint32x4_t minMaskL = vdupq_n_u32(0);
     uint32x4_t minMaskR = vdupq_n_u32(0);
-    const int32x4_t vMin = vdupq_n_s32(INT32_MIN);
+    const int32x4_t vMin = vdupq_n_s32(quantap::pcm::kInt32Min);
     int i = 0;
     for (; i + 4 <= frames; i += 4) {
         int32x4_t lv;
@@ -595,8 +595,8 @@ void packInt16ExactRT(
     for (int i = 0; i < frames; ++i) {
         const int16_t l = s[static_cast<size_t>(i) * stride];
         const int16_t r = s[static_cast<size_t>(i) * stride + 1];
-        peakL = std::max(peakL, static_cast<float>(std::abs(static_cast<int>(l))) / 32768.f);
-        peakR = std::max(peakR, static_cast<float>(std::abs(static_cast<int>(r))) / 32768.f);
+        peakL = std::max(peakL, static_cast<float>(std::abs(static_cast<int>(l))) * quantap::pcm::kInt16UnitF);
+        peakR = std::max(peakR, static_cast<float>(std::abs(static_cast<int>(r))) * quantap::pcm::kInt16UnitF);
         uint8_t* d = out + static_cast<size_t>(i) * static_cast<size_t>(outBPS) * 2u;
         if (outBPS == 2) {
             const int16_t pair[2] = {l, r};
@@ -651,8 +651,8 @@ void packInt32ExactRT(
     for (int i = 0; i < frames; ++i) {
         const int32_t l = s[static_cast<size_t>(i) * stride];
         const int32_t r = s[static_cast<size_t>(i) * stride + 1];
-        peakL = std::max(peakL, static_cast<float>(std::abs(static_cast<double>(l)) / 2147483648.0));
-        peakR = std::max(peakR, static_cast<float>(std::abs(static_cast<double>(r)) / 2147483648.0));
+        peakL = std::max(peakL, static_cast<float>(std::abs(static_cast<double>(l)) / quantap::pcm::kInt32FullScale));
+        peakR = std::max(peakR, static_cast<float>(std::abs(static_cast<double>(r)) / quantap::pcm::kInt32FullScale));
         dst[i * 2] = l;
         dst[i * 2 + 1] = r;
     }

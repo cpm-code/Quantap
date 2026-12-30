@@ -51,10 +51,15 @@ def source_rel_line_counts(
 def is_production_swift_rel(rel: str) -> bool:
     return not any(marker in f"/{rel}/" for marker in PROD_SWIFT_SKIP_MARKERS)
 def prod_swift_paths(*, under: Path | None = None) -> list[Path]:
-    root = under or (ROOT / "Quantap")
-    if not root.is_dir():
-        return []
-    return [p for p in sorted(root.rglob("*.swift")) if is_production_swift_rel(rel_posix(p))]
+    if under is not None:
+        if not under.is_dir():
+            return []
+        return [p for p in sorted(under.rglob("*.swift")) if is_production_swift_rel(rel_posix(p))]
+    found: list[Path] = []
+    for root in (ROOT / "Quantap", ROOT / "QuantapCore"):
+        if root.is_dir():
+            found.extend(p for p in sorted(root.rglob("*.swift")) if is_production_swift_rel(rel_posix(p)))
+    return found
 def baseline_rows_skip_hash_comments(path: Path) -> set[str]:
     if not path.is_file():
         return set()

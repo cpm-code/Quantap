@@ -70,7 +70,7 @@ QuantapGridHuntDecision handleCadenceMiss(
         } else {
             if (!graceOwnsLeave && holdLock == 0 && sensors.cadenceSeq != hunt->lastLockedCadenceMissSeq) {
                 hunt->lastLockedCadenceMissSeq = sensors.cadenceSeq;
-                if (hunt->lockedCadenceMissWindows < INT_MAX) {
+                if (hunt->lockedCadenceMissWindows < quantap::pcm::kInt32Max) {
                     hunt->lockedCadenceMissWindows += 1;
                 }
             }
@@ -200,7 +200,7 @@ void advanceCadenceAndPreRoll(
     const int bitPerfectNow = huntOn(bitsNow == 16 || bitsNow == 24);
     if (bitPerfectNow && sensors.cadenceSeq != hunt->lastEarlyProveSeq) {
         hunt->lastEarlyProveSeq = sensors.cadenceSeq;
-        if (hunt->earlyProveWindows < INT_MAX) hunt->earlyProveWindows += 1;
+        if (hunt->earlyProveWindows < quantap::pcm::kInt32Max) hunt->earlyProveWindows += 1;
     }
 
     const int sawIoproc = huntOn(sensors.ioprocBudget > 0);

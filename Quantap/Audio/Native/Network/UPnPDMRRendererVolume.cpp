@@ -27,7 +27,14 @@ int pcmBytesPerSample(int bits, int bytesPerFrame, int channels) {
     return 0;
 }
 
-void applyVolume(uint8_t* data, size_t len, int bytesPerSample, int32_t volume, int32_t muted) {
+void applyVolume(
+    uint8_t* data,
+    size_t len,
+    int bytesPerSample,
+    int channels,
+    int32_t volume,
+    int32_t muted,
+    quantap::HPTPDF* dither) {
     if (data == nullptr || len == 0 || bytesPerSample < 2 || bytesPerSample > 4) {
         return;
     }
@@ -39,19 +46,11 @@ void applyVolume(uint8_t* data, size_t len, int bytesPerSample, int32_t volume, 
         return;
     }
     const double gain = static_cast<double>(volume) / 100.0;
-    const int32_t lo = bytesPerSample == 2   ? quantap::pcm::kInt16Min
-                       : bytesPerSample == 3 ? quantap::pcm::kInt24Min
-                                             : INT32_MIN;
-    const int32_t hi = bytesPerSample == 2   ? quantap::pcm::kInt16Max
-                       : bytesPerSample == 3 ? quantap::pcm::kInt24Max
-                                             : INT32_MAX;
-    for (size_t off = 0; off + static_cast<size_t>(bytesPerSample) <= len;
-         off += static_cast<size_t>(bytesPerSample)) {
-        const int32_t word = quantap::pcm::loadNative(data + off, bytesPerSample);
-        const double scaled = std::llround(static_cast<double>(word) * gain);
-        const int32_t next = static_cast<int32_t>(std::clamp(scaled, static_cast<double>(lo), static_cast<double>(hi)));
-        quantap::pcm::storeBytes(data + off, next, bytesPerSample);
-    }
+    quantap::pcm::scalePackedPCMDithered(data, len, bytesPerSample, channels, gain, dither);
+}
+
+void applyVolume(uint8_t* data, size_t len, int bytesPerSample, int32_t volume, int32_t muted) {
+    applyVolume(data, len, bytesPerSample, 2, volume, muted, nullptr);
 }
 
 void preparePCMEmit(
@@ -63,6 +62,7 @@ void preparePCMEmit(
     int channels,
     int32_t volume,
     int32_t muted,
+    quantap::HPTPDF* dither,
     std::vector<uint8_t>* owned,
     const uint8_t** outPtr) {
     if (outPtr == nullptr) {
@@ -76,12 +76,13 @@ void preparePCMEmit(
     if (bigEndianBps == 0 && unity) {
         return;
     }
-    owned->assign(src, src + len);
+    owned->resize(len);
+    std::memcpy(owned->data(), src, len);
     if (bigEndianBps != 0) {
         quantap::pcm::swapSampleEndianness(owned->data(), len, bigEndianBps);
     }
     const int bps = bigEndianBps != 0 ? bigEndianBps : pcmBytesPerSample(bits, bytesPerFrame, channels);
-    applyVolume(owned->data(), owned->size(), bps, volume, muted);
+    applyVolume(owned->data(), owned->size(), bps, channels, volume, muted, dither);
     *outPtr = owned->data();
 }
 

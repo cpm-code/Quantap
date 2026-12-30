@@ -4,6 +4,7 @@
 #include "DACAUHALBridge.h"
 #include "DACControl.h"
 #include "DACDeadline.h"
+#include "SourceToSink.h"
 #include "NativeTestAssert.hpp"
 
 #include <cstring>
@@ -613,6 +614,90 @@ void testPEQBumpRingDelayAndLiveDeadlineAlign() {
     quantap_tap_hal_buffer_double_set(savedBuffer);
 }
 
+void testSoftwareAlignHoldSkipsFIRDelay() {
+    const int savedBuffer = quantap_tap_hal_buffer_double_enabled();
+    quantap_tap_hal_buffer_double_set(0);
+    QuantapSourceToSinkDSPChrome chrome{};
+    chrome.dspOn = 1;
+    chrome.dspLive = 1;
+    chrome.multiplier = 16;
+    chrome.blockFrames = 512;
+    chrome.tapRate = kPCMRate44100;
+    chrome.pipeRate = kPCMRate44100 * 16.0;
+    chrome.peakIndex = 500000;
+    chrome.limiterTapFrames = 3200;
+    quantap_source_to_sink_test_set_chrome(&chrome, nullptr);
+
+    QuantapPCMRing* ring = quantap_pcm_ring_storage_create(262144);
+    QuantapDACDeadline* deadline = quantap_dac_deadline_create();
+    QUANTAP_NATIVE_EXPECT(ring != nullptr && deadline != nullptr);
+    quantap_dac_deadline_set_transport(
+        deadline, quantap_pcm_ring_storage_raw(ring), kPCMRate44100, 2, 8, 0, 4, 32, 1, 1, 1, 0);
+    quantap_dac_deadline_set_egress_accepting(deadline, 1);
+    quantap_dac_deadline_set_egress_lead(deadline, 0, 0);
+    {
+        FakeDACControl control;
+        control.bind(deadline, 50);
+        control.pump();
+
+        QuantapDACVolumeRequest holdReq{};
+        holdReq.mode = quantapDACVolumeSoftware;
+        holdReq.pcmGain = 0.025f;
+        holdReq.scalar = 0.4f;
+        holdReq.rangeLoDb = -60.f;
+        holdReq.rangeHiDb = 0.f;
+        holdReq.stages = 1;
+        control.setVolume(holdReq);
+        control.pump();
+        QUANTAP_NATIVE_EXPECT_DBL(static_cast<double>(control.snapshot().gainTarget), static_cast<double>(0.025f));
+
+        constexpr int kRenderFrames = 64;
+        constexpr int kQueuedFrames = 4410;
+        const std::vector<uint8_t> words((size_t)(kRenderFrames + kQueuedFrames) * 8, 0x10);
+        QUANTAP_NATIVE_EXPECT_EQ(
+            (int)quantap_pcm_ring_storage_write(ring, words.data(), words.size()),
+            (kRenderFrames + kQueuedFrames) * 8);
+        uint8_t device[kRenderFrames * 8];
+        auto abl = quantap::native_test::makeStereoABL(device, (UInt32)sizeof(device));
+        QUANTAP_NATIVE_EXPECT_EQ(
+            (int)quantapLocalDACAURender(deadline, nullptr, nullptr, 0, kRenderFrames, &abl), 0);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_deadline_hal_live(deadline), 1);
+
+        QuantapDACStatus st{};
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_dac_deadline_status(deadline, &st), 1);
+        const int io = quantap_dac_volume_bump_selected_io_frames(kPCMRate44100);
+        const uint64_t expectedHoldNs = quantap_dac_volume_bump_align_delay_ns(1, chrome.blockFrames, io, kPCMRate44100);
+        const uint64_t ringNs = quantap_dac_volume_bump_ring_delay_ns(st.availFrames, st.sampleRate);
+        const int firHoldFrames = quantap_dac_volume_bump_hold_delay_frames(
+            chrome.peakIndex, chrome.multiplier, chrome.limiterTapFrames);
+        const uint64_t firHoldNs = quantap_dac_volume_bump_align_delay_ns(1, firHoldFrames, io, kPCMRate44100);
+        QUANTAP_NATIVE_EXPECT(firHoldNs > expectedHoldNs + 200000000ull);
+
+        QuantapDACVolumeRequest alignRaise = holdReq;
+        alignRaise.pcmGain = 1.0f;
+        alignRaise.alignHoldDelay = 1;
+        alignRaise.holdDelayFrames = 0;
+        alignRaise.sampleRateHz = 0.f;
+        control.setVolume(alignRaise);
+        control.pump();
+
+        // Still held while block + IO + egress ring drain.
+        QUANTAP_NATIVE_EXPECT_DBL(static_cast<double>(control.snapshot().gainTarget), static_cast<double>(0.025f));
+        control.advance(expectedHoldNs + ringNs - 1000000ull);
+        control.pump();
+        QUANTAP_NATIVE_EXPECT_DBL(static_cast<double>(control.snapshot().gainTarget), static_cast<double>(0.025f));
+
+        // Software outGain is post-FIR, so raising completes right after block + IO + ringNs (not firHoldNs).
+        control.advance(2000000ull);
+        control.pump();
+        QUANTAP_NATIVE_EXPECT_DBL(static_cast<double>(control.snapshot().gainTarget), 1.0);
+    }
+    quantap_dac_deadline_destroy(deadline);
+    quantap_pcm_ring_storage_destroy(ring);
+    quantap_source_to_sink_test_set_chrome(nullptr, nullptr);
+    quantap_tap_hal_buffer_double_set(savedBuffer);
+}
+
 } // namespace
 
 int runDACControlLiveVolumePolicyTestsMore() {
@@ -624,6 +709,7 @@ int runDACControlLiveVolumePolicyTestsMore() {
     testPEQBumpVolumeWriteWaitsForFIRHold(0);
     testPEQBumpVolumeWriteWaitsForFIRHold(1);
     testPEQBumpRingDelayAndLiveDeadlineAlign();
+    testSoftwareAlignHoldSkipsFIRDelay();
     testSoftwareVolumeSwitchDoesNotBurstAtUnity();
     testUSBVolumeSwitchDoesNotEmitUnityPCMBeforeChip();
     testSliderZeroSnapsBothModesToSilence();

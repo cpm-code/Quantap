@@ -317,7 +317,7 @@ Integer TAP (non-float ingest) is unchanged: no unit-dyadic override.
 
 ### Code
 
-- `quantap_grid_window_on_unit_dyadic` / `quantap_grid_float_pcm_unit_dyadic_pass` / `quantap_grid_probe(..., isFloatTap, ...)` in `TapGridBinsProbe.c` / `TapGridBinsTapRead.c` (`TapGridBins.h`)
+- `quantap_grid_window_on_unit_dyadic` / `quantap_grid_float_pcm_unit_dyadic_pass` / `quantap_grid_probe(..., isFloatTap, ...)` in `TapGridBinsProbe.cpp` / `TapGridBinsTapRead.cpp` (`TapGridBins.h`)
 - Swift chrome reader: `AudioFormatAnalyzer.isOnUnitDyadicWindow` (`DiagnosticsPanelPresent.swift`) — thin forwarder over the C vote
 
 ### Tests

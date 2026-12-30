@@ -133,6 +133,10 @@ extension StreamSession {
             // Drop buffered lock Hz so a later notify flush cannot re-seed the DB.
             gridHunt.clearPendingLock()
         }
+        if action == .forgetLocalDAC || action == .forgetAllLocalDACs
+            || action == .forgetRemoteRenderer || action == .forgetAllRemoteRenderers {
+            loadOutputProfiles()
+        }
         if action == .forgetLocalDAC || action == .forgetAllLocalDACs {
             devices.setDoPEnabledByDACUID(
                 DoPStore.load(from: AppSettingsStore.defaults.data(forKey: DoPStore.defaultsKey))
@@ -338,10 +342,30 @@ extension StreamSession {
         volume.outputBalance = 0
         volume.unitVolumeDACBumpEnabled = UnitVolumeDACBump.defaultEnabled
         volume.outputMuted = false
-        volume.applyOutputVolume()
+        let wasUsingDSPSoftVol = volume.usesDSPSoftwareVolume
         analyser.restoreSpectrumMode()
         restoreDSP(applyBoundProfile: false)
+        let deferSoftwareGainRaise = localLibrary.isPlaying
+            && volume.usesDSPSoftwareVolume
+            && (localLibrary.pendingDeferredVolumeSync || localLibrary.activeConfig?.dspOn == false)
+        if deferSoftwareGainRaise {
+            localLibrary.pendingDeferredVolumeSync = true
+            volume.applyPanAndPublishDecibels()
+        } else {
+            localLibrary.pendingDeferredVolumeSync = false
+            volume.applyOutputVolume(
+                allowClientRestart: true,
+                alignHoldDelay: !wasUsingDSPSoftVol && volume.usesDSPSoftwareVolume
+            )
+        }
+        syncReplayGainForActiveTrack()
         resetToneAndABForDefaultsReload()
+        if localLibrary.isPlaying {
+            localLibrary.reconfigureActivePlaybackIfNeeded()
+            localLibrary.syncPreArmedNext()
+        } else if playbackEngine.activeSource.usesDirectSourceCard {
+            localLibrary.refreshIdlePipeFormatChrome()
+        }
         // Last-format hunt/remembered is not a rate origin; Source shows File, DB, or Discovered.
         music.musicRateOrigin = .remembered
         http.streamBody = lan.httpStreamBody

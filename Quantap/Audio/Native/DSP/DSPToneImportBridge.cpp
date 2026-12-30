@@ -73,9 +73,9 @@ int32_t kindFromToken(const std::string& token) {
     const char* t = token.c_str();
     if (std::strcmp(t, "PK") == 0 || std::strcmp(t, "PEQ") == 0 || std::strcmp(t, "MODAL") == 0 || std::strcmp(t, "PEAK") == 0 || std::strcmp(t, "PEAKING") == 0)
         return quantapDSPTonePeak;
-    if (std::strcmp(t, "LSC") == 0 || std::strcmp(t, "LS") == 0 || std::strcmp(t, "LOWSHELF") == 0)
+    if (std::strcmp(t, "LSC") == 0 || std::strcmp(t, "LSQ") == 0 || std::strcmp(t, "LS") == 0 || std::strcmp(t, "LOWSHELF") == 0)
         return quantapDSPToneLowShelf;
-    if (std::strcmp(t, "HSC") == 0 || std::strcmp(t, "HS") == 0 || std::strcmp(t, "HIGHSHELF") == 0)
+    if (std::strcmp(t, "HSC") == 0 || std::strcmp(t, "HSQ") == 0 || std::strcmp(t, "HS") == 0 || std::strcmp(t, "HIGHSHELF") == 0)
         return quantapDSPToneHighShelf;
     if (std::strcmp(t, "HPQ") == 0 || std::strcmp(t, "HP") == 0 || std::strcmp(t, "HIGHPASS") == 0)
         return quantapDSPToneLowCut;
@@ -100,23 +100,105 @@ bool analogMatched(const std::string& compact) {
     return u.compare(i, 7, "MATCHED") == 0;
 }
 
-bool labeledNumber(const std::string& compact, const char* name, double* out) {
-    std::string folded = compact;
-    for (char& c : folded) {
-        if (c == ',') c = '.';
+std::string normalizeNumericToken(const std::string& raw, bool allowThousandsComma) {
+    size_t commas = 0;
+    size_t dots = 0;
+    size_t lastComma = std::string::npos;
+    size_t lastDot = std::string::npos;
+    for (size_t i = 0; i < raw.size(); ++i) {
+        if (raw[i] == ',') {
+            commas += 1;
+            lastComma = i;
+        } else if (raw[i] == '.') {
+            dots += 1;
+            lastDot = i;
+        }
     }
+    std::string norm;
+    norm.reserve(raw.size());
+    if (commas > 0 && dots > 0) {
+        if (lastComma > lastDot) {
+            for (char c : raw) {
+                if (c == '.') continue;
+                norm.push_back(c == ',' ? '.' : c);
+            }
+        } else {
+            for (char c : raw) {
+                if (c != ',') norm.push_back(c);
+            }
+        }
+        return norm;
+    }
+    if (commas > 1) {
+        for (char c : raw) {
+            if (c != ',') norm.push_back(c);
+        }
+        return norm;
+    }
+    if (commas == 1) {
+        const size_t signOff = (!raw.empty() && (raw[0] == '+' || raw[0] == '-')) ? 1 : 0;
+        const size_t beforeDigits = lastComma > signOff ? (lastComma - signOff) : 0;
+        const size_t afterDigits = raw.size() - lastComma - 1;
+        const bool isFrequencyThousands =
+            allowThousandsComma &&
+            beforeDigits >= 1 && beforeDigits <= 2 &&
+            raw[signOff] >= '1' && raw[signOff] <= '9' &&
+            afterDigits == 3 &&
+            std::isdigit(static_cast<unsigned char>(raw[lastComma + 1])) != 0 &&
+            std::isdigit(static_cast<unsigned char>(raw[lastComma + 2])) != 0 &&
+            std::isdigit(static_cast<unsigned char>(raw[lastComma + 3])) != 0;
+        for (char c : raw) {
+            if (c == ',') {
+                if (!isFrequencyThousands) norm.push_back('.');
+            } else {
+                norm.push_back(c);
+            }
+        }
+        return norm;
+    }
+    return raw;
+}
+
+bool labeledNumber(const std::string& compact, const char* name, double* out) {
     const std::string key = name;
-    for (size_t i = 0; i + key.size() < folded.size(); ++i) {
-        if (i > 0 && wordChar(static_cast<unsigned char>(folded[i - 1]))) continue;
-        if (!asciiIeq(folded.substr(i, key.size()), key)) continue;
-        const unsigned char after = static_cast<unsigned char>(folded[i + key.size()]);
+    const bool isFreqField = asciiIeq(key, "fc");
+    for (size_t i = 0; i + key.size() < compact.size(); ++i) {
+        if (i > 0 && wordChar(static_cast<unsigned char>(compact[i - 1]))) continue;
+        if (!asciiIeq(compact.substr(i, key.size()), key)) continue;
+        const unsigned char after = static_cast<unsigned char>(compact[i + key.size()]);
         if (after != ':' && after != '=' && !std::isspace(after)) continue;
         size_t j = i + key.size();
-        while (j < folded.size() && (std::isspace(static_cast<unsigned char>(folded[j])) || folded[j] == ':' || folded[j] == '=')) ++j;
-        if (j >= folded.size()) continue;
+        while (j < compact.size() && (std::isspace(static_cast<unsigned char>(compact[j])) || compact[j] == ':' || compact[j] == '=')) ++j;
+        if (j >= compact.size()) continue;
+        size_t k = j;
+        if (k < compact.size() && (compact[k] == '+' || compact[k] == '-')) ++k;
+        bool hasDigit = false;
+        while (k < compact.size()) {
+            const char c = compact[k];
+            if (std::isdigit(static_cast<unsigned char>(c)) != 0) {
+                hasDigit = true;
+                ++k;
+            } else if (c == '.' || c == ',') {
+                ++k;
+            } else {
+                break;
+            }
+        }
+        if (!hasDigit) continue;
+        if (k < compact.size() && (compact[k] == 'e' || compact[k] == 'E')) {
+            size_t ePos = k + 1;
+            if (ePos < compact.size() && (compact[ePos] == '+' || compact[ePos] == '-')) ++ePos;
+            size_t eDigits = ePos;
+            while (eDigits < compact.size() && std::isdigit(static_cast<unsigned char>(compact[eDigits])) != 0) ++eDigits;
+            if (eDigits > ePos) k = eDigits;
+        }
+        std::string token = compact.substr(j, k - j);
+        while (!token.empty() && (token.back() == ',' || token.back() == '.')) token.pop_back();
+        if (token.empty()) continue;
+        const std::string norm = normalizeNumericToken(token, isFreqField);
         char* end = nullptr;
-        const double v = std::strtod(folded.c_str() + j, &end);
-        if (end == folded.c_str() + j || !std::isfinite(v)) continue;
+        const double v = std::strtod(norm.c_str(), &end);
+        if (end != norm.c_str() + norm.size() || !std::isfinite(v)) continue;
         *out = v;
         return true;
     }
@@ -145,13 +227,13 @@ QuantapToneImportFilter quantap_tone_import_filter_line(const char* line) {
         if (kind >= 0) break;
     }
     if (kind < 0) return out;
-    double fc = 10.0;
+    double fc = 0.0;
     double gain = 0.0;
     double q = 0.0;
+    if (!labeledNumber(compact, "fc", &fc) || !(fc > 0.0)) return out;
     bool hasQ = labeledNumber(compact, "q", &q);
     double bw = 0.0;
     bool hasBW = labeledNumber(compact, "bw oct", &bw) || labeledNumber(compact, "bw/60", &bw) || labeledNumber(compact, "bw", &bw);
-    labeledNumber(compact, "fc", &fc);
     labeledNumber(compact, "gain", &gain);
     if (!hasQ && hasBW) {
         q = quantap_tone_q_from_bandwidth_octaves(bw);

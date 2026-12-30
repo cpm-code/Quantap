@@ -59,7 +59,7 @@ uint32_t admitNewGeneration(const QuantapTapPathPlan& plan, const char* why, int
         dropped += ring->availableBytes();
         late |= ring->admitGeneration(gen) != 0 ? 1 : 0;
     }
-    const int32_t n = dropped > 0x7fffffff ? 0x7fffffff : static_cast<int32_t>(dropped);
+    const int32_t n = quantap::pcm::clampToInt32(dropped);
     if (wiped != nullptr) *wiped = n;
     if (egress != nullptr || ingress != nullptr) {
         quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentSource, "tap-egress-gen gen=%u why=%s wiped=%d%s", gen, why, n, late != 0 ? " drain-timeout" : "");

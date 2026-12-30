@@ -48,9 +48,14 @@ void quantap_loopback_pull_bind(
     pull->handoff = handoff;
 }
 
-void quantap_loopback_pull_publish(QuantapLoopbackPull* pull) {
+static void quantap_loopback_pull_publish_at(
+    QuantapLoopbackPull* pull, const AudioTimeStamp* inTimeStamp) QUANTAP_RT {
     if (pull == nullptr || pull->abl == nullptr || pull->handoff == nullptr) return;
-    quantapTapIOProc(0, nullptr, pull->abl, nullptr, nullptr, nullptr, pull->handoff);
+    quantapTapIOProc(0, nullptr, pull->abl, inTimeStamp, nullptr, nullptr, pull->handoff);
+}
+
+void quantap_loopback_pull_publish(QuantapLoopbackPull* pull) {
+    quantap_loopback_pull_publish_at(pull, nullptr);
 }
 
 OSStatus quantapLoopbackAURender(
@@ -75,12 +80,8 @@ OSStatus quantapLoopbackAURender(
     OSStatus err = AudioUnitRender(
         pull->unit, ioActionFlags, inTimeStamp, inBusNumber, inNumberFrames, pull->abl);
     if (err != noErr) return err;
-    quantap_loopback_pull_publish(pull);
+    quantap_loopback_pull_publish_at(pull, inTimeStamp);
     return noErr;
-}
-
-AURenderCallback quantapLoopbackRenderCallback(void) {
-    return quantapLoopbackAURender;
 }
 
 } // extern "C"

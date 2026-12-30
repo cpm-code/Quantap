@@ -42,17 +42,23 @@ struct QuantapTapHandoff {
     QuantapTapIngestFn fn = nullptr;
     void* ctx = nullptr;
     TapSlot slots[kTapSlots]{};
-    std::atomic<int> running{0};
+    alignas(kQuantapCacheLineBytes) std::atomic<int> running{0};
     std::atomic<int> retired{0};
     std::atomic<uint32_t> retireEpoch{0};
-    std::atomic<uint32_t> ioInflight{0};
-    std::atomic<int> pending{0};
+    pthread_t thread{};
+    bool threadLive = false;
+
+    // TAP IOProc producer-hot line.
+    alignas(kQuantapCacheLineBytes) std::atomic<uint32_t> ioInflight{0};
     std::atomic<uint64_t> dropped{0};
     /// Atomic because HAL may move IOProc to a new thread across device restarts.
     std::atomic<uint64_t> publishSeq{0};
+
+    alignas(kQuantapCacheLineBytes) std::atomic<int> pending{0};
+
+    // Quantap.TAP consumer-owned wake state (Dekker pair with pending/running).
+    alignas(kQuantapCacheLineBytes) std::atomic<int> asleep{0};
     QuantapWake wake;
-    pthread_t thread{};
-    bool threadLive = false;
 };
 
 struct TapFullList {
@@ -99,10 +105,16 @@ struct ProbeSlot {
 
 struct QuantapTapPath {
     Seqlock<QuantapTapPathPlan> plan;
-    QuantapTapPathPlan lastPlan{};
-    QuantapTapPathPlan lastIOPlan{};
     std::mutex planGate;
     std::atomic<uint32_t> planGen{0};
+
+    // TAP IOProc-owned plan cache (isolated from Quantap.TAP mutations).
+    alignas(kQuantapCacheLineBytes) QuantapTapPathPlan lastIOPlan{};
+    uint64_t seenIOPlanVersion = 0;
+
+    // Quantap.TAP pack-thread-owned plan cache and dither state.
+    alignas(kQuantapCacheLineBytes) QuantapTapPathPlan lastPlan{};
+    uint64_t seenPlanVersion = 0;
     PathDither dither;
     QuantapSRC* src = nullptr;
     uint32_t srcDitherState = 0x5C5C2424u;
@@ -145,6 +157,7 @@ struct QuantapTapPath {
     alignas(kQuantapCacheLineBytes) std::atomic<int> sidePending{0};
     std::atomic<uint64_t> sideSeq{0};
     alignas(kQuantapCacheLineBytes) std::atomic<uint64_t> sideSeen{0};
+    std::atomic<int> sideAsleep{0};
 #if QUANTAP_TEST_HOOKS
     std::atomic<int> testSideParkWakes{0};
     std::atomic<int> testSideApplyWakes{0};

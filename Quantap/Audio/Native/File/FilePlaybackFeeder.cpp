@@ -21,26 +21,34 @@ void FilePlaybackFeeder::packStereoS32ToLE(
     if (interleavedStereo == nullptr || outBytes == nullptr || frames == 0) {
         return;
     }
-    const uint64_t totalSamples = frames * 2;
-    if (outBytesPerSample == 2 || outBytesPerSample == 3) {
-        const quantap::pcm::WordGrid grid = quantap::pcm::sinkGrid(outBytesPerSample, outBytesPerSample * 8);
-        for (uint64_t i = 0; i < totalSamples; ++i) {
-            quantap::pcm::storeFromLJ(
-                outBytes + i * static_cast<uint64_t>(outBytesPerSample),
-                interleavedStereo[i],
-                grid,
-                nullptr,
-                0);
-        }
-    } else {
-        std::memcpy(outBytes, interleavedStereo, static_cast<size_t>(totalSamples) * sizeof(int32_t));
-    }
+    const int bps = (outBytesPerSample == 2 || outBytesPerSample == 3) ? outBytesPerSample : 4;
+    quantap::pcm::packLJToLE(interleavedStereo, static_cast<size_t>(frames * 2), bps, outBytes);
 }
 
 void FilePlaybackFeeder::waitForWake(int ms) {
     std::unique_lock<std::mutex> lock(mWakeMu);
     if (mStopRequested.load(std::memory_order_acquire) ||
         mReconfiguring.load(std::memory_order_acquire)) {
+        return;
+    }
+    mWakeCv.wait_for(lock, std::chrono::milliseconds(ms), [this] {
+        return mStopRequested.load(std::memory_order_acquire) ||
+               mReconfiguring.load(std::memory_order_acquire);
+    });
+}
+
+void FilePlaybackFeeder::waitForWriteSpaceOrUnpause(int ms) {
+    std::unique_lock<std::mutex> lock(mWakeMu);
+    if (mStopRequested.load(std::memory_order_acquire) ||
+        mReconfiguring.load(std::memory_order_acquire)) {
+        return;
+    }
+    if (mPaused.load(std::memory_order_acquire)) {
+        mWakeCv.wait(lock, [this] {
+            return mStopRequested.load(std::memory_order_acquire) ||
+                   mReconfiguring.load(std::memory_order_acquire) ||
+                   !mPaused.load(std::memory_order_acquire);
+        });
         return;
     }
     mWakeCv.wait_for(lock, std::chrono::milliseconds(ms), [this] {
@@ -273,9 +281,11 @@ bool FilePlaybackFeeder::advanceAfterFormatSwitch(
     if (!mStream.hasNext()) {
         return false;
     }
-    mStream.ensureNextDoPMode(dopEnabled);
+    if (!mStream.ensureNextDoPMode(dopEnabled)) {
+        return false;
+    }
     const AudioFileInfo* nextInfo = mStream.nextInfo();
-    if (nextInfo == nullptr) {
+    if (nextInfo == nullptr || (!dopEnabled && nextInfo->isDoP)) {
         return false;
     }
     const AudioFileInfo nextCopy = *nextInfo;

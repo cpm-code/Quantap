@@ -37,10 +37,23 @@ source "$(dirname "$0")/test-load-schedule.sh"
 
 _BG_PIDS=()
 _BG_FILES=()
+_BG_DIRS=()
+_LAST_XCODE_STATUS=0
 kill_bg_tree() {
   local pid="$1"
   pkill -P "$pid" 2>/dev/null || true
   kill "$pid" 2>/dev/null || true
+}
+untrack_bg_pid() {
+  local drop="$1"
+  local -a kept=()
+  local pid
+  for pid in "${_BG_PIDS[@]+"${_BG_PIDS[@]}"}"; do
+    if [[ "$pid" != "$drop" ]]; then
+      kept+=("$pid")
+    fi
+  done
+  _BG_PIDS=("${kept[@]+"${kept[@]}"}")
 }
 cleanup_bg() {
   for pid in "${_BG_PIDS[@]+"${_BG_PIDS[@]}"}"; do
@@ -49,6 +62,9 @@ cleanup_bg() {
   done
   for f in "${_BG_FILES[@]+"${_BG_FILES[@]}"}"; do
     rm -f "$f"
+  done
+  for d in "${_BG_DIRS[@]+"${_BG_DIRS[@]}"}"; do
+    rm -rf "$d"
   done
 }
 trap cleanup_bg EXIT
@@ -173,7 +189,7 @@ _stages+=(
   "check-source-boundary python3 scripts/check-source-boundary.py"
   "check-rt-contract python3 scripts/check-rt-contract.py"
   "check-integer-after-tap python3 scripts/check-integer-after-tap.py"
-  "check-swift-style ./scripts/check-swift-style.sh"
+  "check-swift-style env QUANTAP_FORMAT_CHECK_ONLY=1 ./scripts/check-swift-style.sh"
   "build-native-modules ./scripts/build-native-modules.sh"
 )
 
@@ -185,6 +201,7 @@ fi
 
 if [[ "${#_stages[@]}" -gt 0 ]]; then
   _p_dir="$(mktemp -d "${TMPDIR:-/tmp}/quantap-prelude.XXXXXX")"
+  _BG_DIRS+=("$_p_dir")
   _p_pids=()
   _p_names=()
   _p_idx=0
@@ -209,6 +226,7 @@ if [[ "${#_stages[@]}" -gt 0 ]]; then
   done
   for _pid in "${_p_pids[@]}"; do
     wait "$_pid" 2>/dev/null || true
+    untrack_bg_pid "$_pid"
   done
   for (( _i = 0; _i < ${#_p_names[@]}; _i++ )); do
     _name="${_p_names[$_i]}"
@@ -331,6 +349,7 @@ run_xcodebuild_action() {
     fi
   fi
 
+  _LAST_XCODE_STATUS="$status"
   if [[ "$status" -ne 0 ]]; then
     STAGE_FAILED=1
     STAGE_RESULTS+=("$name: FAILED (exit $status, ${elapsed}s)")
@@ -447,10 +466,118 @@ elif [[ "$SKIP_XCTEST" -eq 1 ]]; then
   run_stage check-cxx-style ./scripts/check-cxx-style.sh
 elif [[ "$OVERLAP_CXX" -eq 1 ]]; then
   run_stage build-native-cpp-tests env QUANTAP_NATIVE_BUILD_ONLY=1 ./scripts/run-native-cpp-tests.sh
-  run_stage run-native-cpp-asan-tests env QUANTAP_NATIVE_ASAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip ./scripts/run-native-cpp-tests.sh
+  # Overlap ASan and RTSan (both non-deadline) on half the sanitizer budget each.
+  _san_total="$(quantap_sanitizer_run_width 8)"
+  _san_pair=$((_san_total / 2))
+  if [[ "$_san_pair" -lt 1 ]]; then
+    _san_pair=1
+  elif [[ "$_san_pair" -gt 4 ]]; then
+    _san_pair=4
+  fi
+  _san_compile_total="$(quantap_jobs_for 1536)"
+  _san_compile_pair=$((_san_compile_total / 2))
+  if [[ "$_san_compile_pair" -lt 1 ]]; then
+    _san_compile_pair=1
+  fi
+  _asan_tmp="$(mktemp -d "${TMPDIR:-/tmp}/quantap-asan-tmp.XXXXXX")"
+  _rtsan_tmp="$(mktemp -d "${TMPDIR:-/tmp}/quantap-rtsan-tmp.XXXXXX")"
+  _BG_DIRS+=("$_asan_tmp" "$_rtsan_tmp")
+  _asan_log="${TMPDIR:-/tmp}/quantap-asan-$$.log"
+  _asan_meta="${TMPDIR:-/tmp}/quantap-asan-meta-$$.txt"
+  _rtsan_log="${TMPDIR:-/tmp}/quantap-rtsan-$$.log"
+  _rtsan_meta="${TMPDIR:-/tmp}/quantap-rtsan-meta-$$.txt"
+  echo "---- run-native-cpp-asan-tests + run-native-cpp-rtsan-tests: ${_san_pair} shards each (${_san_compile_pair} compile jobs each) ----"
+  set +e
+  (
+    _at0="$(date +%s)"
+    env TMPDIR="$_asan_tmp" QUANTAP_NATIVE_ASAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip \
+      QUANTAP_TEST_RUN_WIDTH="$_san_pair" QUANTAP_NATIVE_CPP_COMPILE_JOBS="$_san_compile_pair" \
+      ./scripts/run-native-cpp-tests.sh >"$_asan_log" 2>&1
+    _ast=$?
+    _at1="$(date +%s)"
+    printf '%d %d\n' "$_ast" "$((_at1 - _at0))" >"$_asan_meta"
+  ) &
+  _asan_pid=$!
+  _BG_PIDS+=("$_asan_pid")
+  _BG_FILES+=("$_asan_log" "$_asan_meta")
+  if require_homebrew_llvm run-native-cpp-rtsan-tests; then
+    (
+      _rt0="$(date +%s)"
+      env TMPDIR="$_rtsan_tmp" QUANTAP_NATIVE_RTSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip \
+        QUANTAP_TEST_RUN_WIDTH="$_san_pair" QUANTAP_NATIVE_CPP_COMPILE_JOBS="$_san_compile_pair" \
+        ./scripts/run-native-cpp-tests.sh >"$_rtsan_log" 2>&1
+      _rst=$?
+      _rt1="$(date +%s)"
+      printf '%d %d\n' "$_rst" "$((_rt1 - _rt0))" >"$_rtsan_meta"
+    ) &
+    _rtsan_pid=$!
+    _BG_PIDS+=("$_rtsan_pid")
+    _BG_FILES+=("$_rtsan_log" "$_rtsan_meta")
+  else
+    _rtsan_pid=""
+  fi
+  set -u
+  wait "$_asan_pid" 2>/dev/null || true
+  untrack_bg_pid "$_asan_pid"
+  if [[ -n "$_rtsan_pid" ]]; then
+    wait "$_rtsan_pid" 2>/dev/null || true
+    untrack_bg_pid "$_rtsan_pid"
+  fi
+  rm -rf "$_asan_tmp" "$_rtsan_tmp"
+  _asan_st=1
+  _asan_el=0
+  if [[ -f "$_asan_meta" ]]; then
+    read -r _asan_st _asan_el <"$_asan_meta"
+  fi
+  if [[ "$_asan_st" -ne 0 ]]; then
+    STAGE_FAILED=1
+    STAGE_RESULTS+=("run-native-cpp-asan-tests: FAILED (exit ${_asan_st}, ${_asan_el}s)")
+    echo "---- run-native-cpp-asan-tests: FAILED (exit ${_asan_st}, ${_asan_el}s) ----" >&2
+    cat "$_asan_log" >&2
+  else
+    STAGE_RESULTS+=("run-native-cpp-asan-tests: ok (${_asan_el}s)")
+    grep -E '^test-load:' "$_asan_log" || true
+    echo "---- run-native-cpp-asan-tests: ok (${_asan_el}s) ----"
+  fi
+  rm -f "$_asan_log" "$_asan_meta"
+  if [[ -n "$_rtsan_pid" ]]; then
+    _rtsan_st=1
+    _rtsan_el=0
+    if [[ -f "$_rtsan_meta" ]]; then
+      read -r _rtsan_st _rtsan_el <"$_rtsan_meta"
+    fi
+    if [[ "$_rtsan_st" -ne 0 ]]; then
+      STAGE_FAILED=1
+      STAGE_RESULTS+=("run-native-cpp-rtsan-tests: FAILED (exit ${_rtsan_st}, ${_rtsan_el}s)")
+      echo "---- run-native-cpp-rtsan-tests: FAILED (exit ${_rtsan_st}, ${_rtsan_el}s) ----" >&2
+      cat "$_rtsan_log" >&2
+    else
+      STAGE_RESULTS+=("run-native-cpp-rtsan-tests: ok (${_rtsan_el}s)")
+      grep -E '^test-load:' "$_rtsan_log" || true
+      echo "---- run-native-cpp-rtsan-tests: ok (${_rtsan_el}s) ----"
+    fi
+    rm -f "$_rtsan_log" "$_rtsan_meta"
+  fi
+  fail_fast_exit
   run_stage run-native-cpp-tsan-tests env QUANTAP_NATIVE_TSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip QUANTAP_NATIVE_TEST_EXCLUDE="$QUANTAP_NATIVE_TSAN_EXCLUDE" ./scripts/run-native-cpp-tests.sh
-  run_rtsan_stage
-  run_fuzz_parsers_stage
+  # Overlap fuzz smoke with native tests / build-for-testing / cxx-style.
+  _fuzz_log="${TMPDIR:-/tmp}/quantap-fuzz-$$.log"
+  _fuzz_meta="${TMPDIR:-/tmp}/quantap-fuzz-meta-$$.txt"
+  _fuzz_pid=""
+  if require_homebrew_llvm fuzz-parsers-smoke; then
+    set +e
+    (
+      _ft0="$(date +%s)"
+      ./scripts/fuzz-parsers.sh "${QUANTAP_FUZZ_SECONDS:-5}" >"$_fuzz_log" 2>&1
+      _fst=$?
+      _ft1="$(date +%s)"
+      printf '%d %d\n' "$_fst" "$((_ft1 - _ft0))" >"$_fuzz_meta"
+    ) &
+    _fuzz_pid=$!
+    _BG_PIDS+=("$_fuzz_pid")
+    _BG_FILES+=("$_fuzz_log" "$_fuzz_meta")
+    set -u
+  fi
   _native_status=1
   _native_elapsed=0
   _cxx_status=1
@@ -490,6 +617,10 @@ elif [[ "$OVERLAP_CXX" -eq 1 ]]; then
   # Style overlaps native tests / build-for-testing so xcodebuild test can take the machine alone.
   if [[ -z "${QUANTAP_CLANG_TIDY_JOBS:-}" || -z "${QUANTAP_CPPCHECK_JOBS:-}" ]]; then
     _style_jobs="$(quantap_jobs_for "$QUANTAP_LINT_MB_PER_JOB")"
+    if [[ "$_xcode_jobs" -gt 0 ]]; then
+      _style_jobs=$((_style_jobs / 2))
+      if [[ "$_style_jobs" -lt 1 ]]; then _style_jobs=1; fi
+    fi
     if [[ -z "${QUANTAP_CLANG_TIDY_JOBS:-}" ]]; then
       export QUANTAP_CLANG_TIDY_JOBS="$_style_jobs"
     fi
@@ -504,7 +635,7 @@ elif [[ "$OVERLAP_CXX" -eq 1 ]]; then
   set +e
   (
     _ct0="$(date +%s)"
-    ./scripts/check-cxx-style.sh >"$_cxx_log" 2>&1
+    env QUANTAP_FORMAT_CHECK_ONLY=1 ./scripts/check-cxx-style.sh >"$_cxx_log" 2>&1
     _cst=$?
     _ct1="$(date +%s)"
     printf '%d %d\n' "$_cst" "$((_ct1 - _ct0))" >"$_cxx_meta"
@@ -513,48 +644,92 @@ elif [[ "$OVERLAP_CXX" -eq 1 ]]; then
   _BG_PIDS+=("$_cxx_pid")
   _BG_FILES+=("$_cxx_log" "$_cxx_meta")
   set -u
+  _bft_st=0
   if [[ "$_xcode_jobs" -gt 0 ]]; then
     QUANTAP_XCODEBUILD_JOBS="$_xcode_jobs" run_xcodebuild_action build-for-testing "xcodebuild build-for-testing"
-    if [[ "$STAGE_FAILED" -ne 0 ]]; then
+    _bft_st="$_LAST_XCODE_STATUS"
+    if [[ "$_bft_st" -ne 0 && "$FAIL_FAST" -eq 1 ]]; then
       kill_bg_tree "$_native_pid"
       kill_bg_tree "$_cxx_pid"
+      if [[ -n "${_fuzz_pid:-}" ]]; then kill_bg_tree "$_fuzz_pid"; fi
       wait "$_native_pid" 2>/dev/null || true
+      untrack_bg_pid "$_native_pid"
       wait "$_cxx_pid" 2>/dev/null || true
-      rm -f "$_native_log" "$_native_meta" "$_cxx_log" "$_cxx_meta"
+      untrack_bg_pid "$_cxx_pid"
+      if [[ -n "${_fuzz_pid:-}" ]]; then
+        wait "$_fuzz_pid" 2>/dev/null || true
+        untrack_bg_pid "$_fuzz_pid"
+      fi
+      rm -f "$_native_log" "$_native_meta" "$_cxx_log" "$_cxx_meta" "$_fuzz_log" "$_fuzz_meta"
       fail_fast_exit
     fi
   else
     wait "$_native_pid" 2>/dev/null || true
+    untrack_bg_pid "$_native_pid"
     native_fail_fast_if_done
     run_xcodebuild_action build-for-testing "xcodebuild build-for-testing"
-    if [[ "$STAGE_FAILED" -ne 0 ]]; then
+    _bft_st="$_LAST_XCODE_STATUS"
+    if [[ "$_bft_st" -ne 0 && "$FAIL_FAST" -eq 1 ]]; then
       kill_bg_tree "$_cxx_pid"
+      if [[ -n "${_fuzz_pid:-}" ]]; then kill_bg_tree "$_fuzz_pid"; fi
       wait "$_cxx_pid" 2>/dev/null || true
-      rm -f "$_cxx_log" "$_cxx_meta"
+      untrack_bg_pid "$_cxx_pid"
+      if [[ -n "${_fuzz_pid:-}" ]]; then
+        wait "$_fuzz_pid" 2>/dev/null || true
+        untrack_bg_pid "$_fuzz_pid"
+      fi
+      rm -f "$_cxx_log" "$_cxx_meta" "$_fuzz_log" "$_fuzz_meta"
       fail_fast_exit
     fi
   fi
   wait "$_native_pid" 2>/dev/null || true
+  untrack_bg_pid "$_native_pid"
   native_fail_fast_if_done
   wait "$_cxx_pid" 2>/dev/null || true
-  set -u
-  quantap_wait_for_stage 1 "xcodebuild test" || true
-  _xcode_test_jobs="$(quantap_jobs_for "$QUANTAP_XCODE_MB_PER_JOB")"
-  if [[ "$_xcode_test_jobs" -lt 1 ]]; then
-    _xcode_test_jobs=1
-  fi
-  quantap_report_width "xcodebuild test" "${_xcode_test_jobs} jobs (cxx-style already finished; no overlap reserve)"
-  QUANTAP_XCODEBUILD_JOBS="$_xcode_test_jobs" run_xcodebuild_action test-without-building "xcodebuild test"
-  if [[ -f "$_native_meta" ]]; then
-    read -r _native_status _native_elapsed <"$_native_meta"
-  fi
+  untrack_bg_pid "$_cxx_pid"
   if [[ -f "$_cxx_meta" ]]; then
     read -r _cxx_status _cxx_elapsed <"$_cxx_meta"
   fi
-  rm -f "$_native_meta" "$_cxx_meta"
+  rm -f "$_cxx_meta"
+  if [[ "$_cxx_status" -ne 0 || "${QUANTAP_TEST_VERBOSE:-0}" == "1" ]]; then
+    echo "---- check-cxx-style (background log) ----" >&2
+    if [[ -f "$_cxx_log" ]]; then cat "$_cxx_log" >&2; fi
+  fi
+  rm -f "$_cxx_log"
+  if [[ "$_cxx_status" -ne 0 ]]; then
+    STAGE_FAILED=1
+    STAGE_RESULTS+=("check-cxx-style: FAILED (exit ${_cxx_status}, ${_cxx_elapsed}s)")
+    echo "---- check-cxx-style: FAILED (exit ${_cxx_status}, ${_cxx_elapsed}s) ----" >&2
+  else
+    STAGE_RESULTS+=("check-cxx-style: ok (${_cxx_elapsed}s)")
+    echo "---- check-cxx-style: ok (${_cxx_elapsed}s) ----"
+  fi
+  if [[ -n "${_fuzz_pid:-}" ]]; then
+    wait "$_fuzz_pid" 2>/dev/null || true
+    untrack_bg_pid "$_fuzz_pid"
+    _fuzz_st=1
+    _fuzz_el=0
+    if [[ -f "$_fuzz_meta" ]]; then
+      read -r _fuzz_st _fuzz_el <"$_fuzz_meta"
+    fi
+    if [[ "$_fuzz_st" -ne 0 ]]; then
+      STAGE_FAILED=1
+      STAGE_RESULTS+=("fuzz-parsers-smoke: FAILED (exit ${_fuzz_st}, ${_fuzz_el}s)")
+      echo "---- fuzz-parsers-smoke: FAILED (exit ${_fuzz_st}, ${_fuzz_el}s) ----" >&2
+      if [[ -f "$_fuzz_log" ]]; then cat "$_fuzz_log" >&2; fi
+    else
+      STAGE_RESULTS+=("fuzz-parsers-smoke: ok (${_fuzz_el}s)")
+      echo "---- fuzz-parsers-smoke: ok (${_fuzz_el}s) ----"
+    fi
+    rm -f "$_fuzz_log" "$_fuzz_meta"
+  fi
+  if [[ -f "$_native_meta" ]]; then
+    read -r _native_status _native_elapsed <"$_native_meta"
+  fi
+  rm -f "$_native_meta"
   if [[ "$_native_status" -ne 0 || "${QUANTAP_TEST_VERBOSE:-0}" == "1" ]]; then
     echo "---- run-native-cpp-tests (background log) ----" >&2
-    cat "$_native_log" >&2
+    if [[ -f "$_native_log" ]]; then cat "$_native_log" >&2; fi
   fi
   rm -f "$_native_log"
   if [[ "$_native_status" -ne 0 ]]; then
@@ -565,18 +740,17 @@ elif [[ "$OVERLAP_CXX" -eq 1 ]]; then
     STAGE_RESULTS+=("run-native-cpp-tests: ok (${_native_elapsed}s)")
     echo "---- run-native-cpp-tests: ok (${_native_elapsed}s) ----"
   fi
-  if [[ "$_cxx_status" -ne 0 || "${QUANTAP_TEST_VERBOSE:-0}" == "1" ]]; then
-    echo "---- check-cxx-style (background log) ----" >&2
-    cat "$_cxx_log" >&2
-  fi
-  rm -f "$_cxx_log"
-  if [[ "$_cxx_status" -ne 0 ]]; then
-    STAGE_FAILED=1
-    STAGE_RESULTS+=("check-cxx-style: FAILED (exit ${_cxx_status}, ${_cxx_elapsed}s)")
-    echo "---- check-cxx-style: FAILED (exit ${_cxx_status}, ${_cxx_elapsed}s) ----" >&2
-  else
-    STAGE_RESULTS+=("check-cxx-style: ok (${_cxx_elapsed}s)")
-    echo "---- check-cxx-style: ok (${_cxx_elapsed}s) ----"
+  fail_fast_exit
+  set -u
+  if [[ "$_bft_st" -eq 0 ]]; then
+    quantap_wait_for_stage 1 "xcodebuild test" || true
+    _xcode_test_jobs="$(quantap_jobs_for "$QUANTAP_XCODE_MB_PER_JOB")"
+    if [[ "$_xcode_test_jobs" -lt 1 ]]; then
+      _xcode_test_jobs=1
+    fi
+    quantap_report_width "xcodebuild test" "${_xcode_test_jobs} jobs (cxx-style already finished; no overlap reserve)"
+    QUANTAP_XCODEBUILD_JOBS="$_xcode_test_jobs" run_xcodebuild_action test-without-building "xcodebuild test"
+    fail_fast_exit
   fi
   echo "---- run-native-deadline-tests: after the other stages ----"
   _dt0="$(date +%s)"

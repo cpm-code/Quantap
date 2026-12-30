@@ -1,5 +1,6 @@
 #pragma clang fp contract(off)
 #include "PCMRateConverterInternal.hpp"
+#include <arm_neon.h>
 #include <memory>
 #include "AudioDeadlineShared.h"
 #include <Accelerate/Accelerate.h>
@@ -145,14 +146,27 @@ int quantap_ir_resample(const double* in, int inCount, double inRate, double out
     const int idealLead = (int)std::ceil((double)h / step);
     const int coreOut = std::max(1, (int)std::ceil((double)inCount / step));
     const int lead = std::min(idealLead, std::max(0, outCount - coreOut));
+    int startOut = 0;
+    if (coreOut > outCount) {
+        int peakIn = 0;
+        double peakMag = -1.0;
+        for (int i = 0; i < inCount; ++i) {
+            const double a = std::fabs(in[i]);
+            if (a > peakMag) {
+                peakMag = a;
+                peakIn = i;
+            }
+        }
+        const int peakOut = (int)std::llround((double)peakIn / step);
+        startOut = std::clamp(peakOut - outCount / 2, 0, coreOut - outCount);
+    }
     // Zero history on both sides (2*h left pad preserves t < 0 pre-roll for causal IRs).
     const size_t paddedLen = (size_t)inCount + (size_t)m + (size_t)h + 2;
-    thread_local std::vector<double> padded;
-    padded.assign(paddedLen, 0.0);
+    std::vector<double> padded(paddedLen, 0.0);
     std::memcpy(padded.data() + 2 * h, in, (size_t)inCount * sizeof(double));
     const double* t = table->table.data();
     for (int j = 0; j < outCount; j++) {
-        double position = (double)(j - lead) * step;
+        double position = (double)(j + startOut - lead) * step;
         int n0 = (int)std::floor(position);
         int idx = n0 + h;
         if (idx < 0) {
@@ -169,11 +183,29 @@ int quantap_ir_resample(const double* in, int inCount, double inRate, double out
         if (pi < 0) pi = 0;
         double w0, w1, w2, w3;
         quantap_src_lagrange_weights(q - (double)pi, &w0, &w1, &w2, &w3);
-        const double* base = t + (size_t)pi * (size_t)m;
+        const double* b0 = t + (size_t)pi * (size_t)m;
+        const double* b1 = b0 + m;
+        const double* b2 = b0 + 2 * m;
+        const double* b3 = b0 + 3 * m;
         const double* x = padded.data() + idx;
-        double y = 0;
-        for (int k = 0; k < m; k++) {
-            double c = w0 * base[k] + w1 * base[k + m] + w2 * base[k + 2 * m] + w3 * base[k + 3 * m];
+        const float64x2_t vw0 = vdupq_n_f64(w0);
+        const float64x2_t vw1 = vdupq_n_f64(w1);
+        const float64x2_t vw2 = vdupq_n_f64(w2);
+        const float64x2_t vw3 = vdupq_n_f64(w3);
+        float64x2_t vy = vdupq_n_f64(0.0);
+        int k = 0;
+        for (; k + 2 <= m; k += 2) {
+            const float64x2_t c01 = vaddq_f64(
+                vmulq_f64(vw0, vld1q_f64(b0 + k)),
+                vmulq_f64(vw1, vld1q_f64(b1 + k)));
+            const float64x2_t c23 = vaddq_f64(
+                vmulq_f64(vw2, vld1q_f64(b2 + k)),
+                vmulq_f64(vw3, vld1q_f64(b3 + k)));
+            vy = vaddq_f64(vy, vmulq_f64(vaddq_f64(c01, c23), vld1q_f64(x + k)));
+        }
+        double y = vgetq_lane_f64(vy, 0) + vgetq_lane_f64(vy, 1);
+        for (; k < m; k++) {
+            double c = w0 * b0[k] + w1 * b1[k] + w2 * b2[k] + w3 * b3[k];
             y += c * x[k];
         }
         // The kernel has unity passband gain for signals; an IR sampled at

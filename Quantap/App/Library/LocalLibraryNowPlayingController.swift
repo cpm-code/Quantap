@@ -37,22 +37,39 @@ protocol NowPlayingBackend: AnyObject {
     func clear()
 }
 
+enum NowPlayingArtworkEquality {
+    /// Fast-path O(1) identity check on shared copy-on-write `Data` backing before byte comparison.
+    nonisolated static func isEqual(_ lhs: Data?, _ rhs: Data?) -> Bool {
+        switch (lhs, rhs) {
+        case (.none, .none):
+            return true
+        case (.some(let a), .some(let b)):
+            guard a.count == b.count else { return false }
+            if a.isEmpty { return true }
+            let sameBuffer = a.withUnsafeBytes { aPtr in
+                b.withUnsafeBytes { bPtr in
+                    aPtr.baseAddress == bPtr.baseAddress
+                }
+            }
+            return sameBuffer || a == b
+        default:
+            return false
+        }
+    }
+}
+
 enum OffMainArtworkDecoder {
     nonisolated static func decodeCGImage(data: Data, maxPixelSize: Int) async -> CGImage? {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
-                guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
-                    continuation.resume(returning: nil)
-                    return
-                }
-                let options: [CFString: Any] = [
-                    kCGImageSourceCreateThumbnailFromImageAlways: true,
-                    kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceShouldCacheImmediately: true,
-                    kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
-                ]
-                let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-                    ?? CGImageSourceCreateImageAtIndex(source, 0, nil)
+                let cgImage = LocalLibraryAlbumArtCache.downsample(data: data, maxPixelSize: maxPixelSize)
+                    ?? {
+                        let opts: [CFString: Any] = [kCGImageSourceShouldCache: false]
+                        guard let source = CGImageSourceCreateWithData(data as CFData, opts as CFDictionary) else {
+                            return nil
+                        }
+                        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+                    }()
                 continuation.resume(returning: cgImage)
             }
         }
@@ -67,6 +84,7 @@ final class SystemNowPlayingBackend: NowPlayingBackend {
     private var pendingArtworkData: Data?
     private var artworkDecodeTask: Task<Void, Never>?
     private var lastSnapshot: NowPlayingSnapshot?
+    private var lastSnapshotAt: Date?
 
     func activate(handler: @escaping @MainActor (NowPlayingRemoteAction) -> Bool) {
         deactivate()
@@ -111,6 +129,7 @@ final class SystemNowPlayingBackend: NowPlayingBackend {
 
     func publish(_ snapshot: NowPlayingSnapshot) {
         lastSnapshot = snapshot
+        lastSnapshotAt = Date()
         let center = MPRemoteCommandCenter.shared()
         center.nextTrackCommand.isEnabled = snapshot.canPlayNext
         center.previousTrackCommand.isEnabled = snapshot.canPlayPrevious
@@ -141,6 +160,7 @@ final class SystemNowPlayingBackend: NowPlayingBackend {
         artworkDecodeTask = nil
         pendingArtworkData = nil
         lastSnapshot = nil
+        lastSnapshotAt = nil
         cachedArtworkData = nil
         cachedArtwork = nil
         let infoCenter = MPNowPlayingInfoCenter.default()
@@ -157,27 +177,38 @@ final class SystemNowPlayingBackend: NowPlayingBackend {
             cachedArtwork = nil
             return nil
         }
-        if data == cachedArtworkData, let cachedArtwork {
+        if NowPlayingArtworkEquality.isEqual(data, cachedArtworkData) {
             return cachedArtwork
         }
-        if data != pendingArtworkData {
+        if !NowPlayingArtworkEquality.isEqual(data, pendingArtworkData) {
             artworkDecodeTask?.cancel()
             pendingArtworkData = data
             artworkDecodeTask = Task { @MainActor [weak self] in
                 let cgImage = await OffMainArtworkDecoder.decodeCGImage(data: data, maxPixelSize: 600)
-                guard let self, !Task.isCancelled, pendingArtworkData == data else { return }
+                guard let self, !Task.isCancelled, NowPlayingArtworkEquality.isEqual(pendingArtworkData, data) else {
+                    return
+                }
                 pendingArtworkData = nil
                 artworkDecodeTask = nil
                 guard let cgImage else {
-                    cachedArtworkData = nil
+                    cachedArtworkData = data
                     cachedArtwork = nil
                     return
                 }
-                let img = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
-                let artwork = MPMediaItemArtwork(boundsSize: img.size) { _ in img }
+                let size = NSSize(width: cgImage.width, height: cgImage.height)
+                let artwork = MPMediaItemArtwork(boundsSize: size) { _ in
+                    NSImage(cgImage: cgImage, size: size)
+                }
                 cachedArtworkData = data
                 cachedArtwork = artwork
-                if let snap = lastSnapshot, snap.artworkData == data {
+                if var snap = lastSnapshot, NowPlayingArtworkEquality.isEqual(snap.artworkData, data) {
+                    if let at = lastSnapshotAt, snap.isPlaying, !snap.isPaused, snap.playbackRate > 0 {
+                        let dt = max(0, Date().timeIntervalSince(at))
+                        let advanced = snap.elapsedSeconds + dt * snap.playbackRate
+                        snap.elapsedSeconds = snap.durationSeconds > 0
+                            ? min(advanced, snap.durationSeconds)
+                            : advanced
+                    }
                     publish(snap)
                 }
             }
@@ -267,7 +298,7 @@ final class LocalLibraryNowPlayingController {
               prev.isPaused == next.isPaused,
               prev.canPlayNext == next.canPlayNext,
               prev.canPlayPrevious == next.canPlayPrevious,
-              prev.artworkData == next.artworkData,
+              NowPlayingArtworkEquality.isEqual(prev.artworkData, next.artworkData),
               abs(prev.durationSeconds - next.durationSeconds) < 0.5
         else {
             return false

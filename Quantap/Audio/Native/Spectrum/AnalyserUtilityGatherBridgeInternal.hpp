@@ -324,3 +324,17 @@ void appendSoloHop(const HopGates& gates, SpectrumPumpGatherState* state, HopBui
 void appendTapHop(const HopGates& gates, SpectrumPumpGatherState* state, HopBuild* build);
 
 } // namespace SpectrumPumpGather
+
+namespace VUMeterGather {
+
+void alignOutGain(
+    QuantapVUMeterStore* store,
+    uint64_t nowNs,
+    uint64_t delayNs,
+    int active,
+    float inL,
+    float inR,
+    float* outL,
+    float* outR);
+
+} // namespace VUMeterGather

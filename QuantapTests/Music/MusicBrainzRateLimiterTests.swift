@@ -163,6 +163,49 @@ struct MusicBrainzRateLimiterTests {
         #expect(calls.value == 0)
     }
 
+    @Test func concurrent503RetriesSerializeThroughSharedSlot() async {
+        let clock = FakeClock()
+        let limiter = MusicBrainzRateLimiter(
+            minSpacingSeconds: 1.0,
+            now: { clock.now() },
+            sleep: { duration in
+                clock.sleep(duration)
+                await Task.yield()
+            }
+        )
+        let calls = CallCounter()
+
+        let results = await withTaskGroup(of: Int.self) { group in
+            for _ in 0..<2 {
+                group.addTask {
+                    let attempt = CallCounter()
+                    let resp = await limiter.fetch(Self.sampleRequest) { _ in
+                        _ = calls.next()
+                        if attempt.next() == 1 {
+                            await Task.yield()
+                            return MusicInsightHTTP(status: 503, body: Data(), retryAfter: "3")
+                        }
+                        return MusicInsightHTTP(status: 200, body: Data("ok".utf8))
+                    }
+                    return resp.status
+                }
+            }
+            var out: [Int] = []
+            for await status in group {
+                out.append(status)
+            }
+            return out
+        }
+
+        #expect(results == [200, 200])
+        #expect(calls.value == 4)
+        // Both retries acquire serialized slots rather than bursting simultaneously after a single Retry-After sleep.
+        let sleeps = clock.recordedSleeps()
+        #expect(sleeps.count >= 3)
+        let total = sleeps.reduce(.zero) { $0 + $1 }
+        #expect(total >= .seconds(4))
+    }
+
     @Test func detectsMusicBrainzHosts() {
         #expect(MusicBrainzRateLimiter.isMusicBrainzURL(URL(string: "https://musicbrainz.org/ws/2/recording")))
         #expect(MusicBrainzRateLimiter.isMusicBrainzURL(URL(string: "https://beta.musicbrainz.org/ws/2/work")))

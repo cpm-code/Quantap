@@ -297,6 +297,28 @@ void quantap_pipe_mode_plan_commit_posts(
         return;
     }
     auto* control = static_cast<QuantapControl*>(work->control);
+    result->volumePosted = 0;
+    auto postVolume = [&]() {
+        if (result->volumePending == 0 || control == nullptr) {
+            return;
+        }
+        if (result->volumeNeedsUSBGate != 0 && quantap_grid_session_may_program_pipe_ready_usb_now() == 0) {
+            return;
+        }
+        (void)quantap_source_to_sink_bind_dac_control(control);
+        if (quantap_control_dac_set_volume(control, &result->volume) == 0) {
+            return;
+        }
+        result->volumePosted = 1;
+    };
+    // Lower DAC gain before post_session clears DSP attenuation when leaving DSP.
+    const bool lowerBeforeDisable =
+        result->volumePending != 0 &&
+        result->settingsCount > 0 &&
+        result->settings[result->settingsCount - 1].dspOn == 0;
+    if (lowerBeforeDisable) {
+        postVolume();
+    }
     for (int32_t i = 0; i < result->settingsCount; ++i) {
         const QuantapControlSessionPayload* payload = &result->settings[i];
         if (payload->dspOn != 0) {
@@ -308,16 +330,7 @@ void quantap_pipe_mode_plan_commit_posts(
             quantap_control_post_session(control, payload);
         }
     }
-    result->volumePosted = 0;
-    if (result->volumePending == 0 || control == nullptr) {
-        return;
+    if (!lowerBeforeDisable) {
+        postVolume();
     }
-    if (result->volumeNeedsUSBGate != 0 && quantap_grid_session_may_program_pipe_ready_usb_now() == 0) {
-        return;
-    }
-    (void)quantap_source_to_sink_bind_dac_control(control);
-    if (quantap_control_dac_set_volume(control, &result->volume) == 0) {
-        return;
-    }
-    result->volumePosted = 1;
 }

@@ -170,9 +170,6 @@ extension SessionLANController {
         var monitorEnabled = lanMonitorEnabled
         if syncPref(&monitorEnabled, profile.lanMonitorEnabled, key: StreamSession.lanMonitorEnabledKey) {
             setLANMonitorEnabledState(monitorEnabled)
-            if !profile.lanMonitorEnabled {
-                fadeOutAndReleaseLocalDACMonitor()
-            }
         }
         let mode = DSPMultiplierMode.clamped(profile.dspMultiplierMode)
         _ = syncPref(&session.dsp.upsampleMultiplierMode, mode, key: StreamSession.upsampleMultiplierModeKey, store: \.rawValue)
@@ -210,13 +207,18 @@ extension SessionLANController {
         session.log(.stream, "\(renderer.name) max PCM \(ceiling.maxDepth)-bit \(StreamFormat.rateLabel(for: ceiling.maxRate))")
     }
 
-    func leaveRemoteRendererUnpicked(previous: DLNARenderer?) {
+    func leaveRemoteRendererUnpicked(previous: DLNARenderer?, wasUsingDSPSoftVol: Bool? = nil) {
         guard let session else { return }
+        let priorDSPSoftVol = wasUsingDSPSoftVol ?? session.volume.usesDSPSoftwareVolume
         setSelectedRenderer(nil)
         session.output.cancelBindTask()
         session.output.playRemoteHTTPTask.cancel()
         session.transitions.cancel(lane: .remoteTransport)
         setDLNAStatus(.stopped)
+        session.volume.applyOutputVolume(
+            allowClientRestart: false,
+            alignHoldDelay: !priorDSPSoftVol && session.volume.usesDSPSoftwareVolume
+        )
         if !session.usesLocalDAC {
             fadeOutAndReleaseLocalDACMonitor()
         }
@@ -261,6 +263,7 @@ extension SessionLANController {
 
     private func scheduleRendererTransition(
         stopControlURL: URL? = nil,
+        applyBoundOutputProfile: Bool = false,
         applyProfileIntent: Bool = false,
         fadeOutLocalDAC: Bool = false
     ) {
@@ -279,6 +282,9 @@ extension SessionLANController {
             }
             await session.output.handshakeRendererCaps()
             guard session.output.armRendererURITask.isCurrent(token) else { return }
+            if applyBoundOutputProfile {
+                session.applySavedOutputProfileIfBound()
+            }
             if applyProfileIntent {
                 session.applyProfileDSPIntent()
             }
@@ -306,12 +312,16 @@ extension SessionLANController {
         }
         let profile = ensureRemoteRendererProfile(renderer)
         applyRemoteRendererProfileSettings(profile)
-        session.applySavedOutputProfileIfBound()
+        session.volume.applyOutputVolume(allowClientRestart: false)
+        if session.isPreview {
+            session.applySavedOutputProfileIfBound()
+        }
         if logOutput {
             session.log(.stream, "Output → \(renderer.name)")
         }
         scheduleRendererTransition(
             stopControlURL: previousHTTPStopControlURL(previous: previous, next: renderer),
+            applyBoundOutputProfile: !session.isPreview,
             applyProfileIntent: true,
             fadeOutLocalDAC: !session.usesLocalDAC
         )
@@ -319,23 +329,28 @@ extension SessionLANController {
 
     func setLANMonitorEnabled(_ on: Bool) {
         guard let session, lanMonitorEnabled != on else { return }
+        let priorDSPSoftVol = session.volume.usesDSPSoftwareVolume
         setLANMonitorEnabledState(on)
         if !session.isPreview {
             AppSettingsStore.defaults.set(on, forKey: StreamSession.lanMonitorEnabledKey)
         }
         updateSelectedRemoteRendererProfile { $0.lanMonitorEnabled = on }
-        session.pushLoudnessToLiveDSP()
+        session.volume.applyOutputVolume(
+            allowClientRestart: false,
+            alignHoldDelay: !priorDSPSoftVol && session.volume.usesDSPSoftwareVolume
+        )
         session.log(.stream, on
             ? "Remote monitor on — Local DAC on \(session.devices.monitorOutputName)"
             : "Remote monitor off — HTTP only, Local DAC released")
         scheduleRendererTransition(fadeOutLocalDAC: !on)
     }
 
-    func selectRenderer(_ renderer: DLNARenderer) {
+    func selectRenderer(_ renderer: DLNARenderer, wasUsingDSPSoftVol: Bool? = nil) {
         guard let session, selectedRenderer?.id != renderer.id else {
             if renderer.isRemoteRenderer { loadRemoteRendererCeilingChoices() }
             return
         }
+        let priorDSPSoftVol = wasUsingDSPSoftVol ?? session.volume.usesDSPSoftwareVolume
         let previous = selectedRenderer
         if renderer.isRemoteRenderer {
             adoptRemoteRenderer(renderer, previous: previous, logOutput: true)
@@ -344,12 +359,20 @@ extension SessionLANController {
         setSelectedRenderer(renderer)
         if renderer.isLocalDAC {
             setDLNAStatus(.stopped)
+        }
+        let shouldApplyBoundProfile = renderer.isLocalDAC || renderer.isLocalRenderer
+        session.volume.applyOutputVolume(
+            allowClientRestart: false,
+            alignHoldDelay: !priorDSPSoftVol && session.volume.usesDSPSoftwareVolume
+        )
+        if session.isPreview, shouldApplyBoundProfile {
             session.applySavedOutputProfileIfBound()
         }
         loadRemoteRendererCeilingChoices()
         session.log(.stream, "Output → \(renderer.name)")
         scheduleRendererTransition(
             stopControlURL: previousHTTPStopControlURL(previous: previous, next: renderer),
+            applyBoundOutputProfile: !session.isPreview && shouldApplyBoundProfile,
             fadeOutLocalDAC: !session.usesLocalDAC
         )
     }

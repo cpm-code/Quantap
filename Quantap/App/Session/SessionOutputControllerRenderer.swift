@@ -18,8 +18,9 @@ enum LocalRendererPlay {
 }
 
 extension SessionOutputController {
-    func handshakeRendererCaps() async {
-        guard let session else { return }
+    @discardableResult
+    func handshakeRendererCaps() async -> Bool {
+        guard let session else { return false }
         capsHandshakeGeneration &+= 1
         let gen = capsHandshakeGeneration
         let dacID = session.devices.selectedMonitorID
@@ -43,9 +44,9 @@ extension SessionOutputController {
             dac = await runDetachedCancellable(priority: .userInitiated) {
                 HALAudioDevice.capabilities(of: dacID)
             }
-            guard stillValid() else { return }
+            guard stillValid() else { return false }
         }
-        guard let session = self.session else { return }
+        guard let session = self.session else { return false }
         session.devices.dacCaps = dac
 
         var advertised = RendererCapabilities.unknown
@@ -60,17 +61,17 @@ extension SessionOutputController {
             } else {
                 do {
                     advertised = try await ConnectionManager.getProtocolInfo(controlURL: cm)
-                    guard stillValid(), let session = self.session else { return }
+                    guard stillValid(), let session = self.session else { return false }
                     session.lan.remoteCapsRendererID = targetRendererID
                 } catch {
-                    guard stillValid(), !(error is CancellationError), let session = self.session else { return }
+                    guard stillValid(), !(error is CancellationError), let session = self.session else { return false }
                     session.log(.stream, "GetProtocolInfo failed: \(error.localizedDescription) — caps unknown, reconcile uses ceiling or profile")
                 }
             }
         } else {
             session.lan.remoteCapsRendererID = nil
         }
-        guard stillValid(), let session = self.session else { return }
+        guard stillValid(), let session = self.session else { return false }
         session.lan.advertisedRemoteCaps = advertised
         if let ceiling = session.lan.ceilingForSelectedRemoteRenderer() {
             session.lan.remoteCaps = ceiling.capabilities
@@ -104,6 +105,7 @@ extension SessionOutputController {
         }
         session.log(.stream, ceiling.publishLine)
         session.log(.stream, "Endpoint \(ceiling.ownerLabel) \(pipe.detailLabel) · Local DAC \(dac.isUnknown ? "—" : dac.detailLabel)")
+        return true
     }
 
     func rendererConnectionManagerURL() -> URL? {
@@ -119,18 +121,40 @@ extension SessionOutputController {
 
     func setOutputMode(_ mode: OutputMode) {
         guard let session, mode != session.lan.outputMode else { return }
+        let wasUsingDSPSoftVol = session.volume.usesDSPSoftwareVolume
         session.lan.setOutputModeState(mode)
-        session.pushLoudnessToLiveDSP()
         switch mode {
         case .localDAC:
-            session.lan.selectRenderer(.localDAC)
+            if session.lan.selectedRenderer?.id == DLNARenderer.localDAC.id {
+                session.volume.applyOutputVolume(
+                    allowClientRestart: false,
+                    alignHoldDelay: !wasUsingDSPSoftVol && session.volume.usesDSPSoftwareVolume
+                )
+            } else {
+                session.lan.selectRenderer(.localDAC, wasUsingDSPSoftVol: wasUsingDSPSoftVol)
+            }
         case .localRenderer:
-            session.lan.selectRenderer(session.localRenderer.device ?? .localRenderer)
+            let target = session.localRenderer.device ?? .localRenderer
+            if session.lan.selectedRenderer?.id == target.id {
+                session.volume.applyOutputVolume(
+                    allowClientRestart: false,
+                    alignHoldDelay: !wasUsingDSPSoftVol && session.volume.usesDSPSoftwareVolume
+                )
+            } else {
+                session.lan.selectRenderer(target, wasUsingDSPSoftVol: wasUsingDSPSoftVol)
+            }
         case .remoteRenderer:
             if let stored = AppSettingsStore.defaults.string(forKey: StreamSession.lastRemoteRendererProfileKey),
                let match = session.remoteRenderers.last(where: { $0.matchesRemoteProfileKey(stored) }) {
                 session.lan.retargetRemoteRendererProfile(fromKey: stored, to: match)
-                session.lan.selectRenderer(match)
+                if session.lan.selectedRenderer?.id == match.id {
+                    session.volume.applyOutputVolume(
+                        allowClientRestart: false,
+                        alignHoldDelay: !wasUsingDSPSoftVol && session.volume.usesDSPSoftwareVolume
+                    )
+                } else {
+                    session.lan.selectRenderer(match, wasUsingDSPSoftVol: wasUsingDSPSoftVol)
+                }
             } else {
                 session.log(
                     .stream,
@@ -139,7 +163,7 @@ extension SessionOutputController {
                         : "Output → Remote renderer — Pick a renderer"
                 )
                 let previous = session.lan.selectedRenderer
-                session.lan.leaveRemoteRendererUnpicked(previous: previous)
+                session.lan.leaveRemoteRendererUnpicked(previous: previous, wasUsingDSPSoftVol: wasUsingDSPSoftVol)
             }
         @unknown default:
             break

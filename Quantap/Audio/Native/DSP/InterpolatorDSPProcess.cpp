@@ -2,9 +2,149 @@
 #include "InterpolatorDSP.h"
 #include "UpsamplerDSPDesignInternal.hpp"
 #include <algorithm>
+#include <arm_neon.h>
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
+
+namespace {
+
+template <bool FirstPart>
+inline void applyPartitionedPhase4Neon(
+    const double* xRe,
+    const double* xIm,
+    const double* kernelRe,
+    const double* kernelIm,
+    double* accReBase,
+    double* accImBase,
+    size_t specStride,
+    int tileLen) {
+    const double* h0r = kernelRe;
+    const double* h0i = kernelIm;
+    const double* h1r = kernelRe + tileLen;
+    const double* h1i = kernelIm + tileLen;
+    const double* h2r = kernelRe + static_cast<size_t>(tileLen) * 2;
+    const double* h2i = kernelIm + static_cast<size_t>(tileLen) * 2;
+    const double* h3r = kernelRe + static_cast<size_t>(tileLen) * 3;
+    const double* h3i = kernelIm + static_cast<size_t>(tileLen) * 3;
+
+    double* a0r = accReBase;
+    double* a0i = accImBase;
+    double* a1r = accReBase + specStride;
+    double* a1i = accImBase + specStride;
+    double* a2r = accReBase + specStride * 2;
+    double* a2i = accImBase + specStride * 2;
+    double* a3r = accReBase + specStride * 3;
+    double* a3i = accImBase + specStride * 3;
+
+    int k = 0;
+    for (; k + 2 <= tileLen; k += 2) {
+        const float64x2_t xr = vld1q_f64(xRe + k);
+        const float64x2_t xi = vld1q_f64(xIm + k);
+        if constexpr (FirstPart) {
+            const float64x2_t k0r = vld1q_f64(h0r + k);
+            const float64x2_t k0i = vld1q_f64(h0i + k);
+            vst1q_f64(a0r + k, vfmsq_f64(vmulq_f64(xr, k0r), xi, k0i));
+            vst1q_f64(a0i + k, vfmaq_f64(vmulq_f64(xr, k0i), xi, k0r));
+
+            const float64x2_t k1r = vld1q_f64(h1r + k);
+            const float64x2_t k1i = vld1q_f64(h1i + k);
+            vst1q_f64(a1r + k, vfmsq_f64(vmulq_f64(xr, k1r), xi, k1i));
+            vst1q_f64(a1i + k, vfmaq_f64(vmulq_f64(xr, k1i), xi, k1r));
+
+            const float64x2_t k2r = vld1q_f64(h2r + k);
+            const float64x2_t k2i = vld1q_f64(h2i + k);
+            vst1q_f64(a2r + k, vfmsq_f64(vmulq_f64(xr, k2r), xi, k2i));
+            vst1q_f64(a2i + k, vfmaq_f64(vmulq_f64(xr, k2i), xi, k2r));
+
+            const float64x2_t k3r = vld1q_f64(h3r + k);
+            const float64x2_t k3i = vld1q_f64(h3i + k);
+            vst1q_f64(a3r + k, vfmsq_f64(vmulq_f64(xr, k3r), xi, k3i));
+            vst1q_f64(a3i + k, vfmaq_f64(vmulq_f64(xr, k3i), xi, k3r));
+        } else {
+            const float64x2_t k0r = vld1q_f64(h0r + k);
+            const float64x2_t k0i = vld1q_f64(h0i + k);
+            vst1q_f64(a0r + k, vfmsq_f64(vfmaq_f64(vld1q_f64(a0r + k), xr, k0r), xi, k0i));
+            vst1q_f64(a0i + k, vfmaq_f64(vfmaq_f64(vld1q_f64(a0i + k), xr, k0i), xi, k0r));
+
+            const float64x2_t k1r = vld1q_f64(h1r + k);
+            const float64x2_t k1i = vld1q_f64(h1i + k);
+            vst1q_f64(a1r + k, vfmsq_f64(vfmaq_f64(vld1q_f64(a1r + k), xr, k1r), xi, k1i));
+            vst1q_f64(a1i + k, vfmaq_f64(vfmaq_f64(vld1q_f64(a1i + k), xr, k1i), xi, k1r));
+
+            const float64x2_t k2r = vld1q_f64(h2r + k);
+            const float64x2_t k2i = vld1q_f64(h2i + k);
+            vst1q_f64(a2r + k, vfmsq_f64(vfmaq_f64(vld1q_f64(a2r + k), xr, k2r), xi, k2i));
+            vst1q_f64(a2i + k, vfmaq_f64(vfmaq_f64(vld1q_f64(a2i + k), xr, k2i), xi, k2r));
+
+            const float64x2_t k3r = vld1q_f64(h3r + k);
+            const float64x2_t k3i = vld1q_f64(h3i + k);
+            vst1q_f64(a3r + k, vfmsq_f64(vfmaq_f64(vld1q_f64(a3r + k), xr, k3r), xi, k3i));
+            vst1q_f64(a3i + k, vfmaq_f64(vfmaq_f64(vld1q_f64(a3i + k), xr, k3i), xi, k3r));
+        }
+    }
+    if (k < tileLen) {
+        const double xr = xRe[k];
+        const double xi = xIm[k];
+        if constexpr (FirstPart) {
+            a0r[k] = xr * h0r[k] - xi * h0i[k];
+            a0i[k] = xr * h0i[k] + xi * h0r[k];
+            a1r[k] = xr * h1r[k] - xi * h1i[k];
+            a1i[k] = xr * h1i[k] + xi * h1r[k];
+            a2r[k] = xr * h2r[k] - xi * h2i[k];
+            a2i[k] = xr * h2i[k] + xi * h2r[k];
+            a3r[k] = xr * h3r[k] - xi * h3i[k];
+            a3i[k] = xr * h3i[k] + xi * h3r[k];
+        } else {
+            a0r[k] += xr * h0r[k] - xi * h0i[k];
+            a0i[k] += xr * h0i[k] + xi * h0r[k];
+            a1r[k] += xr * h1r[k] - xi * h1i[k];
+            a1i[k] += xr * h1i[k] + xi * h1r[k];
+            a2r[k] += xr * h2r[k] - xi * h2i[k];
+            a2i[k] += xr * h2i[k] + xi * h2r[k];
+            a3r[k] += xr * h3r[k] - xi * h3i[k];
+            a3i[k] += xr * h3i[k] + xi * h3r[k];
+        }
+    }
+}
+
+template <bool FirstPart>
+inline void applyPartitionedPhase1Neon(
+    const double* xRe,
+    const double* xIm,
+    const double* hRe,
+    const double* hIm,
+    double* aRe,
+    double* aIm,
+    int tileLen) {
+    int k = 0;
+    for (; k + 2 <= tileLen; k += 2) {
+        const float64x2_t xr = vld1q_f64(xRe + k);
+        const float64x2_t xi = vld1q_f64(xIm + k);
+        const float64x2_t kr = vld1q_f64(hRe + k);
+        const float64x2_t ki = vld1q_f64(hIm + k);
+        if constexpr (FirstPart) {
+            vst1q_f64(aRe + k, vfmsq_f64(vmulq_f64(xr, kr), xi, ki));
+            vst1q_f64(aIm + k, vfmaq_f64(vmulq_f64(xr, ki), xi, kr));
+        } else {
+            vst1q_f64(aRe + k, vfmsq_f64(vfmaq_f64(vld1q_f64(aRe + k), xr, kr), xi, ki));
+            vst1q_f64(aIm + k, vfmaq_f64(vfmaq_f64(vld1q_f64(aIm + k), xr, ki), xi, kr));
+        }
+    }
+    if (k < tileLen) {
+        const double xr = xRe[k];
+        const double xi = xIm[k];
+        if constexpr (FirstPart) {
+            aRe[k] = xr * hRe[k] - xi * hIm[k];
+            aIm[k] = xr * hIm[k] + xi * hRe[k];
+        } else {
+            aRe[k] += xr * hRe[k] - xi * hIm[k];
+            aIm[k] += xr * hIm[k] + xi * hRe[k];
+        }
+    }
+}
+
+} // namespace
 
 void InterpolatorDSP::process(const double* inAudio, double* outAudio) {
     if (mPartitioned) {
@@ -17,7 +157,7 @@ void InterpolatorDSP::process(const double* inAudio, double* outAudio) {
 void InterpolatorDSP::processDual(const double* inAudio, double* outA, double* outB) {
     if (mPartitioned) {
         fftInputPartitioned(inAudio);
-        if (mKernelBank) {
+        if (mKernelBank && outA != nullptr) {
             applyPartitioned(*mKernelBank, mOlaTail.data(), outA);
         } else if (outA != nullptr) {
             std::fill_n(outA, static_cast<size_t>(mInputBlock) * static_cast<size_t>(mL), 0.0);
@@ -107,39 +247,81 @@ void InterpolatorDSP::applyPartitioned(
 
     for (int k0 = 0; k0 < half; k0 += T) {
         const int tileLen = std::min(T, half - k0);
-        const vDSP_Length vLen = static_cast<vDSP_Length>(tileLen);
         const size_t tileBase = static_cast<size_t>(k0) * static_cast<size_t>(P) * static_cast<size_t>(mL);
         for (int p = 0; p < P; ++p) {
             int src = mFdlHead - p;
             if (src < 0) {
                 src += P;
             }
-            DSPDoubleSplitComplex xp{
-                mFdlRe.data() + static_cast<size_t>(src) * specStride + k0,
-                mFdlIm.data() + static_cast<size_t>(src) * specStride + k0};
-            const double xDC = xp.realp[0];
-            const double xNyq = xp.imagp[0];
+            const double* xRe = mFdlRe.data() + static_cast<size_t>(src) * specStride + k0;
+            const double* xIm = mFdlIm.data() + static_cast<size_t>(src) * specStride + k0;
+            const double xDC = xRe[0];
+            const double xNyq = xIm[0];
             const size_t partBase =
                 tileBase + static_cast<size_t>(p) * static_cast<size_t>(mL) * static_cast<size_t>(tileLen);
-            for (int phase = 0; phase < mL; ++phase) {
-                const size_t spec = partBase + static_cast<size_t>(phase) * static_cast<size_t>(tileLen);
-                DSPDoubleSplitComplex hp{
-                    const_cast<double*>(kernelRe) + spec,
-                    const_cast<double*>(kernelIm) + spec};
-                DSPDoubleSplitComplex acc{
-                    mAccRe.data() + static_cast<size_t>(phase) * specStride + k0,
-                    mAccIm.data() + static_cast<size_t>(phase) * specStride + k0};
-                if (p == 0) {
-                    vDSP_zvmulD(&xp, 1, &hp, 1, &acc, 1, vLen, 1);
+            int phase = 0;
+            if (p == 0) {
+                for (; phase + 4 <= mL; phase += 4) {
+                    const size_t spec = partBase + static_cast<size_t>(phase) * static_cast<size_t>(tileLen);
+                    const double* kRe = kernelRe + spec;
+                    const double* kIm = kernelIm + spec;
+                    applyPartitionedPhase4Neon<true>(
+                        xRe, xIm, kRe, kIm,
+                        mAccRe.data() + static_cast<size_t>(phase) * specStride + k0,
+                        mAccIm.data() + static_cast<size_t>(phase) * specStride + k0,
+                        specStride, tileLen);
                     if (k0 == 0) {
-                        accDC[phase] = xDC * hp.realp[0];
-                        accNyq[phase] = xNyq * hp.imagp[0];
+                        for (int j = 0; j < 4; ++j) {
+                            const size_t jOff = static_cast<size_t>(j) * static_cast<size_t>(tileLen);
+                            accDC[phase + j] = xDC * kRe[jOff];
+                            accNyq[phase + j] = xNyq * kIm[jOff];
+                        }
                     }
-                } else {
-                    vDSP_zvmaD(&xp, 1, &hp, 1, &acc, 1, &acc, 1, vLen);
+                }
+                for (; phase < mL; ++phase) {
+                    const size_t spec = partBase + static_cast<size_t>(phase) * static_cast<size_t>(tileLen);
+                    const double* kRe = kernelRe + spec;
+                    const double* kIm = kernelIm + spec;
+                    applyPartitionedPhase1Neon<true>(
+                        xRe, xIm, kRe, kIm,
+                        mAccRe.data() + static_cast<size_t>(phase) * specStride + k0,
+                        mAccIm.data() + static_cast<size_t>(phase) * specStride + k0,
+                        tileLen);
                     if (k0 == 0) {
-                        accDC[phase] += xDC * hp.realp[0];
-                        accNyq[phase] += xNyq * hp.imagp[0];
+                        accDC[phase] = xDC * kRe[0];
+                        accNyq[phase] = xNyq * kIm[0];
+                    }
+                }
+            } else {
+                for (; phase + 4 <= mL; phase += 4) {
+                    const size_t spec = partBase + static_cast<size_t>(phase) * static_cast<size_t>(tileLen);
+                    const double* kRe = kernelRe + spec;
+                    const double* kIm = kernelIm + spec;
+                    applyPartitionedPhase4Neon<false>(
+                        xRe, xIm, kRe, kIm,
+                        mAccRe.data() + static_cast<size_t>(phase) * specStride + k0,
+                        mAccIm.data() + static_cast<size_t>(phase) * specStride + k0,
+                        specStride, tileLen);
+                    if (k0 == 0) {
+                        for (int j = 0; j < 4; ++j) {
+                            const size_t jOff = static_cast<size_t>(j) * static_cast<size_t>(tileLen);
+                            accDC[phase + j] += xDC * kRe[jOff];
+                            accNyq[phase + j] += xNyq * kIm[jOff];
+                        }
+                    }
+                }
+                for (; phase < mL; ++phase) {
+                    const size_t spec = partBase + static_cast<size_t>(phase) * static_cast<size_t>(tileLen);
+                    const double* kRe = kernelRe + spec;
+                    const double* kIm = kernelIm + spec;
+                    applyPartitionedPhase1Neon<false>(
+                        xRe, xIm, kRe, kIm,
+                        mAccRe.data() + static_cast<size_t>(phase) * specStride + k0,
+                        mAccIm.data() + static_cast<size_t>(phase) * specStride + k0,
+                        tileLen);
+                    if (k0 == 0) {
+                        accDC[phase] += xDC * kRe[0];
+                        accNyq[phase] += xNyq * kIm[0];
                     }
                 }
             }

@@ -311,6 +311,9 @@ extern "C" int32_t quantap_source_to_sink_copy_dsp_chrome(QuantapSourceToSinkDSP
     out->tonePeak = display.tonePeak;
     out->deltaPeak = display.deltaPeak;
     out->limitGain = display.limitGain;
+    out->outGainL = display.outGainL;
+    out->outGainR = display.outGainR;
+    out->outGainActive = display.outGainActive;
     out->limitTruePeakIn = display.limitTruePeakIn;
     out->limitOversampling = display.limitOversampling;
     out->limitDetectionRate = display.limitDetectionRate;

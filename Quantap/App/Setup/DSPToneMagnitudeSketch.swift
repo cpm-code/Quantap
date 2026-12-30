@@ -47,12 +47,17 @@ struct DSPToneMagnitudeSketch: View {
     var liveSpectrumOpacity: Double = 0.55
     var onSelectBand: (Int) -> Void
     var onDragBand: ((Int, DSPToneBand) -> Void)?
+    var allowGraphicDrag: Bool = false
+    var onDragGraphicNodes: (([(Int, Double)]) -> Void)?
 
     @Environment(\.dashboardPanelExpanded) private var panelExpanded
     @State private var dragIndex: Int? = nil
     @State private var dragStartBand: DSPToneBand? = nil
     @State private var dragStartQ: Double? = nil
     @State private var dragDidMove = false
+    @State private var lastGraphicDragIndex: Int? = nil
+    @State private var lastGraphicDragDb: Double? = nil
+    @State private var activeGraphicDragHUD: (hz: Double, db: Double)? = nil
     @State private var isOptionDrag = false
     @State private var playbackCache = MagnitudeTraceCache()
     @State private var previewCache = MagnitudeTraceCache()
@@ -117,11 +122,61 @@ struct DSPToneMagnitudeSketch: View {
                 dragStartQ = nil
                 dragDidMove = false
                 isOptionDrag = false
+                lastGraphicDragIndex = nil
+                lastGraphicDragDb = nil
+                activeGraphicDragHUD = nil
             }
     }
 
+    private func nearestGraphicNodeIndex(hz: Double) -> Int? {
+        guard !curve.graphicNodes.isEmpty else { return nil }
+        let targetLog = log(max(hz, 1.0))
+        var bestIdx = 0
+        var bestDist = Double.infinity
+        for (i, node) in curve.graphicNodes.enumerated() {
+            let dist = abs(log(max(node.hz, 1.0)) - targetLog)
+            if dist < bestDist {
+                bestDist = dist
+                bestIdx = i
+            }
+        }
+        return bestIdx
+    }
+
     private func handleBandDrag(value: DragGesture.Value, size: CGSize) {
-        guard !curve.usesGraphicEQ, !curve.usesConvolution else { return }
+        if curve.usesGraphicEQ {
+            guard allowGraphicDrag, !curve.graphicNodes.isEmpty, let onDragGraphicNodes else { return }
+            if !dragDidMove {
+                guard hypot(value.translation.width, value.translation.height) >= 3 else { return }
+                dragDidMove = true
+            }
+            let minHz = DSPToneBand.minHz
+            let maxHz = max(minHz + 1, nyquist)
+            let plot = DSPTonePlot(size: size, minHz: minHz, maxHz: maxHz)
+            let curX = min(max(value.location.x, plot.leftPad), plot.leftPad + plot.plotW)
+            let curY = min(max(value.location.y, plot.topPad), plot.topPad + plot.plotH)
+            let curHz = PlotLineCanvas.hz(atFraction: Double((curX - plot.leftPad) / max(plot.plotW, 1)), minHz: minHz, maxHz: maxHz)
+            let rawDb = PlotLineCanvas.db(atFraction: Double((curY - plot.topPad) / max(plot.plotH, 1)))
+            let curDb = min(max(rawDb - curve.trimDb, DSPToneBand.minGainDb), DSPToneBand.maxGainDb)
+            guard let curIdx = nearestGraphicNodeIndex(hz: curHz) else { return }
+            var updates: [(Int, Double)] = []
+            if let prevIdx = lastGraphicDragIndex, let prevDb = lastGraphicDragDb, prevIdx != curIdx {
+                let steps = abs(curIdx - prevIdx)
+                let dir = curIdx > prevIdx ? 1 : -1
+                for step in 0...steps {
+                    let t = Double(step) / Double(steps)
+                    updates.append((prevIdx + step * dir, prevDb + (curDb - prevDb) * t))
+                }
+            } else {
+                updates.append((curIdx, curDb))
+            }
+            lastGraphicDragIndex = curIdx
+            lastGraphicDragDb = curDb
+            activeGraphicDragHUD = (curve.graphicNodes[curIdx].hz, curDb)
+            onDragGraphicNodes(updates)
+            return
+        }
+        guard !curve.usesConvolution else { return }
         let minHz = DSPToneBand.minHz
         let maxHz = max(minHz + 1, nyquist)
         let plot = DSPTonePlot(size: size, minHz: minHz, maxHz: maxHz)
@@ -179,10 +234,18 @@ struct DSPToneMagnitudeSketch: View {
     private func bandResetTapGesture(size: CGSize) -> some Gesture {
         SpatialTapGesture(count: 2)
             .onEnded { value in
-                guard !curve.usesGraphicEQ, !curve.usesConvolution, let onDragBand else { return }
                 let minHz = DSPToneBand.minHz
                 let maxHz = max(minHz + 1, nyquist)
                 let plot = DSPTonePlot(size: size, minHz: minHz, maxHz: maxHz)
+                if curve.usesGraphicEQ {
+                    guard allowGraphicDrag, let onDragGraphicNodes else { return }
+                    let curX = min(max(value.location.x, plot.leftPad), plot.leftPad + plot.plotW)
+                    let curHz = PlotLineCanvas.hz(atFraction: Double((curX - plot.leftPad) / max(plot.plotW, 1)), minHz: minHz, maxHz: maxHz)
+                    guard let idx = nearestGraphicNodeIndex(hz: curHz) else { return }
+                    onDragGraphicNodes([(idx, 0.0)])
+                    return
+                }
+                guard !curve.usesConvolution, let onDragBand else { return }
                 let trace = resolvedMarkerTrace(minHz: minHz, maxHz: maxHz)
                 guard let index = plot.hitTest(value.location, bands: curve.bands, trace: trace),
                       curve.bands.indices.contains(index)
@@ -208,6 +271,8 @@ struct DSPToneMagnitudeSketch: View {
         drawPeakAndAxisLabels(plot: plot, maxHz: maxHz, markerTrace: markerTrace, size: size, in: &context)
         if dragDidMove, let index = dragIndex, curve.bands.indices.contains(index) {
             drawDragHUD(band: curve.bands[index], index: index, markerTrace: markerTrace, plot: plot, in: &context)
+        } else if let hud = activeGraphicDragHUD {
+            drawGraphicDragHUD(hz: hud.hz, db: hud.db, plot: plot, in: &context)
         }
     }
 
@@ -463,6 +528,33 @@ struct DSPToneMagnitudeSketch: View {
         let pill = Path(roundedRect: rect, cornerRadius: 5)
         context.fill(pill, with: .color(Color(nsColor: .windowBackgroundColor).opacity(0.92)))
         context.stroke(pill, with: .color(PlotLineCanvas.tonePlotBandColor(index).opacity(0.75)), lineWidth: 1)
+        context.draw(
+            Text(label).font(.caption2.monospacedDigit()).foregroundColor(.primary),
+            at: CGPoint(x: cx, y: cy),
+            anchor: .center
+        )
+    }
+
+    private func drawGraphicDragHUD(
+        hz: Double,
+        db: Double,
+        plot: DSPTonePlot,
+        in context: inout GraphicsContext
+    ) {
+        let px = plot.x(forHz: hz)
+        let py = plot.y(forDb: db + curve.trimDb)
+        let hzLabel = hz >= 1_000
+            ? String(format: "%.2f kHz", hz / 1_000)
+            : String(format: "%.0f Hz", hz)
+        let label = String(format: "GEQ %@ · %+.1f dB", hzLabel, db)
+        let pillW = CGFloat(max(label.count * 6 + 16, 120))
+        let pillH: CGFloat = 18
+        let cx = min(max(px, plot.leftPad + pillW * 0.5 + 4), plot.leftPad + plot.plotW - pillW * 0.5 - 4)
+        let cy = py > plot.topPad + 30 ? py - 20 : py + 20
+        let rect = CGRect(x: cx - pillW * 0.5, y: cy - pillH * 0.5, width: pillW, height: pillH)
+        let pill = Path(roundedRect: rect, cornerRadius: 5)
+        context.fill(pill, with: .color(Color(nsColor: .windowBackgroundColor).opacity(0.92)))
+        context.stroke(pill, with: .color(Color.accentColor.opacity(0.75)), lineWidth: 1)
         context.draw(
             Text(label).font(.caption2.monospacedDigit()).foregroundColor(.primary),
             at: CGPoint(x: cx, y: cy),

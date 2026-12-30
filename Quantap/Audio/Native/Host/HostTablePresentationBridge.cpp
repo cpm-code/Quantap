@@ -3,6 +3,7 @@
 #include "FixedText.hpp"
 #include "AudioDeadlinePolicy.h"
 #include "PresentationTable.hpp"
+#include "QuantapPCMWord.hpp"
 #include "TextOps.hpp"
 
 #include <array>
@@ -171,14 +172,14 @@ int32_t quantap_remote_renderer_pcm_rate_menu_parse(const char* tag, QuantapRemo
     return parseMenuTag(tag, out, [](const char* raw, QuantapRemoteRendererPCMRateMenu* menu) {
         char* end = nullptr;
         const long n = std::strtol(raw, &end, 10);
-        if (end != raw && end != nullptr && *end == '\0' && n >= 0 && n <= 0x7fffffff) {
+        if (end != raw && end != nullptr && *end == '\0' && n >= 0 && n <= quantap::pcm::kInt32Max) {
             menu->hertz = static_cast<int32_t>(n);
             return true;
         }
         const double hz = std::strtod(raw, &end);
-        if (end != raw && end != nullptr && *end == '\0' && std::isfinite(hz) && hz >= 0.0 && hz <= 2147483647.0) {
+        if (end != raw && end != nullptr && *end == '\0' && std::isfinite(hz) && hz >= 0.0 && hz <= quantap::pcm::kInt32MaxD) {
             const long long rounded = std::llround(hz);
-            if (rounded >= 0 && rounded <= 0x7fffffff) {
+            if (rounded >= 0 && rounded <= quantap::pcm::kInt32Max) {
                 menu->hertz = static_cast<int32_t>(rounded);
                 return true;
             }
@@ -195,7 +196,7 @@ int32_t quantap_remote_renderer_pcm_depth_menu_parse(const char* tag, QuantapRem
     return parseMenuTag(tag, out, [](const char* raw, QuantapRemoteRendererPCMDepthMenu* menu) {
         char* end = nullptr;
         const long n = std::strtol(raw, &end, 10);
-        if (end == raw || end == nullptr || *end != '\0' || n < 0 || n > 0x7fffffff) {
+        if (end == raw || end == nullptr || *end != '\0' || n < 0 || n > quantap::pcm::kInt32Max) {
             return false;
         }
         menu->bits = quantap_pcm_width(static_cast<int>(n));

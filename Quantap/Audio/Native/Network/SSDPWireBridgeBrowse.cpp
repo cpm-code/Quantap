@@ -11,14 +11,21 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <deque>
+#include <limits>
 #include <map>
 #include <memory>
 #include <set>
 #include <string>
-#include <unordered_set>
+#include <unordered_map>
 
 using namespace quantap::ssdp;
+
+struct RejectedLocation {
+    uint64_t retryAfterNs = 0;
+    int attempts = 0;
+};
 
 struct QuantapSSDPBrowser {
     quantap::support::OwnedSerialQueue queue{"com.quantap.ssdp"};
@@ -36,7 +43,7 @@ struct QuantapSSDPBrowser {
     void* byeByeCtx = nullptr;
     std::string ownUUID;
     std::set<std::string> started;
-    std::unordered_set<std::string> rejectedLocations;
+    std::unordered_map<std::string, RejectedLocation> rejectedLocations;
     std::deque<std::string> rejectedLocationOrder;
     std::map<std::string, std::string> udnLocation;
     std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>>(true);
@@ -112,18 +119,46 @@ static void browserSendMSearch(QuantapSSDPBrowser* b, int32_t fd) {
 }
 
 constexpr size_t kMaxRejectedLocations = 256;
+constexpr uint64_t kPermanentRejectNs = std::numeric_limits<uint64_t>::max();
 
-static void browserRejectLocationLocked(QuantapSSDPBrowser* b, const std::string& location) {
-    if (b->rejectedLocations.count(location) != 0) return;
-    if (b->rejectedLocations.size() >= kMaxRejectedLocations) {
-        while (!b->rejectedLocationOrder.empty()) {
-            std::string oldest = std::move(b->rejectedLocationOrder.front());
-            b->rejectedLocationOrder.pop_front();
-            if (b->rejectedLocations.erase(oldest) != 0) break;
+static uint64_t ssdpNowNs() {
+    return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+}
+
+static void browserRejectLocationLocked(
+    QuantapSSDPBrowser* b, const std::string& location, bool transient, uint64_t nowNs = 0) {
+    auto existing = b->rejectedLocations.find(location);
+    int attempts = 1;
+    if (existing != b->rejectedLocations.end()) {
+        attempts = std::min(existing->second.attempts + 1, 8);
+    } else {
+        if (b->rejectedLocations.size() >= kMaxRejectedLocations) {
+            while (!b->rejectedLocationOrder.empty()) {
+                std::string oldest = std::move(b->rejectedLocationOrder.front());
+                b->rejectedLocationOrder.pop_front();
+                if (b->rejectedLocations.erase(oldest) != 0) break;
+            }
         }
+        b->rejectedLocationOrder.push_back(location);
     }
-    b->rejectedLocations.insert(location);
-    b->rejectedLocationOrder.push_back(location);
+    uint64_t retryAfterNs = kPermanentRejectNs;
+    if (transient) {
+        // Transient fetch errors during renderer boot/standby back off (5s -> 15s -> 45s -> 60s cap).
+        static constexpr uint64_t kBackoffSec[] = {5ULL, 15ULL, 45ULL, 60ULL};
+        const size_t idx = std::min<size_t>(static_cast<size_t>(attempts - 1), 3u);
+        const uint64_t baseNs = nowNs != 0 ? nowNs : ssdpNowNs();
+        retryAfterNs = baseNs + kBackoffSec[idx] * 1'000'000'000ULL;
+    }
+    b->rejectedLocations[location] = RejectedLocation{retryAfterNs, attempts};
+}
+
+static bool browserLocationBlockedLocked(
+    const QuantapSSDPBrowser* b, const std::string& location, uint64_t nowNs = 0) {
+    const auto it = b->rejectedLocations.find(location);
+    if (it == b->rejectedLocations.end()) return false;
+    if (it->second.retryAfterNs == kPermanentRejectNs) return true;
+    const uint64_t curNs = nowNs != 0 ? nowNs : ssdpNowNs();
+    return curNs < it->second.retryAfterNs;
 }
 
 static void browserClearRejectedLocationsLocked(QuantapSSDPBrowser* b) {
@@ -139,7 +174,7 @@ static void browserDescriptionFetched(
     if (b->generation != job->generation) return;
     const int bodyBytes = body == nullptr ? 0 : bodyLen;
     if (quantap_ssdp_description_fetch_keeps_claim(error, status, bodyBytes) == 0) {
-        browserRejectLocationLocked(b, job->location);
+        browserRejectLocationLocked(b, job->location, true);
         b->started.erase(job->location);
         return;
     }
@@ -162,13 +197,15 @@ static void browserDescriptionFetched(
                        ? 1
                        : 0;
         if (quantap_ssdp_description_keeps_slot(accepted) != 0) {
+            b->rejectedLocations.erase(job->location);
+            std::erase(b->rejectedLocationOrder, job->location);
             if (udn[0] == 0) quantap_ssdp_copy_udn_or_usn(udn, job->usn.c_str(), udn, kCap);
             if (udn[0] != 0) b->udnLocation[udn] = job->location;
             b->onRenderer(name, job->location.c_str(), control, cm, rc, udn, b->rendererCtx);
             return;
         }
     }
-    browserRejectLocationLocked(b, job->location);
+    browserRejectLocationLocked(b, job->location, false);
     b->started.erase(job->location);
 }
 
@@ -187,7 +224,7 @@ void quantap_ssdp_copy_udn_or_usn(const char* udn, const char* usn, char* out, i
 }
 
 static void browserFetchDescription(QuantapSSDPBrowser* b, const char* location, const char* usn) {
-    if (b->rejectedLocations.count(location) != 0) return;
+    if (browserLocationBlockedLocked(b, location)) return;
     const bool already = b->started.count(location) != 0;
     if (quantap_ssdp_should_fetch_description(already ? 1 : 0, static_cast<int>(b->started.size())) == 0) return;
     b->started.insert(location);
@@ -560,3 +597,23 @@ void quantap_ssdp_browser_ingest(
     quantap::support::dispatchAsyncOwned<BrowserWork, browserIngestWork>(
         browser->queue, std::move(work));
 }
+
+#ifdef QUANTAP_TEST_HOOKS
+extern "C" void quantap_ssdp_test_reject_location(
+    QuantapSSDPBrowser* browser, const char* location, int transient, uint64_t nowNs) {
+    if (browser == nullptr || location == nullptr) return;
+    quantap::support::runSyncOnSerialQueue(browser->queue.get(), [&]() {
+        browserRejectLocationLocked(browser, location, transient != 0, nowNs);
+    });
+}
+
+extern "C" int quantap_ssdp_test_location_blocked(
+    QuantapSSDPBrowser* browser, const char* location, uint64_t nowNs) {
+    if (browser == nullptr || location == nullptr) return 0;
+    int blocked = 0;
+    quantap::support::runSyncOnSerialQueue(browser->queue.get(), [&]() {
+        blocked = browserLocationBlockedLocked(browser, location, nowNs) ? 1 : 0;
+    });
+    return blocked;
+}
+#endif

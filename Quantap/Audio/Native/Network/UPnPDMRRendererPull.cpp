@@ -17,6 +17,7 @@ using quantap::textOps::hexValue;
 namespace {
 
 constexpr size_t kMaxHeaderBytes = 65536;
+constexpr size_t kMaxPauseHoldBytes = 256 * 1024;
 
 struct PullJob {
     std::shared_ptr<QuantapDMRState> state;
@@ -172,25 +173,25 @@ void writeAligned(QuantapDMRState* r, const uint8_t* data, size_t len, uint64_t 
     }
     const int32_t volume = r->volume.load(std::memory_order_acquire);
     const int32_t muted = r->muted.load(std::memory_order_acquire);
-    if (bridgeLen > 0) {
-        std::vector<uint8_t> prepared;
-        const uint8_t* ready = bridge;
+    auto emitChunk = [&](const uint8_t* src, size_t chunkLen) {
+        std::lock_guard<std::mutex> emitGuard(r->emitLock);
+        {
+            std::lock_guard<std::mutex> stateGuard(r->lock);
+            if (generation != r->generation || r->state != quantapDMRStatePlaying) return;
+        }
+        const uint8_t* ready = src;
         quantap_dmr::preparePCMEmit(
-            bridge, bridgeLen, beBps, bits, bpfNow, channels, volume, muted, &prepared, &ready);
+            src, chunkLen, beBps, bits, bpfNow, channels, volume, muted, &r->emitDither, &r->emitScratch, &ready);
         QuantapDMREvent ev{};
         ev.bytes = ready;
-        ev.len = static_cast<int32_t>(bridgeLen);
+        ev.len = static_cast<int32_t>(chunkLen);
         quantap_dmr::emit(r, quantapDMREventWrite, ev);
+    };
+    if (bridgeLen > 0) {
+        emitChunk(bridge, bridgeLen);
     }
     if (emitLen > 0 && emitPtr != nullptr) {
-        std::vector<uint8_t> prepared;
-        const uint8_t* ready = emitPtr;
-        quantap_dmr::preparePCMEmit(
-            emitPtr, emitLen, beBps, bits, bpfNow, channels, volume, muted, &prepared, &ready);
-        QuantapDMREvent ev{};
-        ev.bytes = ready;
-        ev.len = static_cast<int32_t>(emitLen);
-        quantap_dmr::emit(r, quantapDMREventWrite, ev);
+        emitChunk(emitPtr, emitLen);
     }
 }
 
@@ -321,7 +322,7 @@ void holdPausedBody(QuantapDMRState* r, const uint8_t* data, size_t len, uint64_
     {
         std::lock_guard<std::mutex> guard(r->lock);
         if (generation != r->generation) return;
-        if (r->pauseHold.size() + len > kMaxHeaderBytes) {
+        if (r->pauseHold.size() + len > kMaxPauseHoldBytes) {
             overflow = 1;
         } else {
             r->pauseHold.insert(r->pauseHold.end(), data, data + len);
@@ -508,7 +509,7 @@ void onConnect(int32_t ready, void* ctx) {
     send->state = job->state;
     send->token = job->token;
     send->request = "GET " + job->path + " HTTP/1.1\r\nHost: " + job->host + ":" + std::to_string(job->port) +
-                    "\r\nConnection: close\r\nUser-Agent: Quantap-Test/0.1\r\n\r\n";
+                    "\r\nConnection: close\r\nUser-Agent: Quantap/1.0\r\n\r\n";
     const auto* reqBytes = reinterpret_cast<const uint8_t*>(send->request.data());
     const auto reqLen = static_cast<int32_t>(send->request.size());
     quantap_http_tcp_connection_send(job->conn, reqBytes, reqLen, onSent, send.release());

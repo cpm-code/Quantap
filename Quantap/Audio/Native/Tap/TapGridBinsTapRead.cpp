@@ -1,12 +1,13 @@
 #include "AudioDeadlinePolicy.h"
-#include "TapGridBins.h"
+#include "QuantapPCMWord.hpp"
 #include "QuantapRTLog.h"
+#include "TapGridBins.h"
 
 #include <Accelerate/Accelerate.h>
-#include <math.h>
-#include <stdio.h>
-#include <string.h>
-#include <time.h>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
 
 int quantap_tap_read_quantum(double liveHz) {
     double hz = liveHz;
@@ -37,8 +38,7 @@ static int quantap_tap_rate_key(double liveHz) {
 }
 
 int quantap_grid_note_rate_hop(int* rateKey, double liveHz) {
-    // NOLINTNEXTLINE(modernize-use-nullptr) — C TU; NULL is the C null pointer.
-    if (rateKey == NULL) return 0;
+    if (rateKey == nullptr) return 0;
     const int key = quantap_tap_rate_key(liveHz);
     if (key == 0) return 0;
     const int prev = *rateKey;
@@ -63,10 +63,10 @@ QuantapGridThresholds quantap_grid_thresholds(void) {
     t.residualUnitDyadic25Hi = 0.3125f;
     t.minHalfResidual = 0.45f;
     t.minPadRateForScaled16 = 0.95f;
-    t.scale24 = 8388608.f;
-    t.maxInt24 = 8388607.f;
-    t.scale16 = 32768.f;
-    t.maxInt16 = 32767.f;
+    t.scale24 = quantap::pcm::kInt24FullScaleF;
+    t.maxInt24 = quantap::pcm::kInt24MaxF;
+    t.scale16 = quantap::pcm::kInt16FullScaleF;
+    t.maxInt16 = quantap::pcm::kInt16MaxF;
     t.windowFrames = quantapDepthWindowFrames;
     t.confirmWindows = 2;
     t.confirmMinConsidered = quantapDepthWindowFrames / 2;

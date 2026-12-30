@@ -296,11 +296,41 @@ extension StageStatusView {
                 story.chips,
                 loudnessActive: session.dsp.dspLoudnessEnabled && session.showsDAC,
                 loudnessHelp: { DSPSetupView.loudnessStatusLine(session: session) },
+                toneSource: hop.isOn ? dspToneSourceBadge : nil,
                 active: hop.isOn
             ),
             collapsed: hopCards.isHopCardLayoutCollapsed(.dsp),
             onToggleCollapsed: { hopCards.toggleHopCardCollapsed(.dsp) }
         )
+    }
+
+    private var dspToneSourceBadge: ToneSourceBadge? {
+        let listeningBPreset = session.dspAB.abEffectiveListenIsB && session.dspAB.dspABPEQSlot == .preset
+        let bypassed = session.dspAB.dspToneABBypass
+            || (session.dspAB.abEffectiveListenIsB && session.dspAB.dspABPEQSlot == .bypass)
+        guard !bypassed, listeningBPreset || session.dsp.dspTone.on else { return nil }
+        let matched: DSPToneUserConfig? = if listeningBPreset, let id = session.dspAB.dspABPEQPresetID {
+            session.dsp.dspToneUserConfigs.first { $0.id == id }
+        } else {
+            session.dsp.matchedDSPToneUserConfig
+        }
+        guard let matched else { return nil }
+        switch matched.sourceKind {
+        case "opra":
+            return ToneSourceBadge(
+                logoName: "OPRALogo",
+                title: "OPRA",
+                help: "Unmodified OPRA preset: \(matched.displayLabelWithKind)."
+            )
+        case "autoeq":
+            return ToneSourceBadge(
+                logoName: "AutoEQLogo",
+                title: "AutoEq",
+                help: "Unmodified AutoEq preset: \(matched.displayLabelWithKind)."
+            )
+        default:
+            return nil
+        }
     }
 }
 

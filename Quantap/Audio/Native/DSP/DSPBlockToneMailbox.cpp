@@ -189,6 +189,12 @@ void dspRunPublishBlockChromeRT(
     const QuantapDSPBlock* heardBlock = (lane == quantapDSPLaneCompare && cmp != nullptr) ? cmp : b;
     chrome.deltaPeak = heardBlock->deltaPeak.load(std::memory_order_relaxed);
     chrome.limitGain = quantap_dsp_block_limiter_gain(heardBlock);
+    chrome.outGainL = heardBlock != nullptr ? static_cast<float>(heardBlock->outGainL) : 1.0f;
+    chrome.outGainR = heardBlock != nullptr ? static_cast<float>(heardBlock->outGainR) : 1.0f;
+    chrome.outGainActive = (heardBlock != nullptr &&
+                            (heardBlock->outGainRampLeft > 0 || heardBlock->outGainL != 1.0 || heardBlock->outGainR != 1.0))
+                               ? 1
+                               : 0;
     if (heardBlock->limiter != nullptr) {
         const auto* lim = static_cast<const QuantapDSPTruePeakLimiterState*>(heardBlock->limiter);
         chrome.limitTruePeakIn = quantap_dsp_true_peak_limiter_state_true_peak_in(lim);
@@ -249,8 +255,8 @@ static int32_t laneBlendWord(int32_t a, int32_t b, double w, int bits, LaneDithe
     double y = (double)a + w * ((double)b - (double)a);
     double nint = std::round(y);
     if (y != nint) {
-        double lo = bits >= 32 ? -quantap::pcm::kInt32FullScale : -quantap::pcm::kInt24FullScale;
-        double hi = bits >= 32 ? static_cast<double>(INT32_MAX) : static_cast<double>(quantap::pcm::kInt24Max);
+        double lo = bits >= 32 ? quantap::pcm::kInt32MinD : quantap::pcm::kInt24MinD;
+        double hi = bits >= 32 ? quantap::pcm::kInt32MaxD : quantap::pcm::kInt24MaxD;
         double r = std::round(y + dither.next(channel));
         if (r < lo) r = lo;
         if (r > hi) r = hi;

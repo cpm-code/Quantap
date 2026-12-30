@@ -184,11 +184,14 @@ double ToneInterp::dbAt(double query) const {
 }
 
 int graphicTapsForRate(double sampleRate) {
-    if (!std::isfinite(sampleRate) || !(sampleRate > 0.0)) return kGraphicTaps;
-    const double octaves = std::ceil(sampleRate / kGraphicReferenceHz);
-    int taps = kGraphicTaps;
+    if (!std::isfinite(sampleRate) || sampleRate == 0.0) return kGraphicTaps;
+    const bool linearPhase = sampleRate < 0.0;
+    const double absRate = std::abs(sampleRate);
+    const double octaves = std::ceil(absRate / kGraphicReferenceHz);
+    int taps = linearPhase ? kGraphicLinearTaps : kGraphicTaps;
+    const int cap = linearPhase ? kGraphicLinearMaxTaps : kGraphicMaxTaps;
     double step = 1.0;
-    while (step < octaves && taps < kGraphicMaxTaps) {
+    while (step < octaves && taps < cap) {
         step *= 2.0;
         taps *= 2;
     }
@@ -302,7 +305,7 @@ extern "C" double quantap_tone_interp_db(const double* hz, const double* db, int
 }
 
 extern "C" int quantap_tone_graphic_tap_count(void) { return kGraphicTaps; }
-extern "C" int quantap_tone_graphic_max_tap_count(void) { return kGraphicMaxTaps; }
+extern "C" int quantap_tone_graphic_max_tap_count(void) { return kGraphicLinearMaxTaps; }
 extern "C" int quantap_tone_graphic_tap_count_for_rate(double sampleRate) { return graphicTapsForRate(sampleRate); }
 
 namespace {
@@ -317,6 +320,34 @@ FFTSetupD cachedToneFFTSetup(vDSP_Length log2m) {
         sCache[log2m] = vDSP_create_fftsetupD(log2m, kFFTRadix2);
     }
     return sCache[log2m];
+}
+
+double besselI0(double x) {
+    double sum = 1.0;
+    double term = 1.0;
+    const double y = 0.25 * x * x;
+    for (int k = 1; k < 40; ++k) {
+        term *= y / static_cast<double>(k * k);
+        sum += term;
+        if (term <= sum * 1e-15) break;
+    }
+    return sum;
+}
+
+float64x2_t besselI0Neon(float64x2_t x) {
+    const float64x2_t vOne = vdupq_n_f64(1.0);
+    const float64x2_t vEps = vdupq_n_f64(1e-15);
+    const float64x2_t y = vmulq_n_f64(vmulq_f64(x, x), 0.25);
+    float64x2_t sum = vOne;
+    float64x2_t term = vOne;
+    for (int k = 1; k < 40; ++k) {
+        const double invK2 = 1.0 / static_cast<double>(k * k);
+        term = vmulq_f64(term, vmulq_n_f64(y, invK2));
+        sum = vaddq_f64(sum, term);
+        const uint64x2_t done = vcleq_f64(term, vmulq_f64(sum, vEps));
+        if ((vgetq_lane_u64(done, 0) & vgetq_lane_u64(done, 1)) != 0) break;
+    }
+    return sum;
 }
 
 void buildLinearPhaseTypeIFIR(
@@ -347,29 +378,48 @@ void buildLinearPhaseTypeIFIR(
     if (log2m >= 22) vDSP_destroy_fftsetupD(setup);
     // vDSP_fft_zripD inverse computes the unscaled IDFT (scale = 1.0 / m).
     const double scale = 1.0 / static_cast<double>(m);
-    const double denom = static_cast<double>(std::max(oddN - 1, 1));
-    std::vector<double> angles(static_cast<size_t>(oddN), 0.0);
-    std::vector<double> c1(static_cast<size_t>(oddN), 0.0);
-    std::vector<double> s1(static_cast<size_t>(oddN), 0.0);
-    for (int i = 0; i < oddN; ++i) {
-        angles[static_cast<size_t>(i)] = 2.0 * kPi * static_cast<double>(i) / denom;
+    const double halfSpan = 0.5 * static_cast<double>(std::max(oddN - 1, 1));
+    const double invHalfSpan = 1.0 / halfSpan;
+    // Kaiser beta=8.0 gives a ~35-40% narrower main lobe than 4-term Blackman-Harris while keeping ~80 dB stopband rejection.
+    constexpr double kKaiserBeta = 8.0;
+    const double invI0Beta = 1.0 / besselI0(kKaiserBeta);
+    const double scaleInvI0 = scale * invI0Beta;
+    const int symPairs = oddN / 2;
+    const float64x2_t vZero = vdupq_n_f64(0.0);
+    const float64x2_t vOne = vdupq_n_f64(1.0);
+    const float64x2_t vHalfSpan = vdupq_n_f64(halfSpan);
+    const float64x2_t vStep2 = vdupq_n_f64(2.0);
+    float64x2_t vIdx = {0.0, 1.0};
+    auto sampleIFFT = [&](int idx) -> double {
+        const int srcIdx = (idx - center + m) & (m - 1);
+        return (srcIdx & 1) == 0 ? re[static_cast<size_t>(srcIdx >> 1)] : im[static_cast<size_t>(srcIdx >> 1)];
+    };
+    int i = 0;
+    for (; i + 2 <= symPairs; i += 2) {
+        const float64x2_t u = vmulq_n_f64(vsubq_f64(vIdx, vHalfSpan), invHalfSpan);
+        const float64x2_t rad = vmaxq_f64(vZero, vsubq_f64(vOne, vmulq_f64(u, u)));
+        const float64x2_t w = vmulq_n_f64(besselI0Neon(vmulq_n_f64(vsqrtq_f64(rad), kKaiserBeta)), scaleInvI0);
+        const int j0 = oddN - 1 - i;
+        const int j1 = oddN - 2 - i;
+        const double sym0 = 0.5 * (sampleIFFT(i) + sampleIFFT(j0)) * vgetq_lane_f64(w, 0);
+        const double sym1 = 0.5 * (sampleIFFT(i + 1) + sampleIFFT(j1)) * vgetq_lane_f64(w, 1);
+        ir[i] = sym0;
+        ir[j0] = sym0;
+        ir[i + 1] = sym1;
+        ir[j1] = sym1;
+        vIdx = vaddq_f64(vIdx, vStep2);
     }
-    int count = oddN;
-    vvsincos(s1.data(), c1.data(), angles.data(), &count);
-    for (int i = 0; i < oddN; ++i) {
-        const int srcIdx = (i - center + m) & (m - 1);
-        const double val = (srcIdx & 1) == 0 ? re[static_cast<size_t>(srcIdx >> 1)] : im[static_cast<size_t>(srcIdx >> 1)];
-        const double cv = c1[static_cast<size_t>(i)];
-        const double sv = s1[static_cast<size_t>(i)];
-        const double c2 = 2.0 * cv * cv - 1.0;
-        const double c3 = cv * (2.0 * c2 - 1.0) - sv * (2.0 * sv * cv);
-        const double win = 0.35875 - 0.48829 * cv + 0.14128 * c2 - 0.01168 * c3;
-        ir[i] = val * scale * win;
-    }
-    for (int i = 0; i < oddN / 2; ++i) {
-        const double sym = 0.5 * (ir[i] + ir[oddN - 1 - i]);
+    for (; i < symPairs; ++i) {
+        const double u = (static_cast<double>(i) - halfSpan) * invHalfSpan;
+        const double rad = std::max(0.0, 1.0 - u * u);
+        const double w = besselI0(kKaiserBeta * std::sqrt(rad)) * scaleInvI0;
+        const int j = oddN - 1 - i;
+        const double sym = 0.5 * (sampleIFFT(i) + sampleIFFT(j)) * w;
         ir[i] = sym;
-        ir[oddN - 1 - i] = sym;
+        ir[j] = sym;
+    }
+    if ((oddN & 1) != 0) {
+        ir[center] = sampleIFFT(center) * scale;
     }
     ir[oddN] = 0.0;
 }
@@ -386,17 +436,20 @@ extern "C" int quantap_tone_graphic_make(
     // Negative `nodes` with null `db` selects Type I odd-length linear-phase PEQ FIR
     // directly from `-nodes` packed SOS sections ([b0, b1, b2, a1, a2, ...]).
     if (nodes < 0 && hz != nullptr && db == nullptr) {
+        const int nLin = graphicTapsForRate(-std::abs(sampleRate));
+        const int mLin = nLin * 4;
+        const int halfLin = mLin / 2;
         const int nSections = -nodes;
-        std::vector<double> w(static_cast<size_t>(half + 1), 0.0);
-        std::vector<double> cosW(static_cast<size_t>(half + 1), 0.0);
-        std::vector<double> sinW(static_cast<size_t>(half + 1), 0.0);
-        for (int k = 0; k <= half; ++k) {
-            w[static_cast<size_t>(k)] = 2.0 * kPi * static_cast<double>(k) / static_cast<double>(m);
+        std::vector<double> w(static_cast<size_t>(halfLin + 1), 0.0);
+        std::vector<double> cosW(static_cast<size_t>(halfLin + 1), 0.0);
+        std::vector<double> sinW(static_cast<size_t>(halfLin + 1), 0.0);
+        for (int k = 0; k <= halfLin; ++k) {
+            w[static_cast<size_t>(k)] = 2.0 * kPi * static_cast<double>(k) / static_cast<double>(mLin);
         }
-        int wCount = half + 1;
+        int wCount = halfLin + 1;
         vvsincos(sinW.data(), cosW.data(), w.data(), &wCount);
-        std::vector<double> magBins(static_cast<size_t>(half + 1), 1.0);
-        for (int k = 0; k <= half; ++k) {
+        std::vector<double> magBins(static_cast<size_t>(halfLin + 1), 1.0);
+        for (int k = 0; k <= halfLin; ++k) {
             const double cw = cosW[static_cast<size_t>(k)];
             const double sw = sinW[static_cast<size_t>(k)];
             const double c2 = 2.0 * cw * cw - 1.0;
@@ -413,10 +466,10 @@ extern "C" int quantap_tone_graphic_make(
             }
             magBins[static_cast<size_t>(k)] = std::sqrt(std::max(magSq, 1e-24));
         }
-        buildLinearPhaseTypeIFIR(magBins.data(), n, m, ir);
-        for (int i = 0; i < n; ++i) {
+        buildLinearPhaseTypeIFIR(magBins.data(), nLin, mLin, ir);
+        for (int i = 0; i < nLin; ++i) {
             if (!std::isfinite(ir[i])) {
-                std::fill(ir, ir + n, 0.0);
+                std::fill(ir, ir + nLin, 0.0);
                 return 0;
             }
         }
@@ -426,7 +479,7 @@ extern "C" int quantap_tone_graphic_make(
     // Negative `sampleRate` with positive `nodes` selects Type I odd-length linear-phase Graphic EQ.
     if (sampleRate < 0.0 && nodes > 0 && hz != nullptr && db != nullptr) {
         const double fsLin = std::max(-sampleRate, 1.0);
-        const int nLin = graphicTapsForRate(fsLin);
+        const int nLin = graphicTapsForRate(sampleRate);
         const int mLin = nLin * 4;
         const int halfLin = mLin / 2;
         const ToneInterp curve(hz, db, nodes);

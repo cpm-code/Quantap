@@ -1,6 +1,7 @@
 #include "SourceToSinkClockTest.h"
 #include "DACControl.h"
 #include "DACDeadline.h"
+#include "DACDeadlineInternal.hpp"
 #include "DACQuitClose.h"
 #include "PCMFanoutRT.h"
 #include "PolicyTables.h"
@@ -191,6 +192,15 @@ void halOutputRestoreGain(Slot* slot, const char* why) {
         return;
     }
     auto* deadline = slot->hal.deadline;
+    uint64_t loudnessCode = 0;
+    {
+        std::lock_guard<std::mutex> lock(slot->stagedDSP.mu);
+        loudnessCode = slot->dspLive.loudnessCode;
+    }
+    if (deadline != nullptr && slot->settings.dspOn != 0 && slot->hal.dspRun != nullptr &&
+        ((loudnessCode >> 20) & 0x1FFULL) != 0) {
+        deadline->softBalance.store(0, std::memory_order_release);
+    }
     float gain = 0.0f;
     bool muted = false;
     (void)halResolveRestorePlaybackGain(slot, &gain, &muted);

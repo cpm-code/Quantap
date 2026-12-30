@@ -8,6 +8,7 @@
 #include "MixHALBridge.h"
 #include "MixPlaybackBridge.h"
 #include "PolicyTables.h"
+#include "QuantapPCMWord.hpp"
 #include "QuantapRTLog.h"
 #include "SessionExecutionPlayPath.h"
 #include "StartIngestExecutionBridge.h"
@@ -529,7 +530,12 @@ uint64_t quantap_control_dac_volume_mode_switch(
     if (token == 0) {
         return 0;
     }
-    if (quantap_control_dac_resume(control, req->pcmGain) == 0) {
+    const float resumeGain =
+        (req->mode == quantapDACVolumeSoftware &&
+         (req->muted != 0 || quantap_volume_slider_is_silent(req->scalar, req->muted) != 0))
+            ? 0.f
+            : req->pcmGain;
+    if (quantap_control_dac_resume(control, resumeGain) == 0) {
         return 0;
     }
     return token;
@@ -698,7 +704,7 @@ int quantap_sourcesink_dsp_egress_ring_ceiling_bytes(
     const long long one = block > 0 ? (long long)quantap_dac_play_block_lead_frames(block, mult) * bpf : 0;
     const long long playableBlocks = (long long)quantapDACEgressPlayableBlocks * (long long)rateScale;
     const long long out = (long long)listen + playableBlocks * one + one;
-    const long long capped = out > INT_MAX ? INT_MAX : out;
+    const long long capped = out > quantap::pcm::kInt32Max ? quantap::pcm::kInt32Max : out;
     return capped > legacy ? (int)capped : legacy;
 }
 
@@ -711,7 +717,7 @@ int quantap_sourcesink_dsp_ingress_ceiling_bytes(
         (long long)quantap_ring_consumer_floor_frames(leadFrames, blockFrames) * (long long)bpf;
     const long long legacy = 65536;
     const long long out = floor > legacy ? floor : legacy;
-    return out > INT_MAX ? INT_MAX : (int)out;
+    return out > quantap::pcm::kInt32Max ? quantap::pcm::kInt32Max : (int)out;
 }
 
 } // extern "C"

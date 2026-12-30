@@ -161,6 +161,19 @@ void testLoadNativeGrid() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap::pcm::loadNativeGrid(i16in32, 4, 16, 1), -32768);
 }
 
+void testClampToInt32() {
+    constexpr size_t kMax = static_cast<size_t>(quantap::pcm::kInt32Max);
+    static_assert(quantap::pcm::clampToInt32(0) == 0);
+    static_assert(quantap::pcm::clampToInt32(kMax) == quantap::pcm::kInt32Max);
+    static_assert(quantap::pcm::clampToInt32(kMax + 1) == quantap::pcm::kInt32Max);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::pcm::clampToInt32(0), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::pcm::clampToInt32(1), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::pcm::clampToInt32(kMax), quantap::pcm::kInt32Max);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::pcm::clampToInt32(kMax + 1), quantap::pcm::kInt32Max);
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap::pcm::clampToInt32(std::numeric_limits<size_t>::max()), quantap::pcm::kInt32Max);
+}
+
 } // namespace
 
 QUANTAP_NATIVE_TEST_VOID(PCMWordLoadPolicyTests) {
@@ -172,6 +185,7 @@ QUANTAP_NATIVE_TEST_VOID(PCMWordLoadPolicyTests) {
     testPCMFullScaleConstants();
     testLoadNative24();
     testLoadNativeGrid();
+    testClampToInt32();
 }
 
 } // namespace sub_0

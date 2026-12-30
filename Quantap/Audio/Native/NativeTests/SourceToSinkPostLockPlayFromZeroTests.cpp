@@ -11,6 +11,9 @@
 #include "SourceToSinkPostLockSeek.hpp"
 #include "GridHuntListen.h"
 #include "TapPath.h"
+#include "TapPathTestSupport.hpp"
+
+#include <vector>
 
 namespace {
 
@@ -562,6 +565,201 @@ void testStopIngestResetsPostLockSpliceAndDisarmsSeekHold() {
     finishSlot(slot);
 }
 
+void pushTapBuffer(QuantapTapPath* path, int frames, float sample) {
+    std::vector<float> pcm(static_cast<size_t>(frames) * 2, sample);
+    auto abl = quantap::native_test::makeStereoABL(
+        pcm.data(), static_cast<UInt32>(pcm.size() * sizeof(float)));
+    quantap_tap_path_on_buffer(path, &abl, 0);
+}
+
+QuantapTapPath* attachTapPathForSeekTest(Slot& slot, QuantapPCMRing* ring, int frames, int bpf) {
+    QuantapTapPath* path = quantap_tap_path_create();
+    if (path == nullptr) return nullptr;
+    const int ceiling = frames * bpf * 32;
+    quantap_pcm_ring_storage_set_producer_ceiling(ring, ceiling);
+    auto plan = quantap::native_test::makeDefaultTapPathPlan(
+        nullptr, quantap_pcm_ring_storage_raw(ring), 1, 1, 4, 2, 32, slot.facts.lockedHz);
+    plan.outBytesPerSample = 3;
+    plan.outChannels = 2;
+    plan.packedBytesPerFrame = bpf;
+    plan.packedCeiling = ceiling;
+    plan.ioStartArmed = 1;
+    quantap_tap_path_set_plan(path, &plan);
+    slot.hal.path = path;
+    return path;
+}
+
+void testLiveSeekKeepsEgressHoldUntilPreSeekDrainsToSilence() {
+    quantap_now_test_enable(1);
+    quantap_now_test_set(1'000'000'000ull);
+    quantap_sourcesink_test_music_restart_enable(1, 0, 1, 10.0, 1);
+    quantap_sourcesink_test_music_restart_set_stick_after(1);
+    Slot slot{};
+    prepareSeekSlot(slot, 1);
+    constexpr int frames = 512;
+    constexpr int bpf = 6;
+    QuantapPCMRing* ring = static_cast<QuantapPCMRing*>(halEnsureRing(nullptr));
+    QUANTAP_NATIVE_EXPECT(ring != nullptr);
+    QuantapTapPath* path = ring != nullptr ? attachTapPathForSeekTest(slot, ring, frames, bpf) : nullptr;
+    QUANTAP_NATIVE_EXPECT(path != nullptr);
+    if (ring == nullptr || path == nullptr) {
+        if (ring != nullptr) quantap_pcm_ring_storage_destroy(ring);
+        finishSlot(slot);
+        return;
+    }
+    quantap_sourcesink_test_music_restart_set_script_result(3);
+    quantap::sourcesink::slotLoopState(&slot).job = Job::kArmed;
+    quantap::sourcesink::musicState(&slot).liveRateHandoff = 1;
+    quantap::sourcesink::musicState(&slot).listenEgressPolls = 15;
+
+    halRestartTrackFromZeroAfterHunt(&slot);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).playFromZeroCause, quantapPlayFromZeroCauseNone);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_path_egress_hold_state(path), 3);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).listenEgressPolls, 0);
+
+    // Pre-seek audio draining after closeAfterVerifiedSeek must be dropped, not queued.
+    pushTapBuffer(path, frames, 0.9f);
+    pushTapBuffer(path, frames, 0.85f);
+    QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(ringAvail(ring)), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_path_egress_hold_state(path), 3);
+
+    // Next handoff poll must not trip the 12-poll failsafe prematurely.
+    halStepLiveRateHandoff(&slot);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_path_egress_hold_state(path), 3);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).listenEgressPolls, 1);
+
+    // Flush to silence transitions 3 -> 2, then first 0:00 sounding buffer opens 2 -> 0 immediately.
+    pushTapBuffer(path, frames, 0.0f);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_path_egress_hold_state(path), 2);
+    QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(ringAvail(ring)), 0);
+
+    pushTapBuffer(path, frames, 0.25f);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_path_egress_hold_state(path), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(ringAvail(ring)), frames * bpf);
+
+    slot.hal.path = nullptr;
+    quantap_tap_path_destroy(path);
+    quantap_pcm_ring_storage_destroy(ring);
+    finishSlot(slot);
+}
+
+void testScriptAtZeroDisarmsEgressHoldImmediately() {
+    quantap_now_test_enable(1);
+    quantap_now_test_set(1'000'000'000ull);
+    quantap_sourcesink_test_music_restart_enable(1, 0, 1, 10.0, 1);
+    quantap_sourcesink_test_music_restart_set_stick_after(1);
+    Slot slot{};
+    prepareSeekSlot(slot, 1);
+    QuantapTapPath* path = quantap_tap_path_create();
+    QUANTAP_NATIVE_EXPECT(path != nullptr);
+    if (path == nullptr) {
+        finishSlot(slot);
+        return;
+    }
+    slot.hal.path = path;
+    quantap_sourcesink_test_music_restart_set_script_result(1);
+    halRestartTrackFromZeroAfterHunt(&slot);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).playFromZeroCause, quantapPlayFromZeroCauseNone);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_path_egress_hold_state(path), 0);
+    slot.hal.path = nullptr;
+    quantap_tap_path_destroy(path);
+    finishSlot(slot);
+}
+
+void testRetryThenAlreadyAtZeroKeepsEgressHoldArmed() {
+    quantap_now_test_enable(1);
+    quantap_now_test_set(1'000'000'000ull);
+    quantap_sourcesink_test_music_restart_enable(1, 0, 1, 10.0, 1);
+    quantap_sourcesink_test_music_restart_set_stick_after(2);
+    Slot slot{};
+    prepareSeekSlot(slot, 1);
+    QuantapTapPath* path = quantap_tap_path_create();
+    QUANTAP_NATIVE_EXPECT(path != nullptr);
+    if (path == nullptr) {
+        finishSlot(slot);
+        return;
+    }
+    slot.hal.path = path;
+    quantap_sourcesink_test_music_restart_set_script_result(3);
+    halRestartTrackFromZeroAfterHunt(&slot);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_path_egress_hold_state(path), 3);
+    // Simulate playhead reaching 0.0 before the next poll (SkipAlreadyAtZero with postLockSeekTries != 0).
+    quantap_sourcesink_test_music_restart_enable(1, 0, 1, 0.05, 1);
+    halRestartTrackFromZeroAfterHunt(&slot);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).playFromZeroCause, quantapPlayFromZeroCauseNone);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_path_egress_hold_state(path), 3);
+    slot.hal.path = nullptr;
+    quantap_tap_path_destroy(path);
+    finishSlot(slot);
+}
+
+void testHALListenNonHandoffResetsPollsToKeepEgressHoldAfterSeek() {
+    quantap_now_test_enable(1);
+    quantap_now_test_set(1'000'000'000ull);
+    quantap_sourcesink_test_music_restart_enable(1, 0, 1, 10.0, 1);
+    quantap_sourcesink_test_music_restart_set_stick_after(1);
+    Slot slot{};
+    prepareSeekSlot(slot, 1);
+    constexpr int frames = 512;
+    constexpr int bpf = 6;
+    QuantapPCMRing* ring = static_cast<QuantapPCMRing*>(halEnsureRing(nullptr));
+    QUANTAP_NATIVE_EXPECT(ring != nullptr);
+    QuantapTapPath* path = ring != nullptr ? attachTapPathForSeekTest(slot, ring, frames, bpf) : nullptr;
+    QUANTAP_NATIVE_EXPECT(path != nullptr);
+    if (ring == nullptr || path == nullptr) {
+        if (ring != nullptr) quantap_pcm_ring_storage_destroy(ring);
+        finishSlot(slot);
+        return;
+    }
+    quantap_sourcesink_test_music_restart_set_script_result(3);
+    quantap::sourcesink::musicState(&slot).liveRateHandoff = 0;
+    quantap::sourcesink::musicState(&slot).listenEgressPolls = 15;
+
+    halRestartTrackFromZeroAfterHunt(&slot);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).playFromZeroCause, quantapPlayFromZeroCauseNone);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_path_egress_hold_state(path), 3);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).listenEgressPolls, 1);
+
+    halListen(&slot, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_path_egress_hold_state(path), 3);
+    pushTapBuffer(path, frames, 0.9f);
+    QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(ringAvail(ring)), 0);
+
+    slot.hal.path = nullptr;
+    quantap_tap_path_destroy(path);
+    quantap_pcm_ring_storage_destroy(ring);
+    finishSlot(slot);
+}
+
+void testRetryLandingOnScriptAtZeroKeepsEgressHoldArmed() {
+    quantap_now_test_enable(1);
+    quantap_now_test_set(1'000'000'000ull);
+    quantap_sourcesink_test_music_restart_enable(1, 0, 1, 10.0, 1);
+    quantap_sourcesink_test_music_restart_set_stick_after(2);
+    Slot slot{};
+    prepareSeekSlot(slot, 1);
+    QuantapTapPath* path = quantap_tap_path_create();
+    QUANTAP_NATIVE_EXPECT(path != nullptr);
+    if (path == nullptr) {
+        finishSlot(slot);
+        return;
+    }
+    slot.hal.path = path;
+    quantap_sourcesink_test_music_restart_set_script_result(3);
+    halRestartTrackFromZeroAfterHunt(&slot);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).postLockSeekTries, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_path_egress_hold_state(path), 3);
+
+    quantap_sourcesink_test_music_restart_set_script_result(1);
+    halRestartTrackFromZeroAfterHunt(&slot);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::musicState(&slot).playFromZeroCause, quantapPlayFromZeroCauseNone);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_path_egress_hold_state(path), 3);
+
+    slot.hal.path = nullptr;
+    quantap_tap_path_destroy(path);
+    finishSlot(slot);
+}
+
 } // namespace
 
 int runSourceToSinkPostLockPlayFromZeroTestsMore() {
@@ -578,6 +776,11 @@ int runSourceToSinkPostLockPlayFromZeroTestsMore() {
     testLiveSeekWithMissingPlayheadCompletesImmediatelyWithoutPause();
     testLiveSeekRetriesWhenPositionStillPastZero();
     testStopIngestResetsPostLockSpliceAndDisarmsSeekHold();
+    testLiveSeekKeepsEgressHoldUntilPreSeekDrainsToSilence();
+    testScriptAtZeroDisarmsEgressHoldImmediately();
+    testRetryThenAlreadyAtZeroKeepsEgressHoldArmed();
+    testHALListenNonHandoffResetsPollsToKeepEgressHoldAfterSeek();
+    testRetryLandingOnScriptAtZeroKeepsEgressHoldArmed();
     return quantap::native_test::failureCount() - start;
 }
 } // namespace sub_SourceToSinkPostLockPlayFromZeroTestsMore

@@ -126,6 +126,34 @@ if [[ -f "$_test_log" ]]; then
   fi
 fi
 
+_cxx_dc_pid=""
+_cxx_dc_rc_file=""
+_cxx_dc_log=""
+if [[ -z "${QUANTAP_LOCAL_CI_SKIP_PERIPHERY:-}" && -z "${QUANTAP_LOCAL_CI_SKIP_CXX_DEAD_CODE:-}" ]]; then
+  export CXX_DEAD_CODE_REPORT="$REPORT_DIR/cxx-dead-code.txt"
+  _cxx_dc_log="$REPORT_DIR/cxx_dead_code.log"
+  _cxx_dc_rc_file="$REPORT_DIR/.cxx_dead_code.rc"
+  {
+    echo "==== cxx-dead-code-report.py (report-only) ===="
+    echo "cmd: python3 ./scripts/cxx-dead-code-report.py --report-only --report $CXX_DEAD_CODE_REPORT"
+    echo "started: $(date '+%Y-%m-%d %H:%M:%S %Z')"
+    echo
+  } >"$_cxx_dc_log"
+  echo "[local-ci] RUN: cxx-dead-code-report.py (report-only) → ${_cxx_dc_log}"
+  (
+    set +e
+    python3 ./scripts/cxx-dead-code-report.py --report-only --report "$CXX_DEAD_CODE_REPORT" >>"$_cxx_dc_log" 2>&1
+    _rc=$?
+    {
+      echo
+      echo "finished: $(date '+%Y-%m-%d %H:%M:%S %Z')"
+      echo "exit: ${_rc}"
+    } >>"$_cxx_dc_log"
+    printf '%d\n' "$_rc" >"$_cxx_dc_rc_file"
+  ) &
+  _cxx_dc_pid=$!
+fi
+
 if [[ -n "${QUANTAP_LOCAL_CI_SKIP_PERIPHERY:-}" ]]; then
   SECTIONS+=("periphery|periphery-report.sh|SKIPPED|0|")
   echo "[local-ci] SKIPPED: periphery (QUANTAP_LOCAL_CI_SKIP_PERIPHERY=1)"
@@ -143,6 +171,19 @@ fi
 if [[ -n "${QUANTAP_LOCAL_CI_SKIP_CXX_DEAD_CODE:-}" ]]; then
   SECTIONS+=("cxx_dead_code|cxx-dead-code-report.py|SKIPPED|0|")
   echo "[local-ci] SKIPPED: cxx-dead-code (QUANTAP_LOCAL_CI_SKIP_CXX_DEAD_CODE=1)"
+elif [[ -n "$_cxx_dc_pid" ]]; then
+  wait "$_cxx_dc_pid" 2>/dev/null || true
+  _dc_rc=1
+  if [[ -f "$_cxx_dc_rc_file" ]]; then
+    read -r _dc_rc <"$_cxx_dc_rc_file"
+    rm -f "$_cxx_dc_rc_file"
+  fi
+  _dc_status="SOFT-FAIL (report-only)"
+  if [[ "$_dc_rc" -eq 0 ]]; then
+    _dc_status="PASS"
+  fi
+  SECTIONS+=("cxx_dead_code|cxx-dead-code-report.py (report-only)|${_dc_status}|${_dc_rc}|${_cxx_dc_log}")
+  echo "[local-ci] ${_dc_status}: cxx-dead-code-report.py (report-only) (exit ${_dc_rc}) → ${_cxx_dc_log}"
 else
   export CXX_DEAD_CODE_REPORT="$REPORT_DIR/cxx-dead-code.txt"
   run_section cxx_dead_code "cxx-dead-code-report.py (report-only)" soft \

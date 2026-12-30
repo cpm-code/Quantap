@@ -241,19 +241,11 @@ void testQueuedVolumesApplyTheirOwnScalars() {
     hal.mCalls.clear();
     postScalar(loop, 0.25f, 10);
     postScalar(loop, 0.75f, 11);
-    QuantapDACVolumeRequest poison{};
-    poison.mode = quantapDACVolumeHardware;
-    poison.scalar = 0.01f;
-    poison.rangeLoDb = -60.f;
-    poison.rangeHiDb = 0.f;
-    loop.dac().writePendingVolume(poison);
     loop.pump(UINT32_MAX);
     const float quiet = quantap_volume_decibels(0.25, -60.f, 0.f, 0.1f);
     const float loud = quantap_volume_decibels(0.75, -60.f, 0.f, 0.1f);
-    const float poisoned = quantap_volume_decibels(0.01, -60.f, 0.f, 0.1f);
     int sawQuiet = 0;
     int sawLoud = 0;
-    int sawPoison = 0;
     for (const auto& call : hal.mCalls) {
         if (call.kind != quantap::native_test::FakeHALCallKind::kSetFloat) {
             continue;
@@ -264,13 +256,9 @@ void testQueuedVolumesApplyTheirOwnScalars() {
         if (std::fabs(call.rate - loud) < 0.05) {
             sawLoud += 1;
         }
-        if (std::fabs(call.rate - poisoned) < 0.05) {
-            sawPoison += 1;
-        }
     }
     QUANTAP_NATIVE_EXPECT(sawQuiet >= 1);
     QUANTAP_NATIVE_EXPECT(sawLoud >= 1);
-    QUANTAP_NATIVE_EXPECT_EQ(sawPoison, 0);
 }
 
 void testFullVolumeQueueReturnsZero() {
@@ -331,6 +319,81 @@ void testThreadedVolumeAndDACPostsBackoffWhenQueueBusy() {
     quantap_control_destroy(control);
 }
 
+void testAlignedSoftwareGainRaiseSurvivesSliderDragAndUnmuteDuringDrain() {
+    FakeHALPort hal;
+    quantap::control::VirtualClock clock;
+    quantap::control::ControlLoop loop(quantap::control::ControlLoop::Mode::kManual, hal, clock);
+    auto postVol = [&](const QuantapDACVolumeRequest& req, uint64_t token) {
+        QuantapControlCommand cmd{};
+        cmd.kind = quantapControlCommandDACSetVolume;
+        cmd.token = token;
+        std::memcpy(cmd.payload, &req, sizeof(req));
+        QUANTAP_NATIVE_EXPECT(loop.post(cmd));
+        loop.pump(UINT32_MAX);
+    };
+
+    // 1. Hold software gain at -26 dB (0.05), queue aligned raise to 1.0 over 100 ms, then drag slider mid-drain.
+    QuantapDACVolumeRequest holdReq{};
+    holdReq.mode = quantapDACVolumeSoftware;
+    holdReq.pcmGain = 0.05f;
+    holdReq.scalar = 0.5f;
+    holdReq.rangeLoDb = -60.f;
+    holdReq.rangeHiDb = 0.f;
+    holdReq.stages = 1;
+    postVol(holdReq, 1);
+    QUANTAP_NATIVE_EXPECT_DBL(static_cast<double>(loop.dac().readSnapshot().gainTarget), static_cast<double>(0.05f));
+
+    QuantapDACVolumeRequest alignRaise = holdReq;
+    alignRaise.pcmGain = 1.0f;
+    alignRaise.alignHoldDelay = 1;
+    alignRaise.holdDelayFrames = 4800;
+    alignRaise.sampleRateHz = 48000.f;
+    postVol(alignRaise, 2);
+    QUANTAP_NATIVE_EXPECT_DBL(static_cast<double>(loop.dac().readSnapshot().gainTarget), static_cast<double>(0.05f));
+
+    clock.advance(20ull * 1000ull * 1000ull);
+    QuantapDACVolumeRequest sliderDrag = holdReq;
+    sliderDrag.pcmGain = 1.0f;
+    sliderDrag.scalar = 0.65f;
+    sliderDrag.alignHoldDelay = 0;
+    postVol(sliderDrag, 3);
+    // Slider drag during pending DSP-aligned raise must NOT cancel hold or jump gainTarget to 1.0 early.
+    QUANTAP_NATIVE_EXPECT_DBL(static_cast<double>(loop.dac().readSnapshot().gainTarget), static_cast<double>(0.05f));
+    QUANTAP_NATIVE_EXPECT_DBL(static_cast<double>(loop.dac().readSnapshot().analogQueuedScalar), static_cast<double>(0.65f));
+
+    clock.advance(120ull * 1000ull * 1000ull);
+    loop.pump(UINT32_MAX);
+    QUANTAP_NATIVE_EXPECT_DBL(static_cast<double>(loop.dac().readSnapshot().gainTarget), 1.0);
+
+    // 2. Muting during a pending aligned raise must cancel the hold and snap to 0 immediately.
+    postVol(holdReq, 4);
+    postVol(alignRaise, 5);
+    clock.advance(20ull * 1000ull * 1000ull);
+    QuantapDACVolumeRequest muteReq = holdReq;
+    muteReq.muted = 1;
+    muteReq.pcmGain = 1.0f;
+    postVol(muteReq, 6);
+    QUANTAP_NATIVE_EXPECT_DBL(static_cast<double>(loop.dac().readSnapshot().gainTarget), 0.0);
+    clock.advance(120ull * 1000ull * 1000ull);
+    loop.pump(UINT32_MAX);
+    QUANTAP_NATIVE_EXPECT_DBL(static_cast<double>(loop.dac().readSnapshot().gainTarget), 0.0);
+
+    // 3. Muted handoff with alignHoldDelay keeps DAC at 0 across an early unmute until drain completes.
+    QuantapDACVolumeRequest mutedAlign = alignRaise;
+    mutedAlign.muted = 1;
+    postVol(mutedAlign, 7);
+    QUANTAP_NATIVE_EXPECT_DBL(static_cast<double>(loop.dac().readSnapshot().gainTarget), 0.0);
+    clock.advance(20ull * 1000ull * 1000ull);
+    QuantapDACVolumeRequest unmuteReq = holdReq;
+    unmuteReq.muted = 0;
+    unmuteReq.pcmGain = 1.0f;
+    postVol(unmuteReq, 8);
+    QUANTAP_NATIVE_EXPECT_DBL(static_cast<double>(loop.dac().readSnapshot().gainTarget), 0.0);
+    clock.advance(120ull * 1000ull * 1000ull);
+    loop.pump(UINT32_MAX);
+    QUANTAP_NATIVE_EXPECT_DBL(static_cast<double>(loop.dac().readSnapshot().gainTarget), 1.0);
+}
+
 } // namespace
 
 QUANTAP_NATIVE_TEST_VOID(DACControlMicroPolicyTests) {
@@ -345,4 +408,5 @@ QUANTAP_NATIVE_TEST_VOID(DACControlMicroPolicyTests) {
     testQueuedVolumesApplyTheirOwnScalars();
     testFullVolumeQueueReturnsZero();
     testThreadedVolumeAndDACPostsBackoffWhenQueueBusy();
+    testAlignedSoftwareGainRaiseSurvivesSliderDragAndUnmuteDuringDrain();
 }

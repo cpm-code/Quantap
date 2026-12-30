@@ -58,8 +58,8 @@ int unitsOf(int frames) {
 }
 void addFrames(int* slot, int frames) {
     if (slot == nullptr || frames <= 0) return;
-    if (*slot > INT_MAX - frames)
-        *slot = INT_MAX;
+    if (*slot > quantap::pcm::kInt32Max - frames)
+        *slot = quantap::pcm::kInt32Max;
     else
         *slot += frames;
 }
@@ -149,7 +149,7 @@ int quantap_grid_ioproc_dial(int op, double hz, int dial, int value) {
         const double ms = (double)n * (double)pinFrames() / rate * 1000.0;
         if (!std::isfinite(ms) || ms <= 0.0) return 0;
         const long long centi = (long long)std::llround(ms * 100.0);
-        if (centi > INT_MAX) return INT_MAX;
+        if (centi > quantap::pcm::kInt32Max) return quantap::pcm::kInt32Max;
         return (int)centi;
     }
     default:

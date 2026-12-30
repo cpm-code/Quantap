@@ -15,53 +15,53 @@ inline bool canUnityWidenPipe24(int pipeBPS, int containerBytes, int bits) {
     return pipeBPS == 3 && containerBytes == 4 && bits > 16;
 }
 
-template <typename WritePair>
+template <typename StoreVec4, typename StoreScalar>
 inline bool widenPipe16(
     const uint8_t* packed,
     int got,
     int shift,
     int32_t& peakL,
     int32_t& peakR,
-    WritePair&& writePair) {
+    StoreVec4&& storeVec4,
+    StoreScalar&& storeScalar) {
     const auto* src = reinterpret_cast<const int16_t*>(packed);
-    alignas(16) uint32_t wl[8];
-    alignas(16) uint32_t wr[8];
-    int32x4_t accL = vdupq_n_s32(0);
-    int32x4_t accR = vdupq_n_s32(0);
+    uint16x8_t accL = vdupq_n_u16(0);
+    uint16x8_t accR = vdupq_n_u16(0);
     int i = 0;
     for (; i + 8 <= got; i += 8) {
-        int16x8x2_t z = vld2q_s16(src + i * 2);
-        uint16x8_t Lu = vreinterpretq_u16_s16(z.val[0]);
-        uint16x8_t Ru = vreinterpretq_u16_s16(z.val[1]);
+        const int16x8x2_t z = vld2q_s16(src + i * 2);
+        const uint16x8_t lu = vreinterpretq_u16_s16(z.val[0]);
+        const uint16x8_t ru = vreinterpretq_u16_s16(z.val[1]);
+        accL = quantap::pcm::accumulateAbsPeakS16x8(accL, z.val[0]);
+        accR = quantap::pcm::accumulateAbsPeakS16x8(accR, z.val[1]);
+        int32x4_t l0;
+        int32x4_t l1;
+        int32x4_t r0;
+        int32x4_t r1;
         if (shift == 8) {
-            vst1q_u32(wl, vshlq_n_u32(vmovl_u16(vget_low_u16(Lu)), 8));
-            vst1q_u32(wl + 4, vshlq_n_u32(vmovl_u16(vget_high_u16(Lu)), 8));
-            vst1q_u32(wr, vshlq_n_u32(vmovl_u16(vget_low_u16(Ru)), 8));
-            vst1q_u32(wr + 4, vshlq_n_u32(vmovl_u16(vget_high_u16(Ru)), 8));
+            l0 = vreinterpretq_s32_u32(vshlq_n_u32(vmovl_u16(vget_low_u16(lu)), 8));
+            l1 = vreinterpretq_s32_u32(vshlq_n_u32(vmovl_high_u16(lu), 8));
+            r0 = vreinterpretq_s32_u32(vshlq_n_u32(vmovl_u16(vget_low_u16(ru)), 8));
+            r1 = vreinterpretq_s32_u32(vshlq_n_u32(vmovl_high_u16(ru), 8));
         } else {
-            vst1q_u32(wl, vshlq_n_u32(vmovl_u16(vget_low_u16(Lu)), 16));
-            vst1q_u32(wl + 4, vshlq_n_u32(vmovl_u16(vget_high_u16(Lu)), 16));
-            vst1q_u32(wr, vshlq_n_u32(vmovl_u16(vget_low_u16(Ru)), 16));
-            vst1q_u32(wr + 4, vshlq_n_u32(vmovl_u16(vget_high_u16(Ru)), 16));
+            l0 = vreinterpretq_s32_u32(vshlq_n_u32(vmovl_u16(vget_low_u16(lu)), 16));
+            l1 = vreinterpretq_s32_u32(vshlq_n_u32(vmovl_high_u16(lu), 16));
+            r0 = vreinterpretq_s32_u32(vshlq_n_u32(vmovl_u16(vget_low_u16(ru)), 16));
+            r1 = vreinterpretq_s32_u32(vshlq_n_u32(vmovl_high_u16(ru), 16));
         }
-        int32x4_t a0 = vabsq_s32(vmovl_s16(vget_low_s16(z.val[0])));
-        int32x4_t a1 = vabsq_s32(vmovl_s16(vget_high_s16(z.val[0])));
-        int32x4_t b0 = vabsq_s32(vmovl_s16(vget_low_s16(z.val[1])));
-        int32x4_t b1 = vabsq_s32(vmovl_s16(vget_high_s16(z.val[1])));
-        accL = vmaxq_s32(accL, vmaxq_s32(a0, a1));
-        accR = vmaxq_s32(accR, vmaxq_s32(b0, b1));
-        for (int k = 0; k < 8; k++) {
-            writePair(i + k, (int32_t)wl[k], (int32_t)wr[k]);
-        }
+        storeVec4(i, l0, r0);
+        storeVec4(i + 4, l1, r1);
     }
-    peakL = std::max(peakL, vmaxvq_s32(accL));
-    peakR = std::max(peakR, vmaxvq_s32(accR));
+    if (i > 0) {
+        peakL = std::max(peakL, quantap::pcm::horizontalPeakU16x8(accL));
+        peakR = std::max(peakR, quantap::pcm::horizontalPeakU16x8(accR));
+    }
     for (; i < got; i++) {
         const int16_t lv = src[i * 2];
         const int16_t rv = src[i * 2 + 1];
         peakL = std::max(peakL, magnitude((int32_t)lv));
         peakR = std::max(peakR, magnitude((int32_t)rv));
-        writePair(i, (int32_t)((uint32_t)(uint16_t)lv << shift), (int32_t)((uint32_t)(uint16_t)rv << shift));
+        storeScalar(i, (int32_t)((uint32_t)(uint16_t)lv << shift), (int32_t)((uint32_t)(uint16_t)rv << shift));
     }
     return true;
 }
@@ -75,10 +75,28 @@ inline bool tryUnityWidenPipe16Planar(
     int shift,
     int32_t& peakL,
     int32_t& peakR) {
-    return widenPipe16(packed, got, shift, peakL, peakR, [&](int i, int32_t lw, int32_t rw) {
-        writeWordBytes(lw, left + i * containerBytes, containerBytes);
-        writeWordBytes(rw, right + i * containerBytes, containerBytes);
-    });
+    if (containerBytes == 3) {
+        return widenPipe16(
+            packed, got, shift, peakL, peakR,
+            [&](int i, int32x4_t l, int32x4_t r) {
+                storePlanarInt24x4(left + i * 3, l);
+                storePlanarInt24x4(right + i * 3, r);
+            },
+            [&](int i, int32_t lw, int32_t rw) {
+                writeWordBytes(lw, left + i * 3, 3);
+                writeWordBytes(rw, right + i * 3, 3);
+            });
+    }
+    return widenPipe16(
+        packed, got, shift, peakL, peakR,
+        [&](int i, int32x4_t l, int32x4_t r) {
+            vst1q_u8(left + i * 4, vreinterpretq_u8_s32(l));
+            vst1q_u8(right + i * 4, vreinterpretq_u8_s32(r));
+        },
+        [&](int i, int32_t lw, int32_t rw) {
+            writeWordBytes(lw, left + i * 4, 4);
+            writeWordBytes(rw, right + i * 4, 4);
+        });
 }
 
 inline bool tryUnityWidenPipe16Interleaved(
@@ -89,12 +107,30 @@ inline bool tryUnityWidenPipe16Interleaved(
     int shift,
     int32_t& peakL,
     int32_t& peakR) {
-    const int stride = containerBytes * 2;
-    return widenPipe16(packed, got, shift, peakL, peakR, [&](int i, int32_t lw, int32_t rw) {
-        uint8_t* frame = interleaved + i * stride;
-        writeWordBytes(lw, frame, containerBytes);
-        writeWordBytes(rw, frame + containerBytes, containerBytes);
-    });
+    if (containerBytes == 3) {
+        return widenPipe16(
+            packed, got, shift, peakL, peakR,
+            [&](int i, int32x4_t l, int32x4_t r) {
+                storeStereoInt24x4(interleaved + i * 6, vreinterpretq_u32_s32(l), vreinterpretq_u32_s32(r));
+            },
+            [&](int i, int32_t lw, int32_t rw) {
+                uint8_t* frame = interleaved + i * 6;
+                writeWordBytes(lw, frame, 3);
+                writeWordBytes(rw, frame + 3, 3);
+            });
+    }
+    return widenPipe16(
+        packed, got, shift, peakL, peakR,
+        [&](int i, int32x4_t l, int32x4_t r) {
+            uint8_t* dst = interleaved + i * 8;
+            vst1q_u8(dst, vreinterpretq_u8_s32(vzip1q_s32(l, r)));
+            vst1q_u8(dst + 16, vreinterpretq_u8_s32(vzip2q_s32(l, r)));
+        },
+        [&](int i, int32_t lw, int32_t rw) {
+            uint8_t* frame = interleaved + i * 8;
+            writeWordBytes(lw, frame, 4);
+            writeWordBytes(rw, frame + 4, 4);
+        });
 }
 
 template <typename WriteVec, typename WriteScalar>
@@ -208,7 +244,8 @@ inline void convertFloatConst(
     const uint8_t* packed,
     int got,
     int pipeBPS,
-    double scale,
+    double scaleL,
+    double scaleR,
     int32_t& peakL,
     int32_t& peakR,
     Store4 store4,
@@ -219,10 +256,10 @@ inline void convertFloatConst(
     auto step4 = [&](int32x4_t l, int32x4_t r, bool absSat) {
         maxL = vmaxq_s32(maxL, absSat ? vqabsq_s32(l) : vabsq_s32(l));
         maxR = vmaxq_s32(maxR, absSat ? vqabsq_s32(r) : vabsq_s32(r));
-        store4(i, scaleS32x4F64(l, scale), scaleS32x4F64(r, scale));
+        store4(i, scaleS32x4F64(l, scaleL), scaleS32x4F64(r, scaleR));
     };
     auto step1 = [&](int32_t lv, int32_t rv) {
-        store1(i, (float)((double)lv * scale), (float)((double)rv * scale));
+        store1(i, (float)((double)lv * scaleL), (float)((double)rv * scaleR));
         peakL = std::max(peakL, magnitude(lv));
         peakR = std::max(peakR, magnitude(rv));
     };
@@ -269,9 +306,17 @@ inline void convertFloatConst(
 
 /// One pass: planar float stores and pipe peaks. Peaks use `magnitude` (INT32_MIN → INT32_MAX).
 inline void convertPlanar(
-    float* left, float* right, const uint8_t* packed, int got, int pipeBPS, double scale, int32_t& peakL, int32_t& peakR) {
+    float* left,
+    float* right,
+    const uint8_t* packed,
+    int got,
+    int pipeBPS,
+    double scaleL,
+    double scaleR,
+    int32_t& peakL,
+    int32_t& peakR) {
     convertFloatConst(
-        packed, got, pipeBPS, scale, peakL, peakR,
+        packed, got, pipeBPS, scaleL, scaleR, peakL, peakR,
         [&](int idx, float32x4_t lf, float32x4_t rf) {
             vst1q_f32(left + idx, lf);
             vst1q_f32(right + idx, rf);
@@ -284,9 +329,16 @@ inline void convertPlanar(
 
 /// One pass: interleaved float stores and pipe peaks.
 inline void convertInterleaved(
-    float* interleaved, const uint8_t* packed, int got, int pipeBPS, double scale, int32_t& peakL, int32_t& peakR) {
+    float* interleaved,
+    const uint8_t* packed,
+    int got,
+    int pipeBPS,
+    double scaleL,
+    double scaleR,
+    int32_t& peakL,
+    int32_t& peakR) {
     convertFloatConst(
-        packed, got, pipeBPS, scale, peakL, peakR,
+        packed, got, pipeBPS, scaleL, scaleR, peakL, peakR,
         [&](int idx, float32x4_t lf, float32x4_t rf) {
             float32x4x2_t out;
             out.val[0] = lf;

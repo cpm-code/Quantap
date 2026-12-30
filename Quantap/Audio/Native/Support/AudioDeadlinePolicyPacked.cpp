@@ -7,10 +7,10 @@
 #include <atomic>
 #include "AudioTimingAcc.hpp"
 #include "LockFreePCMRingBuffer.hpp"
+#include "QuantapPCMWord.hpp"
 #include <CoreAudio/CoreAudioTypes.h>
 #include <CoreAudio/HostTime.h>
 #include <algorithm>
-#include <climits>
 #include <cstdint>
 
 extern "C" {
@@ -199,7 +199,7 @@ int quantap_stream_bytes_per_frame(int channels, int bitDepth) {
     int width = bitDepth / 8;
     if (width < 1) width = 1;
     const int64_t prod = static_cast<int64_t>(ch) * static_cast<int64_t>(width);
-    return static_cast<int>(std::min<int64_t>(prod, INT_MAX));
+    return static_cast<int>(std::min<int64_t>(prod, quantap::pcm::kInt32Max));
 }
 
 int quantap_stream_frames_per_second(double sampleRate) {
@@ -337,7 +337,7 @@ struct E2EAcc {
     int64_t hi = 0;
     int64_t sess = 0;
 
-    std::atomic<uint32_t> seq{0};
+    alignas(kQuantapCacheLineBytes) std::atomic<uint32_t> seq{0};
     std::atomic<uint32_t> pEpoch{0};
     std::atomic<uint64_t> pAt{0};
     std::atomic<int64_t> pLast{0};
@@ -355,11 +355,12 @@ struct E2ESnap {
     int64_t sess = 0;
 };
 
-E2EAcc gE2E;
-std::atomic<uint32_t> gE2EEpoch{1};
+alignas(kQuantapCacheLineBytes) E2EAcc gE2E;
+alignas(kQuantapCacheLineBytes) std::atomic<uint32_t> gE2EEpoch{1};
 
 void publishE2E(E2EAcc& a, uint64_t nowNs) QUANTAP_RT {
-    a.seq.fetch_add(1, std::memory_order_relaxed);
+    const uint32_t s = a.seq.load(std::memory_order_relaxed);
+    a.seq.store(s + 1u, std::memory_order_relaxed);
     std::atomic_thread_fence(std::memory_order_release);
     a.pEpoch.store(a.seen, std::memory_order_relaxed);
     a.pAt.store(nowNs, std::memory_order_relaxed);
@@ -367,7 +368,7 @@ void publishE2E(E2EAcc& a, uint64_t nowNs) QUANTAP_RT {
     a.pLo.store(a.lo, std::memory_order_relaxed);
     a.pHi.store(a.hi, std::memory_order_relaxed);
     a.pSess.store(a.sess, std::memory_order_relaxed);
-    a.seq.fetch_add(1, std::memory_order_release);
+    a.seq.store(s + 2u, std::memory_order_release);
 }
 
 int readE2E(const E2EAcc& a, E2ESnap* out) {

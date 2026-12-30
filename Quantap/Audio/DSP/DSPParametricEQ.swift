@@ -211,7 +211,7 @@ final class DSPParametricEQ: Sendable {
     }
 
     static func magnitudeDb(_ curve: DSPToneCurve, sampleRate: Double, atHz frequency: Double) -> Double {
-        DSPToneDesign.make(curve: curve, sampleRate: sampleRate).magnitudeDb(atHz: frequency)
+        DSPToneDesign.make(curve: curve, sampleRate: sampleRate, synthesizeFIR: false).magnitudeDb(atHz: frequency)
     }
 
     private struct TraceCacheKey: Equatable, Hashable, Sendable {
@@ -251,12 +251,12 @@ final class DSPParametricEQ: Sendable {
             if let cached = traceCache.value(for: key) {
                 return cached
             }
-            let built = DSPToneDesign.make(curve: curve, sampleRate: sampleRate)
+            let built = DSPToneDesign.make(curve: curve, sampleRate: sampleRate, synthesizeFIR: false)
                 .magnitudeTrace(minHz: minHz, maxHz: maxHz, count: count)
             traceCache.store(built, for: key)
             return built
         }
-        return DSPToneDesign.make(curve: curve, sampleRate: sampleRate)
+        return DSPToneDesign.make(curve: curve, sampleRate: sampleRate, synthesizeFIR: false)
             .magnitudeTrace(minHz: minHz, maxHz: maxHz, count: count)
     }
 
@@ -281,7 +281,7 @@ final class DSPParametricEQ: Sendable {
         maxHz: Double,
         count: Int = 160
     ) -> (hz: Double, db: Double) {
-        DSPToneDesign.make(curve: curve, sampleRate: sampleRate)
+        DSPToneDesign.make(curve: curve, sampleRate: sampleRate, synthesizeFIR: false)
             .peakMagnitude(minHz: minHz, maxHz: maxHz, count: count)
     }
 

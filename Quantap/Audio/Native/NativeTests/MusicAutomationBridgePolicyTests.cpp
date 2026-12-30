@@ -246,12 +246,15 @@ QUANTAP_NATIVE_TEST_VOID(MusicAutomationBridgePolicyTests) {
 namespace {
 
 int gZeroSeekRuns = 0;
+const char* gStubReply = nullptr;
 
 } // namespace
 
 int quantap_music_automation_test_zero_seek_runs() { return gZeroSeekRuns; }
 
 void quantap_music_automation_test_zero_seek_reset() { gZeroSeekRuns = 0; }
+
+void quantap_music_automation_test_set_reply(const char* reply) { gStubReply = reply; }
 
 QuantapMusicAutomationScriptRun quantap_music_automation_run(
     const char* source,
@@ -265,6 +268,11 @@ QuantapMusicAutomationScriptRun quantap_music_automation_run(
     }
     if (source != nullptr && std::strstr(source, "set player position to 0") != nullptr) {
         gZeroSeekRuns += 1;
+    }
+    if (gStubReply != nullptr && value_out != nullptr && value_cap > 0) {
+        std::snprintf(value_out, value_cap, "%s", gStubReply);
+        ran.ok = 1;
+        ran.errorNumber = 0;
     }
     return ran;
 }

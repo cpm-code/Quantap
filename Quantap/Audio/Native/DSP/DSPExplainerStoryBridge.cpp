@@ -32,6 +32,12 @@ constexpr auto kPrototypeExtra = std::to_array<DSPExplainerCodeText>({
 
 namespace {
 
+const char* dspExplainerToneBadge(int32_t toneShaping) {
+    if (toneShaping == 3) return "IR";
+    if (toneShaping == 2) return "GEQ";
+    return "PEQ";
+}
+
 void dspExplainerAddCrossfeedChip(QuantapDSPExplainerStoryPresentation* out, int32_t code) {
     if (quantap_crossfeed_code_preset(code) != quantapCrossfeedOff) {
         dspExplainerAddChip(out, "Crossfeed");
@@ -60,14 +66,14 @@ void paintHold(const QuantapDSPExplainerFacts& f, QuantapDSPExplainerStoryPresen
     (void)formatInto(out->headlineBuf, "A/B Hold · {:d}× → {}", L, f.outputRateLabel);
     (void)formatInto(out->timingBuf, "Same Source rate, same pipe clock. Source is copied {:d}× and delayed to the interpolator peak so A/B does not jump.", L);
     if (f.toneShaping != 0) {
-        presentationCopy(out->ringBuf, sizeof(out->ringBuf),
-                         "No interpolator ring. Room / Headphones PEQ, copied L×, no dither.");
-        presentationCopy(out->pipelineFilterBuf, sizeof(out->pipelineFilterBuf), "Hold · PEQ");
+        const char* badge = dspExplainerToneBadge(f.toneShaping);
+        (void)formatInto(out->ringBuf, "No interpolator ring. Room / Headphones {}, copied L×, no dither.", badge);
+        (void)formatInto(out->pipelineFilterBuf, "Hold · {}", badge);
         dspExplainerAddChip(out, "A/B Hold");
         char lchip[16];
         (void)formatInto(lchip, "{:d}×", L);
         dspExplainerAddChip(out, lchip);
-        dspExplainerAddChip(out, "PEQ");
+        dspExplainerAddChip(out, badge);
         dspExplainerAddCrossfeedChip(out, f.crossfeedCode);
         dspExplainerAddChip(out, "no dither");
     } else {
@@ -178,10 +184,11 @@ void paintExtras(
     if (live.toneABBypass != 0) {
         addEx("PEQ Bypass — curve stays loaded but is bypassed on System B.");
     } else if (live.toneShaping != 0) {
+        const char* badge = dspExplainerToneBadge(live.toneShaping);
         char trim[16];
         dspExplainerTrimCaption(trim, sizeof(trim), live.trimDb);
         char line[160];
-        (void)formatInto(line, "Room / Headphones PEQ on (trim {}).", trim);
+        (void)formatInto(line, "Room / Headphones {} on (trim {}).", badge, trim);
         addEx(line);
     }
     char last[256];
@@ -211,7 +218,7 @@ void paintChipsAndFillCaption(
     if (live.toneABBypass != 0) {
         dspExplainerAddChip(out, "A/B Curve Off");
     } else if (live.toneShaping != 0) {
-        dspExplainerAddChip(out, "PEQ");
+        dspExplainerAddChip(out, dspExplainerToneBadge(live.toneShaping));
     }
     dspExplainerAddCrossfeedChip(out, live.crossfeedCode);
     char limitChip[48];

@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import SQLite3
 import Synchronization
@@ -27,6 +28,8 @@ final class LocalLibraryStore: Sendable {
     private struct DBBox: Sendable {
         var handleRef: SendableOpaquePointer?
         var opened = false
+        var fileDev: Int32?
+        var fileIno: UInt64?
         var removedRootIDs: Set<UUID> = []
 
         var handle: OpaquePointer? {
@@ -45,32 +48,90 @@ final class LocalLibraryStore: Sendable {
         }
     }
 
+    private static func statInode(atPath path: String) -> (dev: Int32, ino: UInt64)? {
+        var st = stat()
+        guard Darwin.fstatat(AT_FDCWD, path, &st, 0) == 0 else { return nil }
+        return (st.st_dev, st.st_ino)
+    }
+
+    private static func removeSQLiteSidecars(atPath path: String) {
+        let fm = FileManager.default
+        for suffix in ["-wal", "-shm", "-journal"] {
+            try? fm.removeItem(atPath: path + suffix)
+        }
+    }
+
+    private static func isCorruptErrorCode(_ code: Int32) -> Bool {
+        let primary = code & 0xFF
+        return primary == SQLITE_CORRUPT || primary == SQLITE_NOTADB
+    }
+
+    private func openAndVerifyHandle(dbPath: String, isMemory: Bool) -> (handle: OpaquePointer?, errCode: Int32) {
+        var handle: OpaquePointer?
+        // All SQLite operations on this handle are serialized by dbLock.
+        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOMUTEX
+        let openRC = sqlite3_open_v2(dbPath, &handle, flags, nil)
+        guard openRC == SQLITE_OK, let handle else {
+            let err = handle.map { sqlite3_errcode($0) } ?? openRC
+            if let handle { sqlite3_close(handle) }
+            return (nil, err)
+        }
+        sqlite3_busy_timeout(handle, TrackRateStore.busyTimeoutMs)
+        let probeRC = sqlite3_exec(handle, "SELECT count(*) FROM sqlite_master;", nil, nil, nil)
+        if probeRC != SQLITE_OK {
+            let err = sqlite3_errcode(handle)
+            sqlite3_close(handle)
+            return (nil, err)
+        }
+        if !isMemory {
+            _ = exec(handle, "PRAGMA journal_mode = WAL;")
+            _ = exec(handle, "PRAGMA synchronous = NORMAL;")
+            _ = exec(handle, "PRAGMA temp_store = MEMORY;")
+            _ = exec(handle, "PRAGMA cache_size = -16000;")
+            _ = exec(handle, "PRAGMA mmap_size = 67108864;")
+        }
+        return (handle, SQLITE_OK)
+    }
+
     private func ensureOpenLocked(_ box: inout DBBox) {
-        guard !box.opened else { return }
         let isMemory = url.path == ":memory:" || url.lastPathComponent == ":memory:"
         let dbPath = isMemory ? ":memory:" : url.path
+        if box.opened, !isMemory, let expectedDev = box.fileDev, let expectedIno = box.fileIno {
+            // Reopen if another opener (e.g. TrackRateStore corrupt recovery) replaced the underlying file inode.
+            let current = Self.statInode(atPath: dbPath)
+            if current?.dev != expectedDev || current?.ino != expectedIno {
+                if let db = box.handle {
+                    sqlite3_close(db)
+                }
+                box.handle = nil
+                box.opened = false
+                box.fileDev = nil
+                box.fileIno = nil
+            }
+        }
+        guard !box.opened else { return }
         let fm = FileManager.default
         let dir = url.deletingLastPathComponent()
         if !isMemory, !dbPath.isEmpty {
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         }
-        var handle: OpaquePointer?
-        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
-        if sqlite3_open_v2(dbPath, &handle, flags, nil) == SQLITE_OK, let handle {
-            box.opened = true
-            sqlite3_busy_timeout(handle, TrackRateStore.busyTimeoutMs)
-            if !isMemory {
-                _ = exec(handle, "PRAGMA journal_mode = WAL;")
-                _ = exec(handle, "PRAGMA synchronous = NORMAL;")
-                _ = exec(handle, "PRAGMA temp_store = MEMORY;")
-                _ = exec(handle, "PRAGMA cache_size = -16000;")
-                _ = exec(handle, "PRAGMA mmap_size = 67108864;")
+        var opened = openAndVerifyHandle(dbPath: dbPath, isMemory: isMemory)
+        if opened.handle == nil, !isMemory, Self.isCorruptErrorCode(opened.errCode) {
+            Self.removeSQLiteSidecars(atPath: dbPath)
+            opened = openAndVerifyHandle(dbPath: dbPath, isMemory: isMemory)
+            if opened.handle == nil, Self.isCorruptErrorCode(opened.errCode) {
+                try? fm.removeItem(atPath: dbPath)
+                Self.removeSQLiteSidecars(atPath: dbPath)
+                opened = openAndVerifyHandle(dbPath: dbPath, isMemory: isMemory)
             }
-            migrate(handle)
-            box.handle = handle
-        } else if let handle {
-            sqlite3_close(handle)
         }
+        guard let handle = opened.handle else { return }
+        box.opened = true
+        migrate(handle)
+        box.handle = handle
+        let inode = isMemory ? nil : Self.statInode(atPath: dbPath)
+        box.fileDev = inode?.dev
+        box.fileIno = inode?.ino
     }
 
     deinit {

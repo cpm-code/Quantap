@@ -201,6 +201,9 @@ struct DashboardHeader: View {
             session.latchFirstRunChecklistIfComplete()
             ReleaseUpdateChecker.shared.checkIfNeeded(isPreview: session.isPreview)
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            ReleaseUpdateChecker.shared.checkIfNeeded(isPreview: session.isPreview)
+        }
         .onChange(of: session.isStreaming) { _, _ in
             session.latchFirstRunChecklistIfComplete()
         }

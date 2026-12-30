@@ -102,8 +102,8 @@ void dspOneXAllocate(QuantapDSPBlock* b) {
     if ((int)b->oneXScratchL.size() != frames) {
         b->oneXScratchL.assign((size_t)frames, 0);
         b->oneXScratchR.assign((size_t)frames, 0);
-        prefault(b->oneXScratchL.data(), b->oneXScratchL.size() * sizeof(double));
-        prefault(b->oneXScratchR.data(), b->oneXScratchR.size() * sizeof(double));
+        prefaultBytes(b->oneXScratchL.data(), b->oneXScratchL.size() * sizeof(double));
+        prefaultBytes(b->oneXScratchR.data(), b->oneXScratchR.size() * sizeof(double));
     }
 }
 
@@ -133,7 +133,8 @@ void dspBlockPackPlanar(
     if (b == nullptr || packed == nullptr) return;
     float pL = 0, pR = 0;
     auto* q = (QuantapDSPQuantizerState*)b->quantizer;
-    const int transparent = (b->multiplier == 1 && b->oneXTransparent != 0) ? 1 : 0;
+    const bool narrowing = b->sourceBits > b->outputBits;
+    const int transparent = (b->multiplier == 1 && b->oneXTransparent != 0 && !narrowing) ? 1 : 0;
     const QuantapDitherMode saved = q != nullptr ? q->mode : quantapDitherModeTruncate;
     if (transparent && q != nullptr && saved != quantapDitherModeTruncate) {
         quantap_dsp_quantizer_state_set_dither(q, quantapDitherModeTruncate);
@@ -218,6 +219,10 @@ void dspOneXLimitAndPack(
         b->oneXQuiet = 0;
         if (wasTransparent && b->oneXDelay > 0 && b->oneXWarm == 0) {
             b->oneXWarm = b->oneXDelay;
+            b->dcPrevInL = 0.0;
+            b->dcPrevInR = 0.0;
+            b->dcPrevOutL = 0.0;
+            b->dcPrevOutR = 0.0;
             if (b->limiter != nullptr) {
                 quantap_dsp_true_peak_limiter_state_reset((QuantapDSPTruePeakLimiterState*)b->limiter);
             }
@@ -262,13 +267,25 @@ void dspOneXLimitAndPack(
         }
     }
     const bool hasOutGain = (b->outGainRampLeft > 0 || b->outGainL != 1.0 || b->outGainR != 1.0);
+    b->hasPreOutGainPeaks = hasOutGain;
+    if (hasOutGain) {
+        dspBlockPreOutGainPeaksRT(b, frames, &b->preOutGainPeakL, &b->preOutGainPeakR);
+    }
+    const bool usePrePeaks = (packed != nullptr && hasOutGain && (peakL != nullptr || peakR != nullptr));
     dspBlockApplyOutGainRT(b, b->outL.data(), b->outR.data(), frames);
     const uint64_t limitNs = nanos ? (quantap_now_ns() - t0) : 0;
     if (nanos) t0 = quantap_now_ns();
 
+    const bool narrowing = b->sourceBits > b->outputBits;
     b->oneXTransparent =
-        (!hasOutGain && b->oneXMix == 0 && dirty == 0 && b->oneXQuiet >= b->oneXDelay + frames) ? 1 : 0;
-    dspBlockPack(b, packed, peakL, peakR);
+        (!narrowing && !hasOutGain && b->oneXMix == 0 && dirty == 0 && b->oneXQuiet >= b->oneXDelay + frames) ? 1 : 0;
+    if (usePrePeaks) {
+        dspBlockPack(b, packed, nullptr, nullptr);
+        if (peakL != nullptr) *peakL = b->preOutGainPeakL;
+        if (peakR != nullptr) *peakR = b->preOutGainPeakR;
+    } else {
+        dspBlockPack(b, packed, peakL, peakR);
+    }
     if (nanos) {
         nanos->limit = limitNs;
         nanos->pack = quantap_now_ns() - t0;
@@ -487,23 +504,18 @@ void quantap_hybrid_mix_hold(const double* linear, const double* alignedMin, con
         double m = mixIn[i], a = 1.0 - m, b = m;
         int base = i * l, p = 0;
         for (; p + 8 <= l; p += 8) {
-            float64x2_t va0 = vmulq_n_f64(vld1q_f64(linear + base + p), a);
-            float64x2_t vb0 = vmulq_n_f64(vld1q_f64(alignedMin + base + p), b);
-            float64x2_t va1 = vmulq_n_f64(vld1q_f64(linear + base + p + 2), a);
-            float64x2_t vb1 = vmulq_n_f64(vld1q_f64(alignedMin + base + p + 2), b);
-            float64x2_t va2 = vmulq_n_f64(vld1q_f64(linear + base + p + 4), a);
-            float64x2_t vb2 = vmulq_n_f64(vld1q_f64(alignedMin + base + p + 4), b);
-            float64x2_t va3 = vmulq_n_f64(vld1q_f64(linear + base + p + 6), a);
-            float64x2_t vb3 = vmulq_n_f64(vld1q_f64(alignedMin + base + p + 6), b);
-            vst1q_f64(out + base + p, vaddq_f64(va0, vb0));
-            vst1q_f64(out + base + p + 2, vaddq_f64(va1, vb1));
-            vst1q_f64(out + base + p + 4, vaddq_f64(va2, vb2));
-            vst1q_f64(out + base + p + 6, vaddq_f64(va3, vb3));
+            const float64x2_t r0 = vfmaq_n_f64(vmulq_n_f64(vld1q_f64(linear + base + p), a), vld1q_f64(alignedMin + base + p), b);
+            const float64x2_t r1 = vfmaq_n_f64(vmulq_n_f64(vld1q_f64(linear + base + p + 2), a), vld1q_f64(alignedMin + base + p + 2), b);
+            const float64x2_t r2 = vfmaq_n_f64(vmulq_n_f64(vld1q_f64(linear + base + p + 4), a), vld1q_f64(alignedMin + base + p + 4), b);
+            const float64x2_t r3 = vfmaq_n_f64(vmulq_n_f64(vld1q_f64(linear + base + p + 6), a), vld1q_f64(alignedMin + base + p + 6), b);
+            vst1q_f64(out + base + p, r0);
+            vst1q_f64(out + base + p + 2, r1);
+            vst1q_f64(out + base + p + 4, r2);
+            vst1q_f64(out + base + p + 6, r3);
         }
         for (; p + 2 <= l; p += 2) {
-            float64x2_t va = vmulq_n_f64(vld1q_f64(linear + base + p), a);
-            float64x2_t vb = vmulq_n_f64(vld1q_f64(alignedMin + base + p), b);
-            vst1q_f64(out + base + p, vaddq_f64(va, vb));
+            const float64x2_t r = vfmaq_n_f64(vmulq_n_f64(vld1q_f64(linear + base + p), a), vld1q_f64(alignedMin + base + p), b);
+            vst1q_f64(out + base + p, r);
         }
         for (; p < l; p++) out[base + p] = a * linear[base + p] + b * alignedMin[base + p];
     }

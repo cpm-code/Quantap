@@ -23,10 +23,17 @@ enum DSPPresetNaming {
 protocol QuantapNamedPreset: Identifiable, Codable, Equatable where ID == UUID {
     var id: UUID { get set }
     var name: String { get }
+    var menuDisplayLabel: String { get }
     static var maxCount: Int { get }
     static func sanitizeName(_ raw: String) -> String
     static func isFactoryName(_ name: String) -> Bool
     static func encodeList(_ list: [Self]) -> Data?
+}
+
+extension QuantapNamedPreset {
+    var menuDisplayLabel: String {
+        name
+    }
 }
 
 struct DSPUserConfig: QuantapNamedPreset, Hashable {

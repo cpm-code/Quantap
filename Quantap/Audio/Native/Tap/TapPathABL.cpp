@@ -112,14 +112,12 @@ void copyProbe(QuantapTapPath* path, const AudioBufferList* abl, const QuantapTa
     for (UInt32 b = 0; b < n; b++) {
         const AudioBuffer& src = abl->mBuffers[b];
         int size = (int)src.mDataByteSize;
-        if (size < 0) {
+        const int alignedUsed = (used + 15) & ~15;
+        if (size < 0 || slot->storage == nullptr || alignedUsed > kTapSlotBytes - size) {
             overflow = true;
             break;
         }
-        if (slot->storage == nullptr || used > kTapSlotBytes - size) {
-            overflow = true;
-            break;
-        }
+        used = alignedUsed;
         if (src.mData != nullptr && size > 0) std::memcpy(slot->storage.get() + used, src.mData, (size_t)size);
         slot->buffers[b].mNumberChannels = src.mNumberChannels;
         slot->buffers[b].mDataByteSize = src.mDataByteSize;
@@ -177,15 +175,22 @@ QuantapTapPath* quantap_tap_path_create(void) {
         quantap_tap_path_destroy(pathOwned.release());
         return nullptr;
     }
-    prefaultBytes(reinterpret_cast<uint8_t*>(path->scratch.get()), kPathFrames * (int)sizeof(float));
-    prefaultBytes(reinterpret_cast<uint8_t*>(path->gridFloatScratch.get()), kPathFrames * 2 * (int)sizeof(float));
-    prefaultBytes(reinterpret_cast<uint8_t*>(path->i16L.get()), kPathFrames * (int)sizeof(int16_t));
-    prefaultBytes(reinterpret_cast<uint8_t*>(path->i16R.get()), kPathFrames * (int)sizeof(int16_t));
-    prefaultBytes(reinterpret_cast<uint8_t*>(path->i32L.get()), kPathFrames * (int)sizeof(int32_t));
-    prefaultBytes(reinterpret_cast<uint8_t*>(path->i32R.get()), kPathFrames * (int)sizeof(int32_t));
-    prefaultBytes(path->packed.get(), kPathFrames * 8);
+    prefaultBytes(path->scratch.get(), (size_t)kPathFrames * sizeof(float));
+    prefaultBytes(path->gridFloatScratch.get(), (size_t)kPathFrames * 2 * sizeof(float));
+    prefaultBytes(path->i16L.get(), (size_t)kPathFrames * sizeof(int16_t));
+    prefaultBytes(path->i16R.get(), (size_t)kPathFrames * sizeof(int16_t));
+    prefaultBytes(path->i32L.get(), (size_t)kPathFrames * sizeof(int32_t));
+    prefaultBytes(path->i32R.get(), (size_t)kPathFrames * sizeof(int32_t));
+    prefaultBytes(path->packed.get(), (size_t)kPathFrames * 8);
+    prefaultBytes(path->srcInterleaved.get(), (size_t)kPathFrames * 2 * sizeof(float));
+    prefaultBytes(path->srcPacked.get(), (size_t)quantap_src_max_output_frames() * 8);
+    prefaultBytes(path->spectrumPCM.get(), (size_t)kPathFrames * 2 * sizeof(float));
+    prefaultBytes(path->probeScaled.get(), (size_t)kProbeScratch * sizeof(float));
+    prefaultBytes(path->probeRounded.get(), (size_t)kProbeScratch * sizeof(float));
+    prefaultBytes(path->probeResidual.get(), (size_t)kProbeScratch * sizeof(float));
+    prefaultBytes(path->probeFixed.get(), (size_t)kProbeScratch * sizeof(int32_t));
     for (int i = 0; i < 2; i++) {
-        prefaultBytes(path->probe[i].storage.get(), kTapSlotBytes);
+        prefaultBytes(path->probe[i].storage.get(), (size_t)kTapSlotBytes);
     }
 #if QUANTAP_TEST_HOOKS
     path->testSideParkWakes.store(0, std::memory_order_relaxed);

@@ -1,4 +1,5 @@
 #include "SharedMeterBufferBridge.h"
+#include "AnalyserUtilityGatherBridgeInternal.hpp"
 #include <memory>
 #include "VUMeterPeakDelay.h"
 
@@ -16,6 +17,7 @@ struct QuantapVUMeterStore {
     QuantapVUMeterFrame peak{};
     bool peakArmed = false;
     QuantapVUMeterPeakDelay dspPeakDelay{};
+    QuantapVUMeterPeakDelay dspOutGainDelay{};
 };
 
 namespace {
@@ -100,6 +102,7 @@ void quantap_vu_meter_store_reset(QuantapVUMeterStore* store) {
     {
         quantap::support::UnfairLockGuard delayGuard(store->dspDelayLock);
         quantap_vu_meter_peak_delay_reset(&store->dspPeakDelay);
+        quantap_vu_meter_peak_delay_reset(&store->dspOutGainDelay);
     }
 }
 
@@ -221,6 +224,49 @@ void quantap_vu_meter_store_align_dsp(
         *outR = delayedR;
     }
 }
+
+} // extern "C"
+
+namespace VUMeterGather {
+
+void alignOutGain(
+    QuantapVUMeterStore* store,
+    uint64_t nowNs,
+    uint64_t delayNs,
+    int active,
+    float inL,
+    float inR,
+    float* outL,
+    float* outR) {
+    float delayedL = 1.0f;
+    float delayedR = 1.0f;
+    if (store != nullptr) {
+        quantap::support::UnfairLockGuard delayGuard(store->dspDelayLock);
+        if (!active) {
+            quantap_vu_meter_peak_delay_reset(&store->dspOutGainDelay);
+        } else {
+            const uint64_t slewed = quantap_vu_meter_peak_delay_slew(
+                &store->dspOutGainDelay, nowNs, delayNs);
+            quantap_vu_meter_peak_delay_push(&store->dspOutGainDelay, nowNs, inL, inR);
+            quantap_vu_meter_peak_delay_read(
+                &store->dspOutGainDelay, nowNs, slewed, &delayedL, &delayedR);
+            if (store->dspOutGainDelay.held == 0) {
+                delayedL = inL;
+                delayedR = inR;
+            }
+        }
+    }
+    if (outL) {
+        *outL = delayedL;
+    }
+    if (outR) {
+        *outR = delayedR;
+    }
+}
+
+} // namespace VUMeterGather
+
+extern "C" {
 
 void quantap_vu_meter_store_display_tick(
     QuantapVUMeterStore* store, const QuantapVUMeterTickInputs* inputs) {

@@ -103,9 +103,9 @@ void emitTick(QuantapDisplayVsyncWait* wait, uint32_t generation, double vsync) 
     }
     if (tick == nullptr) return;
     VsyncCancelState* state = wait->cancel;
-    const uint32_t serial = state->tickSerial.fetch_add(1, std::memory_order_acq_rel) + 1;
     {
         quantap::support::UnfairLockGuard guard(state->slotLock);
+        const uint32_t serial = state->tickSerial.fetch_add(1, std::memory_order_acq_rel) + 1;
         state->pendingGen = generation;
         state->pendingSerial = serial;
         state->duration = duration;
@@ -113,7 +113,7 @@ void emitTick(QuantapDisplayVsyncWait* wait, uint32_t generation, double vsync) 
         state->tick = tick;
         state->context = context;
     }
-    if (!state->dispatched.exchange(true, std::memory_order_acq_rel)) {
+    if (!state->dispatched.exchange(true, std::memory_order_seq_cst)) {
         state->retain();
         dispatch_async_f(dispatch_get_main_queue(), state, &runPendingTick);
     }
@@ -203,7 +203,7 @@ void stopLink(QuantapDisplayVsyncWait* wait) {
 void runPendingTick(void* ctx) {
     auto* state = static_cast<VsyncCancelState*>(ctx);
     if (state == nullptr) return;
-    state->dispatched.store(false, std::memory_order_release);
+    state->dispatched.store(false, std::memory_order_seq_cst);
     uint32_t gen = 0;
     uint32_t serial = 0;
     double duration = 0;
@@ -218,6 +218,8 @@ void runPendingTick(void* ctx) {
         target = state->target;
         tick = state->tick;
         context = state->context;
+        state->tick = nullptr;
+        state->context = nullptr;
     }
     if (tick != nullptr && state->generation.load(std::memory_order_acquire) == gen &&
         state->tickSerial.load(std::memory_order_acquire) == serial) {
@@ -291,6 +293,20 @@ bool hasWait(const QuantapDisplayVsyncWait* wait) {
     return wait != nullptr && (isLinkRunning(wait) || wait->stallTimer != nullptr);
 }
 
+void destroyVsyncWait(QuantapDisplayVsyncWait* wait) {
+    if (wait == nullptr) return;
+    stopLink(wait);
+    if (wait->stallQueue != nullptr) {
+        dispatch_release(wait->stallQueue);
+        wait->stallQueue = nullptr;
+    }
+    if (wait->cancel != nullptr) {
+        wait->cancel->release();
+        wait->cancel = nullptr;
+    }
+    auto owned = std::unique_ptr<QuantapDisplayVsyncWait>(wait);
+}
+
 #pragma clang diagnostic pop
 
 } // namespace
@@ -339,33 +355,14 @@ void* quantap_display_vsync_wait_start(
         dispatch_sync_f(wait->stallQueue, wait, &requestArmStallTimerOnQueue);
     }
     if (wait->stallTimer == nullptr && !isLinkRunning(wait)) {
-        if (existing == nullptr) {
-            if (wait->stallQueue != nullptr) {
-                dispatch_release(wait->stallQueue);
-            }
-            if (wait->cancel != nullptr) {
-                wait->cancel->release();
-            }
-            auto owned = std::unique_ptr<QuantapDisplayVsyncWait>(wait);
-        }
+        destroyVsyncWait(wait);
         return nullptr;
     }
     return wait;
 }
 
 void quantap_display_vsync_wait_stop(void* waitPtr) {
-    auto* wait = static_cast<QuantapDisplayVsyncWait*>(waitPtr);
-    if (wait == nullptr) return;
-    stopLink(wait);
-    if (wait->stallQueue != nullptr) {
-        dispatch_release(wait->stallQueue);
-        wait->stallQueue = nullptr;
-    }
-    if (wait->cancel != nullptr) {
-        wait->cancel->release();
-        wait->cancel = nullptr;
-    }
-    auto owned = std::unique_ptr<QuantapDisplayVsyncWait>(wait);
+    destroyVsyncWait(static_cast<QuantapDisplayVsyncWait*>(waitPtr));
 }
 
 } // extern "C"

@@ -85,6 +85,9 @@ typedef struct QuantapSourceToSinkDSPChrome {
     float tonePeak;
     float deltaPeak;
     float limitGain;
+    float outGainL;
+    float outGainR;
+    int32_t outGainActive;
     float limitTruePeakIn;
     int32_t limitOversampling;
     double limitDetectionRate;

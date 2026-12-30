@@ -24,16 +24,16 @@ QuantapSRCGrid quantap_src_grid_of(int outBPS) {
     grid.bytes = bytes;
     if (bytes == 2) {
         grid.scale = quantap::pcm::kInt16FullScale;
-        grid.minValue = quantap::pcm::kInt16Min;
-        grid.maxValue = quantap::pcm::kInt16Max;
+        grid.minValue = quantap::pcm::kInt16MinD;
+        grid.maxValue = quantap::pcm::kInt16MaxD;
     } else if (bytes == 3) {
         grid.scale = quantap::pcm::kInt24FullScale;
-        grid.minValue = quantap::pcm::kInt24Min;
-        grid.maxValue = quantap::pcm::kInt24Max;
+        grid.minValue = quantap::pcm::kInt24MinD;
+        grid.maxValue = quantap::pcm::kInt24MaxD;
     } else {
         grid.scale = quantap::pcm::kInt32FullScale;
-        grid.minValue = -quantap::pcm::kInt32FullScale;
-        grid.maxValue = quantap::pcm::kInt32FullScale - 1.0;
+        grid.minValue = quantap::pcm::kInt32MinD;
+        grid.maxValue = quantap::pcm::kInt32MaxD;
     }
     return grid;
 }

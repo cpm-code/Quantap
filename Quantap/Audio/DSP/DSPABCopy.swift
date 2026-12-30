@@ -214,16 +214,17 @@ enum DSPABCopy {
         interpLabel _: String,
         peqLabel _: String,
         cheapCurveOff: Bool,
-        peqOn: Bool
+        peqOn: Bool,
+        toneBadge: String = "PEQ"
     ) -> String? {
         switch output {
         case Int32(quantapDSPABOutputHold), Int32(quantapDSPABOutputDual):
             nil
         default:
             if cheapCurveOff {
-                "PEQ Bypass"
+                "\(toneBadge) Bypass"
             } else if peqOn {
-                "PEQ"
+                toneBadge
             } else {
                 nil
             }

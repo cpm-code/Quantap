@@ -26,7 +26,11 @@ Peaks fillFloat(
     int pipeBPS,
     int channels,
     float gain,
-    float gainEnd) {
+    float gainEnd,
+    double panStartL,
+    double panEndL,
+    double panStartR,
+    double panEndR) {
     const FillBounds lim = fillBounds(frames, gotFrames, pipeBPS);
     const int n = lim.frames;
     const int got = lim.got;
@@ -45,28 +49,33 @@ Peaks fillFloat(
         return fillMutePeaks(abl, n, packed, got, pipeBPS, ch);
     }
     const int rampFrames = (got < n && from > 0.0 && to <= 0.0) ? std::max(got, 1) : n;
-    bool constantGain = from == to;
+    const bool constantGain = from == to;
+    const bool panRamping = panStartL != panEndL || panStartR != panEndR;
+    const fill_float_ramp::PanSpan pan{panStartL, panEndL, panStartR, panEndR};
     double scale = from * inv;
     bool planar = abl && abl->mNumberBuffers >= 2 && abl->mBuffers[0].mNumberChannels == 1;
     if (planar && abl->mBuffers[0].mData && abl->mBuffers[1].mData) {
         auto* left = (float*)abl->mBuffers[0].mData;
         auto* right = (float*)abl->mBuffers[1].mData;
         const bool wideBPS = pipeBPS == 2 || pipeBPS == 3 || pipeBPS == 4;
-        if (constantGain && ch == 2 && wideBPS) {
-            fill_float_const::convertPlanar(left, right, packed, got, pipeBPS, scale, peakL, peakR);
-        } else if (!constantGain && ch == 2 && wideBPS) {
-            fill_float_ramp::rampPlanarStereo(left, right, packed, got, rampFrames, pipeBPS, from, to, inv, peakL, peakR);
+        if (!panRamping && constantGain && ch == 2 && wideBPS) {
+            fill_float_const::convertPlanar(
+                left, right, packed, got, pipeBPS, scale * panEndL, scale * panEndR, peakL, peakR);
+        } else if (ch == 2 && wideBPS) {
+            fill_float_ramp::rampPlanarStereo(left, right, packed, got, rampFrames, pipeBPS, from, to, inv, pan, peakL, peakR);
         } else if (ch == 1 && wideBPS) {
-            fill_float_ramp::rampPlanarMono(left, right, packed, got, rampFrames, pipeBPS, from, to, inv, peakL, peakR);
+            fill_float_ramp::rampPlanarMono(left, right, packed, got, rampFrames, pipeBPS, from, to, inv, pan, peakL, peakR);
         } else {
             for (int i = 0; i < got; i++) {
                 int32_t l = word(i, 0);
                 int32_t r = ch > 1 ? word(i, 1) : l;
                 peakL = std::max(peakL, magnitude(l));
                 peakR = std::max(peakR, magnitude(r));
-                double g = constantGain ? from : gainAt(from, to, rampFrames, i);
-                left[i] = (float)((double)l * (g * inv));
-                right[i] = (float)((double)r * (g * inv));
+                const double g = (constantGain ? from : gainAt(from, to, rampFrames, i)) * inv;
+                const double pL = panRamping ? gainAt(panStartL, panEndL, rampFrames, i) : panEndL;
+                const double pR = panRamping ? gainAt(panStartR, panEndR, rampFrames, i) : panEndR;
+                left[i] = (float)((double)l * (g * pL));
+                right[i] = (float)((double)r * (g * pR));
             }
         }
         if (got < n) {
@@ -81,25 +90,27 @@ Peaks fillFloat(
     int outCh = std::max((int)abl->mBuffers[0].mNumberChannels, 1);
     silenceBuffersFrom(abl, 1);
     const bool wideBPS = pipeBPS == 2 || pipeBPS == 3 || pipeBPS == 4;
-    if (constantGain && ch == 2 && outCh == 2 && wideBPS) {
-        fill_float_const::convertInterleaved(interleaved, packed, got, pipeBPS, scale, peakL, peakR);
-    } else if (!constantGain && ch == 2 && outCh == 2 && wideBPS) {
-        fill_float_ramp::rampInterleavedStereo(interleaved, packed, got, rampFrames, pipeBPS, from, to, inv, peakL, peakR);
+    if (!panRamping && constantGain && ch == 2 && outCh == 2 && wideBPS) {
+        fill_float_const::convertInterleaved(
+            interleaved, packed, got, pipeBPS, scale * panEndL, scale * panEndR, peakL, peakR);
+    } else if (ch == 2 && outCh == 2 && wideBPS) {
+        fill_float_ramp::rampInterleavedStereo(interleaved, packed, got, rampFrames, pipeBPS, from, to, inv, pan, peakL, peakR);
     } else if (ch == 1 && (outCh == 1 || outCh == 2) && wideBPS) {
-        fill_float_ramp::rampInterleavedMono(interleaved, outCh, packed, got, rampFrames, pipeBPS, from, to, inv, peakL, peakR);
+        fill_float_ramp::rampInterleavedMono(interleaved, outCh, packed, got, rampFrames, pipeBPS, from, to, inv, pan, peakL, peakR);
     } else if (wideBPS && outCh >= 2 && (ch == 1 || ch == 2)) {
-        fill_float_ramp::rampInterleavedWide(
-            interleaved, outCh, ch, packed, got, rampFrames, pipeBPS, from, to, inv, peakL, peakR);
+        fill_float_ramp::rampInterleavedWide(interleaved, outCh, ch, packed, got, rampFrames, pipeBPS, from, to, inv, pan, peakL, peakR);
     } else {
         for (int i = 0; i < got; i++) {
-            double g = constantGain ? from : gainAt(from, to, rampFrames, i);
+            const double g = (constantGain ? from : gainAt(from, to, rampFrames, i)) * inv;
+            const double pL = panRamping ? gainAt(panStartL, panEndL, rampFrames, i) : panEndL;
+            const double pR = panRamping ? gainAt(panStartR, panEndR, rampFrames, i) : panEndR;
             int32_t l = word(i, 0);
             int32_t r = ch > 1 ? word(i, 1) : l;
             peakL = std::max(peakL, magnitude(l));
             peakR = std::max(peakR, magnitude(r));
             float* frame = interleaved + i * outCh;
-            frame[0] = (float)((double)l * (g * inv));
-            if (outCh >= 2) frame[1] = (float)((double)r * (g * inv));
+            frame[0] = (float)((double)l * (g * pL));
+            if (outCh >= 2) frame[1] = (float)((double)r * (g * pR));
             for (int c = 2; c < outCh; c++) frame[c] = 0.0f;
         }
     }
@@ -160,6 +171,10 @@ void fillIntegerInterleavedRT(
             packed, interleaved, got, bits != 24 || alignedHigh, peakL, peakR);
     } else if (inCh == 2 && ch == 2 && !unity && fill_soft_vol::trySoftVolumeInterleaved(packed, interleaved, got, rampFrames, pipeBPS, containerBytes, grid, base, from, to, dither, peakL, peakR)) {
     } else {
+        const bool usePsycho16 = quantap::Psycho16Shaper::supportedFor(grid.bits, dither.sampleRate);
+        const bool panRamping = dither.panRamping;
+        const double panStartL = panRamping ? dither.panStartL : dither.panL;
+        const double panStartR = panRamping ? dither.panStartR : dither.panR;
         for (int i = 0; i < got; i++) {
             const uint8_t* f = packed + (size_t)i * (size_t)(inCh * pipeBPS);
             const int32_t l = sampleWord(f, 0, 0, pipeBPS);
@@ -167,16 +182,22 @@ void fillIntegerInterleavedRT(
             peakL = std::max(peakL, magnitude(l));
             peakR = std::max(peakR, magnitude(r));
             const double scale = base * gainAt(from, to, rampFrames, i);
+            const double pL = panRamping ? gainAt(panStartL, dither.panL, rampFrames, i) : dither.panL;
+            const double pR = panRamping ? gainAt(panStartR, dither.panR, rampFrames, i) : dither.panR;
             uint8_t* frame = interleaved + i * stride;
-            auto put = [&](int32_t sample, uint8_t* dst, int channel) {
+            auto put = [&](int32_t sample, uint8_t* dst, int channel, double chPan) {
                 if (unity) {
                     writeUnity(sample, dst, containerBytes, bits, alignedHigh, pipeBPS);
                 } else {
-                    writeWordBytes(softwareVolumeWord(sample, scale, grid.bits, grid.shift, dither.next(channel)), dst, containerBytes);
+                    const double s = scale * chPan;
+                    const int32_t word = usePsycho16
+                                             ? dither.stepPsycho16(static_cast<double>(sample) * s, channel, grid.minV, grid.maxV, grid.shift)
+                                             : softwareVolumeWord(sample, s, grid.bits, grid.shift, dither.next(channel));
+                    writeWordBytes(word, dst, containerBytes);
                 }
             };
-            put(l, frame, 0);
-            if (ch >= 2) put(r, frame + containerBytes, 1);
+            put(l, frame, 0, pL);
+            if (ch >= 2) put(r, frame + containerBytes, 1, pR);
             if (ch > 2) memset(frame + 2 * containerBytes, 0, (size_t)(ch - 2) * (size_t)containerBytes);
         }
     }
@@ -207,10 +228,11 @@ Peaks fillInteger(
     const auto [from, to] = fillGainSpan(gain, gainEnd);
     const int rampFrames = (got < n && from > 0.0 && to <= 0.0) ? std::max(got, 1) : n;
     if (from <= 0 && to <= 0) {
+        dither.resetPsycho();
         return fillMutePeaks(abl, n, packed, got, pipeBPS, inCh);
     }
-    const bool unity = from == to && std::fabs(from - 1.0) < 0.0000001 &&
-                       dither.panL == 1.0 && dither.panR == 1.0;
+    const bool rawUnity = from == to && std::fabs(from - 1.0) < 0.0000001 &&
+                          !dither.panRamping && dither.panL == 1.0 && dither.panR == 1.0;
     int32_t peakL = 0, peakR = 0;
     auto note = [&](int frame) {
         const uint8_t* f = packed + (size_t)frame * (size_t)(inCh * pipeBPS);
@@ -222,13 +244,19 @@ Peaks fillInteger(
     };
     const bool planar = abl && abl->mNumberBuffers >= 2 && abl->mBuffers[0].mNumberChannels == 1;
     const Grid grid = gridOf(containerBytes, bits, alignedHigh);
+    const bool ditherNarrowing = dither.shouldDitherUnityNarrowing(packed, got, inCh, pipeBPS, grid.bits);
+    const bool unity = rawUnity && !ditherNarrowing;
+    if (unity) dither.resetPsycho();
     const double base = softwareVolumeScale(1.0, pipeBPS, grid.bits);
+    const bool usePsycho16 = quantap::Psycho16Shaper::supportedFor(grid.bits, dither.sampleRate);
     auto place = [&](int32_t sample, uint8_t* dest, int index, double scale, int channel) {
         uint8_t* p = dest + index * containerBytes;
         if (unity) {
             writeUnity(sample, p, containerBytes, bits, alignedHigh, pipeBPS);
         } else {
-            const int32_t word = softwareVolumeWord(sample, scale, grid.bits, grid.shift, dither.next(channel));
+            const int32_t word = usePsycho16
+                                     ? dither.stepPsycho16(static_cast<double>(sample) * scale, channel, grid.minV, grid.maxV, grid.shift)
+                                     : softwareVolumeWord(sample, scale, grid.bits, grid.shift, dither.next(channel));
             writeWordBytes(word, p, containerBytes);
         }
     };
@@ -251,11 +279,16 @@ Peaks fillInteger(
                 packed, left, right, got, bits != 24 || alignedHigh, peakL, peakR);
         } else if (inCh == 2 && !unity && fill_soft_vol::trySoftVolumePlanar(packed, left, right, got, rampFrames, pipeBPS, containerBytes, grid, base, from, to, dither, peakL, peakR)) {
         } else {
+            const bool panRamping = dither.panRamping;
+            const double panStartL = panRamping ? dither.panStartL : dither.panL;
+            const double panStartR = panRamping ? dither.panStartR : dither.panR;
             for (int i = 0; i < got; i++) {
                 const auto lr = note(i);
                 const double scale = base * gainAt(from, to, rampFrames, i);
-                place(lr.first, left, i, scale, 0);
-                place(lr.second, right, i, scale, 1);
+                const double pL = panRamping ? gainAt(panStartL, dither.panL, rampFrames, i) : dither.panL;
+                const double pR = panRamping ? gainAt(panStartR, dither.panR, rampFrames, i) : dither.panR;
+                place(lr.first, left, i, scale * pL, 0);
+                place(lr.second, right, i, scale * pR, 1);
             }
         }
         if (got < n) {
@@ -291,11 +324,10 @@ struct DACRenderNote {
     UInt32 inFrames;
     uint64_t t0;
     ~DACRenderNote() QUANTAP_RT {
-        quantap_signpost_dac_end();
+        if (__builtin_expect(gQuantapAudioSignpostsOptIn, 0)) quantap_signpost_dac_end();
         const uint64_t t1 = quantap_now_ns();
         const Transport& tr = deadline->transport;
-        uint64_t stages[kTStCount] = {};
-        stages[kTStDACRender] = t1 >= t0 ? t1 - t0 : 0;
+        const uint64_t renderNs = t1 >= t0 ? t1 - t0 : 0;
         const uint64_t period = quantap_timing_period_ns((int)inFrames, tr.sampleRate);
         int64_t avail = 0;
         int sampledQ = 0;
@@ -304,15 +336,8 @@ struct DACRenderNote {
             avail = st.availFrames;
             sampledQ = 1;
         }
-        quantap_timing_note(
-            &deadline->timingDAC,
-            t1,
-            period,
-            (int)inFrames,
-            stages,
-            avail,
-            sampledQ,
-            stages[kTStDACRender]);
+        quantap_timing_note_single_stage(
+            &deadline->timingDAC, t1, period, (int)inFrames, kTStDACRender, renderNs, avail, sampledQ);
     }
 };
 
@@ -332,7 +357,11 @@ int selectPlaceDirect(
     const Transport& t,
     const AudioBufferList* abl,
     float gainStart,
-    float gainEnd) QUANTAP_RT {
+    float gainEnd,
+    bool panActive) QUANTAP_RT {
+    if (panActive) {
+        return 0;
+    }
     const int devBuffers = abl != nullptr ? (int)abl->mNumberBuffers : 0;
     const int devChannels =
         abl != nullptr && abl->mNumberBuffers > 0 ? (int)abl->mBuffers[0].mNumberChannels : 0;
@@ -560,7 +589,7 @@ int prepareFillSourceRT(
 
 OSStatus QuantapDACDeadline::render(AudioBufferList* abl, UInt32 inFrames, uint64_t outNs) QUANTAP_RT {
     const uint64_t t0 = quantap_now_ns();
-    quantap_signpost_dac_begin();
+    if (__builtin_expect(gQuantapAudioSignpostsOptIn, 0)) quantap_signpost_dac_begin();
     DACRenderNote note{this, inFrames, t0};
     consumePrerollReset();
     const Transport& t = loadTransport();
@@ -572,7 +601,9 @@ OSStatus QuantapDACDeadline::render(AudioBufferList* abl, UInt32 inFrames, uint6
         fadeTo = outputGain;
         fadeFramesTotal = 0;
         fadeFramesLeft = 0;
-        renderedSeq.store(activeRenderSeq, std::memory_order_release);
+        if (renderedSeq.load(std::memory_order_relaxed) != activeRenderSeq) {
+            renderedSeq.store(activeRenderSeq, std::memory_order_release);
+        }
         clearGap();
     } else if (t.usbPassthrough && (gapFading || gapRestoreGain > kGainSilent)) {
         outputGain = 1.f;
@@ -602,7 +633,10 @@ OSStatus QuantapDACDeadline::render(AudioBufferList* abl, UInt32 inFrames, uint6
     const int bpf = std::max(t.bytesPerFrame, 1);
     if (frames < 0 || frames > scratchBytes / bpf) return silentOut(abl, frames, t, quantapDACStatusOversize);
     const int want = frames * bpf;
-    const int place = selectPlaceDirect(t, abl, gainStart, gainEnd);
+    const int32_t softBal = std::clamp(softBalance.load(std::memory_order_acquire), -50, 50);
+    const bool panActive = t.usbPassthrough == 0 &&
+                           (softBal != 0 || renderedPanL != 1.0 || renderedPanR != 1.0);
+    const int place = selectPlaceDirect(t, abl, gainStart, gainEnd, panActive);
     uint8_t* packed = scratch.get();
     if (place != 0 && abl != nullptr && abl->mBuffers[0].mData != nullptr) {
         packed = static_cast<uint8_t*>(abl->mBuffers[0].mData);
@@ -634,14 +668,15 @@ OSStatus QuantapDACDeadline::render(AudioBufferList* abl, UInt32 inFrames, uint6
     }
     const uint8_t* fillSrc = packed;
     const int fillFrames = prepareFillSourceRT(*this, t, place, packed, claimGuard, frames, got, gotFrames, spliced, &fillSrc);
-    Peaks peaks = fillOut(abl, frames, fillFrames, t, gainStart, gainEnd, fillSrc);
+    Peaks peaks = fillOut(abl, frames, fillFrames, t, gainStart, gainEnd, fillSrc, softBal);
     claimGuard.release();
     notePeaks(peaks.l, peaks.r);
     publishSnap();
     const int why = !preRollMet           ? quantapDACStatusPreroll
                     : gotFrames >= frames ? quantapDACStatusPlayed
                                           : quantapDACStatusShort;
-    noteStatus(t, why, frames, gotFrames, openLead);
+    const int remainingFrames = std::max(avail - got, 0) / bpf;
+    noteStatus(t, why, frames, gotFrames, openLead, t0, remainingFrames);
     return noErr;
 }
 
@@ -652,19 +687,56 @@ Peaks QuantapDACDeadline::fillOut(
     const Transport& t,
     float gainStart,
     float gainEnd,
-    const uint8_t* packed) QUANTAP_RT {
+    const uint8_t* packed,
+    int32_t softBal) QUANTAP_RT {
     const int pipeBPS = std::max(t.bytesPerFrame, 1) / std::max(t.channels, 1);
+    double panStartL = 1.0;
+    double panEndL = 1.0;
+    double panStartR = 1.0;
+    double panEndR = 1.0;
+    if (t.usbPassthrough != 0) {
+        renderedPanL = 1.0;
+        renderedPanR = 1.0;
+        panPrimed = true;
+    } else {
+        const int32_t bal = std::clamp(softBal, -50, 50);
+        const double targetL = bal > 0 ? (1.0 - static_cast<double>(bal) / 50.0) : 1.0;
+        const double targetR = bal < 0 ? (1.0 + static_cast<double>(bal) / 50.0) : 1.0;
+        if (!panPrimed || (gainStart <= kGainSilent && gainEnd <= kGainSilent)) {
+            renderedPanL = targetL;
+            renderedPanR = targetR;
+            panPrimed = true;
+        }
+        panStartL = renderedPanL;
+        panStartR = renderedPanR;
+        const double sr = t.sampleRate > 0.0 ? t.sampleRate : kPCMRate48000;
+        const double maxStep = std::max(frames, 1) / std::max(0.015 * sr, 1.0);
+        auto stepToward = [&](double cur, double target) {
+            const double diff = target - cur;
+            if (std::fabs(diff) <= maxStep) return target;
+            return cur + (diff > 0.0 ? maxStep : -maxStep);
+        };
+        panEndL = stepToward(panStartL, targetL);
+        panEndR = stepToward(panStartR, targetR);
+        renderedPanL = panEndL;
+        renderedPanR = panEndR;
+    }
     if (!t.clientIsFloat) {
         dither.sampleRate = t.sampleRate;
-        const int32_t bal = std::clamp(softBalance.load(std::memory_order_relaxed), -50, 50);
-        dither.panL = bal > 0 ? (1.0 - static_cast<double>(bal) / 50.0) : 1.0;
-        dither.panR = bal < 0 ? (1.0 + static_cast<double>(bal) / 50.0) : 1.0;
+        dither.bypassDither = (t.usbPassthrough & quantapDACTransportPassDoP) != 0;
+        dither.panStartL = panStartL;
+        dither.panStartR = panStartR;
+        dither.panL = panEndL;
+        dither.panR = panEndR;
+        dither.panRamping = (panStartL != panEndL || panStartR != panEndR);
         return fillInteger(
             abl, packed, frames, fillFrames, pipeBPS, t.channels,
             t.containerBytes, t.bits, t.alignedHigh,
             gainStart, gainEnd, dither);
     }
-    return fillFloat(abl, packed, frames, fillFrames, pipeBPS, t.channels, gainStart, gainEnd);
+    return fillFloat(
+        abl, packed, frames, fillFrames, pipeBPS, t.channels, gainStart, gainEnd,
+        panStartL, panEndL, panStartR, panEndR);
 }
 
 OSStatus QuantapDACDeadline::gateOut(

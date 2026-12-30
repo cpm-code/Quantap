@@ -223,10 +223,10 @@ const char* quantap_timing_stage_help(const char* label) {
         return "Buffered audio waiting in the DSP ingress ring before the next convolution/upsampling block.";
     if (strcmp(label, "Lift") == 0)
         return "Widens 32-bit integer samples to 64-bit float for full-precision DSP processing.";
-    if (strcmp(label, "PEQ") == 0)
-        return "64-bit parametric EQ / tone shaping stage (shows linear-phase FIR group delay when active).";
+    if (strcmp(label, "EQ") == 0)
+        return "64-bit EQ / tone shaping stage (Parametric, Graphic, or Convolution; shows linear-phase FIR group delay when active).";
     if (strcmp(label, "Loudness") == 0)
-        return "4-band ISO 226:2023 equal-loudness contour applied post-PEQ with pole-safe slewing.";
+        return "4-band ISO 226:2023 equal-loudness contour applied post-EQ with pole-safe slewing.";
     if (strcmp(label, "Crossfeed") == 0)
         return "Headphone speaker-simulation crossfeed stage between left and right channels.";
     if (strcmp(label, "FIR") == 0)

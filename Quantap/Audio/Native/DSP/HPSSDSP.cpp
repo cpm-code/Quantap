@@ -127,8 +127,8 @@ void HPSSDSP::run(
         return;
     }
     if (mSetup == nullptr) {
-        if (mixOut != nullptr && input != nullptr) {
-            std::memcpy(mixOut, input, static_cast<size_t>(nFrames) * sizeof(double));
+        if (mixOut != nullptr) {
+            std::memset(mixOut, 0, static_cast<size_t>(nFrames) * sizeof(double));
         }
         if (harmonic != nullptr) {
             std::memset(harmonic, 0, static_cast<size_t>(nFrames) * sizeof(double));
@@ -148,15 +148,27 @@ void HPSSDSP::run(
     int mixIdx = 0;
     while (pos + mHop <= total) {
         const double rawMix = processHop(mInScratch.data() + pos, reconstruct);
+        const double safeRaw = std::isfinite(rawMix) ? std::clamp(rawMix, 0.0, 1.0) : 0.0;
+        const double safePrev = std::isfinite(mPrevHopMix) ? std::clamp(mPrevHopMix, 0.0, 1.0) : 0.0;
         // Asymmetric smoothing: instant attack for transients, smooth release to avoid chatter.
-        const double hopMix = (!std::isfinite(rawMix) || !std::isfinite(mPrevHopMix) || rawMix >= mPrevHopMix)
-                                  ? rawMix
-                                  : (0.55 * mPrevHopMix + 0.45 * rawMix);
+        const double hopMix = (safeRaw >= safePrev) ? safeRaw : (0.55 * safePrev + 0.45 * safeRaw);
         if (mixOut) {
             const int jStart = std::max(0, mCarryCount - pos);
-            const double step = (hopMix - mPrevHopMix) / static_cast<double>(mHop);
-            for (int j = jStart; j < mHop; ++j) {
-                mixOut[mixIdx++] = mPrevHopMix + step * static_cast<double>(j + 1);
+            const double step = (hopMix - safePrev) / static_cast<double>(mHop);
+            const double base = safePrev;
+            const float64x2_t vBase = vdupq_n_f64(base);
+            const float64x2_t vStep = vdupq_n_f64(step);
+            const float64x2_t vStep2 = vdupq_n_f64(step * 2.0);
+            float64x2_t vIdx{static_cast<double>(jStart + 1), static_cast<double>(jStart + 2)};
+            float64x2_t vCur = vfmaq_f64(vBase, vStep, vIdx);
+            int j = jStart;
+            for (; j + 2 <= mHop; j += 2) {
+                vst1q_f64(mixOut + mixIdx, vCur);
+                mixIdx += 2;
+                vCur = vaddq_f64(vCur, vStep2);
+            }
+            for (; j < mHop; ++j) {
+                mixOut[mixIdx++] = base + step * static_cast<double>(j + 1);
             }
         }
         mPrevHopMix = hopMix;
@@ -167,8 +179,9 @@ void HPSSDSP::run(
         std::memcpy(mInCarry.data(), mInScratch.data() + pos, static_cast<size_t>(mCarryCount) * sizeof(double));
     }
     if (mixOut) {
+        const double tailMix = std::isfinite(mPrevHopMix) ? std::clamp(mPrevHopMix, 0.0, 1.0) : 0.0;
         while (mixIdx < nFrames) {
-            mixOut[mixIdx] = mPrevHopMix;
+            mixOut[mixIdx] = tailMix;
             mixIdx += 1;
         }
     }
@@ -336,7 +349,8 @@ double computeSoftMaskAndEnergyImpl(
     if (half > 0) {
         doEdgeBin(half);
     }
-    return eP / (eH + eP + 1e-18);
+    const double ratio = eP / (eH + eP + 1e-18);
+    return std::isfinite(ratio) ? std::clamp(ratio, 0.0, 1.0) : 0.0;
 }
 
 double computeSoftMaskAndEnergy(
@@ -376,17 +390,25 @@ void reconstructOLA(
     vDSP_ztocD(&hSpec, 1, reinterpret_cast<DSPDoubleComplex*>(timeH), 2, static_cast<vDSP_Length>(half));
     const float64x2_t vInv = vdupq_n_f64(inv);
     const float64x2_t vHalf = vdupq_n_f64(0.5);
+    const float64x2_t vZero = vdupq_n_f64(0.0);
     int i = 0;
     for (; i + 2 <= n; i += 2) {
         const float64x2_t th = vmulq_f64(vld1q_f64(timeH + i), vInv);
         const float64x2_t orig = vmulq_f64(vld1q_f64(time + i), vHalf);
-        vst1q_f64(olaH + i, vaddq_f64(vld1q_f64(olaH + i), th));
-        vst1q_f64(olaP + i, vaddq_f64(vld1q_f64(olaP + i), vsubq_f64(orig, th)));
+        const float64x2_t nextH = vaddq_f64(vld1q_f64(olaH + i), th);
+        const float64x2_t nextP = vaddq_f64(vld1q_f64(olaP + i), vsubq_f64(orig, th));
+        // IEEE-754: (x - x) == 0.0 iff x is finite (NaN and +/-Inf yield NaN).
+        const uint64x2_t finH = vceqq_f64(vsubq_f64(nextH, nextH), vZero);
+        const uint64x2_t finP = vceqq_f64(vsubq_f64(nextP, nextP), vZero);
+        vst1q_f64(olaH + i, vbslq_f64(finH, nextH, vZero));
+        vst1q_f64(olaP + i, vbslq_f64(finP, nextP, vZero));
     }
     for (; i < n; ++i) {
         const double hVal = timeH[static_cast<size_t>(i)] * inv;
-        olaH[static_cast<size_t>(i)] += hVal;
-        olaP[static_cast<size_t>(i)] += time[static_cast<size_t>(i)] * 0.5 - hVal;
+        const double nextH = olaH[static_cast<size_t>(i)] + hVal;
+        const double nextP = olaP[static_cast<size_t>(i)] + time[static_cast<size_t>(i)] * 0.5 - hVal;
+        olaH[static_cast<size_t>(i)] = std::isfinite(nextH) ? nextH : 0.0;
+        olaP[static_cast<size_t>(i)] = std::isfinite(nextP) ? nextP : 0.0;
     }
     if (outCount < 0 || outCount + h > outCap) {
         outCount = 0;
@@ -411,7 +433,22 @@ double HPSSDSP::processHop(const double* samples, bool reconstruct) {
     if (n > h) {
         std::memmove(mInHist.data(), mInHist.data() + h, static_cast<size_t>(n - h) * sizeof(double));
     }
-    std::memcpy(mInHist.data() + (n - h), samples, static_cast<size_t>(h) * sizeof(double));
+    double* dstHist = mInHist.data() + (n - h);
+    const float64x2_t vLo = vdupq_n_f64(-1e6);
+    const float64x2_t vHi = vdupq_n_f64(1e6);
+    const float64x2_t vZero = vdupq_n_f64(0.0);
+    const uint64x2_t vExpMask = vdupq_n_u64(0x7FF0000000000000ULL);
+    int i = 0;
+    for (; i + 2 <= h; i += 2) {
+        const float64x2_t v = vld1q_f64(samples + i);
+        const uint64x2_t bad = vceqq_u64(vandq_u64(vreinterpretq_u64_f64(v), vExpMask), vExpMask);
+        const float64x2_t clamped = vminq_f64(vHi, vmaxq_f64(vLo, v));
+        vst1q_f64(dstHist + i, vbslq_f64(bad, vZero, clamped));
+    }
+    for (; i < h; ++i) {
+        const double s = samples[i];
+        dstHist[i] = std::isfinite(s) ? std::clamp(s, -1e6, 1e6) : 0.0;
+    }
     vDSP_vmulD(mInHist.data(), 1, mWindow.data(), 1, mTime.data(), 1, static_cast<vDSP_Length>(n));
     if (!mSetup) {
         return 0.0;
@@ -424,14 +461,28 @@ double HPSSDSP::processHop(const double* samples, bool reconstruct) {
         1,
         static_cast<vDSP_Length>(half));
     vDSP_fft_zripD(mSetup, &spec, 1, mLog2n, kFFTDirection_Forward);
-    const double halfScale = 0.5;
-    vDSP_vsmulD(mRe.data(), 1, &halfScale, mRe.data(), 1, static_cast<vDSP_Length>(half));
-    vDSP_vsmulD(mIm.data(), 1, &halfScale, mIm.data(), 1, static_cast<vDSP_Length>(half));
+    const float64x2_t vHalf = vdupq_n_f64(0.5);
+    mRe[0] *= 0.5;
+    mIm[0] *= 0.5;
     mMag[0] = std::fabs(mRe[0]);
     mMag[static_cast<size_t>(half)] = std::fabs(mIm[0]);
-    if (half > 1) {
-        DSPDoubleSplitComplex midSpec{mRe.data() + 1, mIm.data() + 1};
-        vDSP_zvabsD(&midSpec, 1, mMag.data() + 1, 1, static_cast<vDSP_Length>(half - 1));
+    double* rePtr = mRe.data();
+    double* imPtr = mIm.data();
+    double* magPtr = mMag.data();
+    int k = 1;
+    for (; k + 2 <= half; k += 2) {
+        const float64x2_t r = vmulq_f64(vld1q_f64(rePtr + k), vHalf);
+        const float64x2_t im = vmulq_f64(vld1q_f64(imPtr + k), vHalf);
+        vst1q_f64(rePtr + k, r);
+        vst1q_f64(imPtr + k, im);
+        vst1q_f64(magPtr + k, vsqrtq_f64(vfmaq_f64(vmulq_f64(r, r), im, im)));
+    }
+    for (; k < half; ++k) {
+        const double r = rePtr[k] * 0.5;
+        const double im = imPtr[k] * 0.5;
+        rePtr[k] = r;
+        imPtr[k] = im;
+        magPtr[k] = std::sqrt(r * r + im * im);
     }
     updateHarmonicMedians(
         mMag.data(), mMagHist.data(), mHarmSorted.data(), mHarm.data(), half, mHistWrite, mHistFilled, kHistory);

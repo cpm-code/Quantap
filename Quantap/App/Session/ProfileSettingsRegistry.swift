@@ -6,6 +6,7 @@ struct ProfileSettingDescriptor: Sendable {
     let subArea: String
     let label: String
     let tolerance: Double
+    let appliesTo: (@MainActor (StreamSession) -> Bool)?
     let capture: @MainActor (StreamSession) -> ProfileSettingValue
     let apply: @MainActor (StreamSession, ProfileSettingValue) -> Void
     let format: @MainActor (StreamSession, ProfileSettingValue) -> String
@@ -16,6 +17,7 @@ struct ProfileSettingDescriptor: Sendable {
         subArea: String,
         label: String,
         tolerance: Double = 1e-4,
+        appliesTo: (@MainActor (StreamSession) -> Bool)? = nil,
         capture: @escaping @MainActor (StreamSession) -> ProfileSettingValue,
         apply: @escaping @MainActor (StreamSession, ProfileSettingValue) -> Void,
         format: @escaping @MainActor (StreamSession, ProfileSettingValue) -> String
@@ -25,6 +27,7 @@ struct ProfileSettingDescriptor: Sendable {
         self.subArea = subArea
         self.label = label
         self.tolerance = tolerance
+        self.appliesTo = appliesTo
         self.capture = capture
         self.apply = apply
         self.format = format
@@ -59,6 +62,7 @@ enum ProfileSettingsRegistry {
             area: .outputs,
             subArea: "DSD",
             label: "DoP 1.1 (Local DAC)",
+            appliesTo: { $0.lan.outputMode == .localDAC && $0.selectedMonitorUIDString != nil },
             capture: { $0.lan.outputMode == .localDAC ? .bool($0.isCurrentDACDoPEnabled) : .bool(false) },
             apply: { session, value in
                 guard session.lan.outputMode == .localDAC,
@@ -437,6 +441,7 @@ enum ProfileSettingsRegistry {
     static func extendedMatchesLive(_ values: [String: ProfileSettingValue]?, session: StreamSession) -> Bool {
         guard let values else { return true }
         for descriptor in extendedDescriptors {
+            if let appliesTo = descriptor.appliesTo, !appliesTo(session) { continue }
             guard let saved = values[descriptor.id] else { continue }
             let live = descriptor.capture(session)
             if !descriptor.valuesEqual(saved, live) {
@@ -449,12 +454,13 @@ enum ProfileSettingsRegistry {
     static func displayRows(for profile: OutputProfile?, session: StreamSession) -> [ProfileSettingDisplayRow] {
         var rows: [ProfileSettingDisplayRow] = coreDisplayRows(for: profile, session: session)
         for descriptor in extendedDescriptors {
+            let applicable = descriptor.appliesTo?(session) ?? true
             let liveValue = descriptor.capture(session)
             let liveText = descriptor.format(session, liveValue)
             if let profile {
                 let savedValue = profile.extendedSettings?[descriptor.id]
                 let valueText = savedValue.map { descriptor.format(session, $0) } ?? "Not stored (legacy)"
-                let differs = savedValue.map { !descriptor.valuesEqual($0, liveValue) } ?? false
+                let differs = applicable && (savedValue.map { !descriptor.valuesEqual($0, liveValue) } ?? false)
                 rows.append(ProfileSettingDisplayRow(
                     id: descriptor.id,
                     area: descriptor.area,
@@ -516,15 +522,27 @@ enum ProfileSettingsRegistry {
 
     private static func coreDisplayRows(for profile: OutputProfile?, session: StreamSession) -> [ProfileSettingDisplayRow] {
         var rows: [ProfileSettingDisplayRow] = []
-        func addCore(id: String, subArea: String, label: String, saved: String, live: String) {
-            let differs = profile != nil && saved != live
+        func addCore(
+            id: String,
+            subArea: String,
+            label: String,
+            saved: String,
+            live: String,
+            differsOverride: Bool? = nil
+        ) {
+            let differs = profile != nil && (differsOverride ?? (saved != live))
+            let displayLive: String? = if differs {
+                saved == live ? "\(live) (modified)" : live
+            } else {
+                nil
+            }
             rows.append(ProfileSettingDisplayRow(
                 id: id,
                 area: .dsp,
                 subArea: subArea,
                 label: label,
                 valueText: profile != nil ? saved : live,
-                liveValueText: differs ? live : nil,
+                liveValueText: displayLive,
                 differsFromLive: differs
             ))
         }
@@ -550,7 +568,34 @@ enum ProfileSettingsRegistry {
         } else {
             liveFilter
         }
-        addCore(id: "dsp.interpolator.preset", subArea: "Interpolator", label: "Filter", saved: savedFilter, live: liveFilter)
+        let liveCustomDSP = OutputProfileCustomDSP(
+            filterLength: DSPSincKernel.TapLength.clamped(session.dsp.upsampleFilterLength),
+            phase: session.dsp.dspPhase,
+            passband: session.dsp.dspPassband,
+            allowImaging: session.dsp.dspAllowImaging,
+            prototype: session.dsp.dspPrototype,
+            phaseMath: session.dsp.dspPhaseMath,
+            hybridSplit: session.dsp.dspHybridSplit,
+            convolve: DSPCompatible.clampConvolve(session.dsp.dspConvolve, phase: session.dsp.dspPhase),
+            outputBits: session.dsp.dspOutputBits
+        )
+        let filterDiffers: Bool? = if let profile {
+            if let savedCustom = profile.customDSPConfig {
+                profile.dspConfigID != session.dsp.matchedDSPUserConfig?.id || liveCustomDSP != savedCustom
+            } else {
+                savedFilter != liveFilter
+            }
+        } else {
+            nil
+        }
+        addCore(
+            id: "dsp.interpolator.preset",
+            subArea: "Interpolator",
+            label: "Filter",
+            saved: savedFilter,
+            live: liveFilter,
+            differsOverride: filterDiffers
+        )
 
         let liveBits = outputBitsLabel(session.dsp.dspOutputBits)
         let savedBits = outputBitsLabel(profile?.dspOutputBits ?? profile?.customDSPConfig?.outputBits ?? session.dsp.dspOutputBits)
@@ -560,19 +605,42 @@ enum ProfileSettingsRegistry {
         let savedPEQOn = (profile?.effectiveToneEnabled ?? session.dsp.dspTone.on) ? "On" : "Off"
         addCore(id: "dsp.peq.enabled", subArea: "PEQ", label: "PEQ Enabled", saved: savedPEQOn, live: livePEQOn)
 
-        let livePEQName = session.dsp.matchedDSPToneUserConfig?.name ?? (session.dsp.dspTone.on ? "Custom curve" : "Off")
+        let livePEQName = session.dsp.matchedDSPToneUserConfig?.displayLabelWithKind
+            ?? (session.dsp.dspTone.on ? "Custom \(session.dsp.dspTone.shortBadge)" : "Off")
         let savedPEQName: String = if let profile {
             if let id = profile.toneConfigID, let preset = session.peqConfig(id: id) {
-                preset.name
-            } else if profile.customToneCurve != nil {
-                "Custom curve"
+                preset.displayLabelWithKind
+            } else if let custom = profile.customToneCurve {
+                "Custom \(custom.shortBadge)"
             } else {
                 profile.effectiveToneEnabled ? "Preset" : "Off"
             }
         } else {
             livePEQName
         }
-        addCore(id: "dsp.peq.preset", subArea: "PEQ", label: "PEQ Curve", saved: savedPEQName, live: livePEQName)
+        let peqDiffers: Bool?
+        if let profile {
+            if let savedCustom = profile.customToneCurve {
+                let sampleRate = session.dsp.toneSampleRate
+                let normalized = sampleRate > 0 ? savedCustom.clamped(sampleRate: sampleRate) : savedCustom
+                let curveMatches = profile.extendedSettings?["dsp.peq.linearPhase"] != nil
+                    ? session.dsp.dspTone.matchesShape(of: normalized)
+                    : (session.dsp.dspTone == normalized)
+                peqDiffers = profile.toneConfigID != session.dsp.matchedDSPToneUserConfig?.id || !curveMatches
+            } else {
+                peqDiffers = savedPEQName != livePEQName
+            }
+        } else {
+            peqDiffers = nil
+        }
+        addCore(
+            id: "dsp.peq.preset",
+            subArea: "PEQ",
+            label: "PEQ Curve",
+            saved: savedPEQName,
+            live: livePEQName,
+            differsOverride: peqDiffers
+        )
 
         let liveXfeed = crossfeedLabel(session.dsp.dspCrossfeed)
         let savedXfeed = crossfeedLabel(profile?.crossfeedCode ?? session.dsp.dspCrossfeed)

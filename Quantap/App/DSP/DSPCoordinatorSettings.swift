@@ -199,16 +199,17 @@ extension StreamSession {
         setDSPCrossfeed(DSPCrossfeedCode.make(preset: preset, bassCentre: bassCentre))
     }
 
-    func currentLoudnessCode(dspEnabledOverride: Bool? = nil) -> UInt64 {
+    func currentLoudnessCode(dspEnabledOverride: Bool? = nil, dopActiveOverride: Bool? = nil) -> UInt64 {
         guard showsDAC else {
             return quantap_loudness_code_make(0, 0.0, 0)
         }
         let dspOn = dspEnabledOverride ?? dsp.isUpsamplingEnabled
+        let dopActive = dopActiveOverride ?? localLibrary.isDoPActive
         let currentDb = Double(volume.analogVolumeDecibels())
         let attenDb = max(0.0, dsp.dspLoudnessRefDb - currentDb)
         let strengthPct = Int32((dsp.dspLoudnessStrength * 100.0).rounded())
         var code = quantap_loudness_code_make(dsp.dspLoudnessEnabled ? 1 : 0, attenDb, strengthPct)
-        if dspOn, !localLibrary.isDoPActive {
+        if dspOn, !dopActive, !usesHTTPOut {
             if !volume.hardwareExtras.hasStereoPan, volume.outputBalance != 0 {
                 let balEncoded = UInt64(min(max(volume.outputBalance, -50), 50) + 128) & 0x1FF
                 code |= (balEncoded << 20)

@@ -86,7 +86,7 @@ inline void spliceStore(uint8_t* buf, const SpliceFormat& f, int frame, int ch, 
         return;
     }
     const double lj = std::round(v * quantap::pcm::kInt32FullScale);
-    const int32_t w = lj >= static_cast<double>(INT32_MAX) ? INT32_MAX : (lj <= -quantap::pcm::kInt32FullScale ? INT32_MIN : (int32_t)lj);
+    const int32_t w = lj >= quantap::pcm::kInt32MaxD ? quantap::pcm::kInt32Max : (lj <= quantap::pcm::kInt32MinD ? quantap::pcm::kInt32Min : (int32_t)lj);
     storeFromLJ(p, w, WordGrid{f.bytes, 8 * f.bytes, 0}, nullptr, 0);
 }
 

@@ -374,7 +374,18 @@ extension AudioSource {
         session.pipeModeTask?.cancel()
         session.pipeMode = effectiveDSPOn ? .mixTimesLReady : .mixReady
         session.stageSourceToSinkControlDSPIfOwned(dspOn: effectiveDSPOn)
-        session.volume.applyOutputVolume(allowClientRestart: false)
+        // Defer raising DAC pcmGain to 1.0 when enabling DSP on live software-volume playback
+        // until bridge.reconfigure fades out and drains the unattenuated DSP-OFF egress ring.
+        let deferSoftwareGainRaise = session.localLibrary.isPlaying
+            && effectiveDSPOn
+            && session.volume.usesDSPSoftwareVolume
+        if !deferSoftwareGainRaise {
+            session.localLibrary.pendingDeferredVolumeSync = false
+            session.volume.applyOutputVolume(allowClientRestart: false)
+        } else {
+            session.localLibrary.pendingDeferredVolumeSync = true
+            session.volume.applyPanAndPublishDecibels()
+        }
         reconfigureForDownstreamChange(in: engine)
     }
 

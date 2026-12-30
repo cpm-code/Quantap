@@ -235,6 +235,8 @@ struct LocalDACVolumeView: View {
                 PEQCapMark(fraction: fraction)
             }
         }
+        // Recreate NSSlider on cap changes so AppKit does not emit a rescaled Binding.set when 0...sliderMax mutates.
+        .id(session.volume.outputVolumeSafetyPercent)
         .infoHover(peq.note.isEmpty ? volumeHelp : peq.note, title: "Volume")
     }
 

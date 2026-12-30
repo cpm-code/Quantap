@@ -4,7 +4,6 @@
 #include "QuantapWAVHeader.hpp"
 #include "GridHuntListen.h"
 #include <algorithm>
-#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -251,7 +250,7 @@ void quantap_http_pump_decide(
     const int64_t chunk = static_cast<int64_t>(bpf) * static_cast<int64_t>(frames);
     const int64_t want = std::min(chunk, room);
     if (want <= 0) return;
-    out->wantBytes = want > static_cast<int64_t>(INT32_MAX) ? INT32_MAX : static_cast<int>(want);
+    out->wantBytes = want > static_cast<int64_t>(quantap::pcm::kInt32Max) ? quantap::pcm::kInt32Max : static_cast<int>(want);
     out->phase = quantapHTTPPumpPhaseRead;
     out->delaySeconds = 0.0;
 }
@@ -260,7 +259,7 @@ int quantap_http_pump_scratch_arm_bytes(int bytesPerFrame) {
     const int64_t bpf = clampPositive(bytesPerFrame, 1);
     const int64_t width = bpf > 32 ? bpf : 32;
     const int64_t prod = static_cast<int64_t>(kLANFrameChunk) * width;
-    return prod > INT32_MAX ? INT32_MAX : static_cast<int>(prod);
+    return prod > quantap::pcm::kInt32Max ? quantap::pcm::kInt32Max : static_cast<int>(prod);
 }
 int quantap_http_pump_scratch_cap(int currentCount, int want) {
     return want <= 0 || currentCount >= want ? currentCount : want;

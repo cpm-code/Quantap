@@ -84,9 +84,11 @@ int playAfterPostLockPause(Slot* slot) {
 
 void disarmSeekPath(Slot* slot);
 
-void finishPostLockSeek(Slot* slot) {
+void finishPostLockSeek(Slot* slot, bool disarmHold = true) {
     if (quantap_music_post_lock_restart_paused() != 0) (void)playAfterPostLockPause(slot);
-    disarmSeekPath(slot);
+    if (disarmHold) {
+        disarmSeekPath(slot);
+    }
     if (MusicTapSourceState* m = musicStateIf(slot)) {
         m->playFromZeroCause = quantapPlayFromZeroCauseNone;
         m->postLockSeekTries = 0;
@@ -155,7 +157,15 @@ void closeAfterVerifiedSeek(Slot* slot) {
             wipe.silenceSlot = 0;
             quantap_source_to_sink_wipe_play_path(&wipe, "scrub");
         }
-        if (m != nullptr) m->huntSeekLeftoverWipe = 1;
+        if (m != nullptr) {
+            m->huntSeekLeftoverWipe = 1;
+            if (m->liveRateHandoff != 0) {
+                m->listenEgressPolls = 0;
+            } else if (m->listenEgressPolls > 1) {
+                // Keep > 0 so halListen does not re-run halListenPrepareTransport.
+                m->listenEgressPolls = 1;
+            }
+        }
     } else if (m != nullptr && m->huntSeekLeftoverWipe != 0) {
         halMuteKeptFillForSeek(slot);
     }
@@ -374,14 +384,14 @@ void handlePostLockScrubOutcome(
         }
         armPostLockRestartGrace(slot);
         closeAfterVerifiedSeek(slot);
-        disarmSeekPath(slot);
         if (isPlaying == 0) {
             quantap_music_post_lock_set_restart_paused(1);
             m.postLockSpliceStep = 1;
             return;
         }
         logPlayFromZero(slot, hasPos, pos, quantap_music_post_lock_restart_outcome(quantapMusicPostLockActionRestart, dacReady, 1, 1, 1));
-        finishPostLockSeek(slot);
+        // Keep seek egress hold armed until pre-seek audio flushes to silence/splice.
+        finishPostLockSeek(slot, false);
         return;
     }
     if (scriptResult == 1 || atZero != 0) {
@@ -393,7 +403,7 @@ void handlePostLockScrubOutcome(
             return;
         }
         logPlayFromZero(slot, hasPos, pos, quantap_music_post_lock_restart_outcome(quantapMusicPostLockActionRestart, dacReady, 1, 1, 1));
-        finishPostLockSeek(slot);
+        finishPostLockSeek(slot, scriptResult == 1 && m.postLockSeekTries <= 1);
         return;
     }
     if (elapsedSeconds(m.postLockSeekNs, toldAt) >= quantap_music_post_lock_post_scrub_timeout_seconds()) {
@@ -506,7 +516,7 @@ void halRestartTrackFromZeroAfterHunt(Slot* slot) {
         armPostLockRestartGrace(slot);
         closeAfterVerifiedSeek(slot);
         logPlayFromZero(slot, hasPos, pos, quantapMusicPostLockOutcomeRestarted);
-        finishPostLockSeek(slot);
+        finishPostLockSeek(slot, false);
         return;
     }
     if (action != quantapMusicPostLockActionRestart) {

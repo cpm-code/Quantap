@@ -512,6 +512,78 @@ void testLiveExternalChangePublishesAndIgnoresEchoAndSoftwarePark() {
     QUANTAP_NATIVE_EXPECT(parked.analogScalar < 0.51f);
 }
 
+void testFloatAndFallbackIntegerBalanceAndPsycho16Clamp() {
+    // 1. Float32 interleaved and planar balance scaling.
+    const int16_t srcStereo[4] = {16384, 16384, -16384, -16384};
+    float outInterleaved[4] = {};
+    AudioBufferList abl{};
+    abl.mNumberBuffers = 1;
+    abl.mBuffers[0].mNumberChannels = 2;
+    abl.mBuffers[0].mDataByteSize = sizeof(outInterleaved);
+    abl.mBuffers[0].mData = outInterleaved;
+    (void)fillFloat(
+        &abl, reinterpret_cast<const uint8_t*>(srcStereo), 2, 2, 2, 2, 1.0f, 1.0f, 0.5, 0.5, 1.0, 1.0);
+    QUANTAP_NATIVE_EXPECT_NEAR_FLOAT(outInterleaved[0], 0.25f);
+    QUANTAP_NATIVE_EXPECT_NEAR_FLOAT(outInterleaved[1], 0.5f);
+    QUANTAP_NATIVE_EXPECT_NEAR_FLOAT(outInterleaved[2], -0.25f);
+    QUANTAP_NATIVE_EXPECT_NEAR_FLOAT(outInterleaved[3], -0.5f);
+
+    float outL[2] = {};
+    float outR[2] = {};
+    struct {
+        UInt32 mNumberBuffers;
+        AudioBuffer mBuffers[2];
+    } planar{};
+    planar.mNumberBuffers = 2;
+    planar.mBuffers[0] = {1, sizeof(outL), outL};
+    planar.mBuffers[1] = {1, sizeof(outR), outR};
+    (void)fillFloat(
+        reinterpret_cast<AudioBufferList*>(&planar),
+        reinterpret_cast<const uint8_t*>(srcStereo),
+        2, 2, 2, 2, 1.0f, 1.0f, 1.0, 1.0, 0.25, 0.25);
+    QUANTAP_NATIVE_EXPECT_NEAR_FLOAT(outL[0], 0.5f);
+    QUANTAP_NATIVE_EXPECT_NEAR_FLOAT(outR[0], 0.125f);
+
+    // 2. Mono integer input into stereo 16-bit output honors per-channel pan in scalar fallback.
+    const int16_t srcMono[4] = {16384, 16384, 16384, 16384};
+    int16_t intOut[8] = {};
+    AudioBufferList intABL{};
+    intABL.mNumberBuffers = 1;
+    intABL.mBuffers[0].mNumberChannels = 2;
+    intABL.mBuffers[0].mDataByteSize = sizeof(intOut);
+    intABL.mBuffers[0].mData = intOut;
+    Dither dither;
+    dither.sampleRate = kPCMRate44100;
+    dither.panL = 0.0;
+    dither.panR = 1.0;
+    (void)fillInteger(
+        &intABL, reinterpret_cast<const uint8_t*>(srcMono), 4, 4, 2, 1, 2, 16, 0, 1.0f, 1.0f, dither);
+    QUANTAP_NATIVE_EXPECT(std::abs(intOut[0]) <= 16);
+    QUANTAP_NATIVE_EXPECT(intOut[1] > 16000);
+
+    // 3. 16-bit Wannamaker noise shaper must not clip valid TPDF error at +-1.0 (verify quiet 3 kHz notch).
+    Dither psycho;
+    psycho.sampleRate = kPCMRate44100;
+    constexpr int kN = 4096;
+    std::vector<double> samples(kN, 0.0);
+    for (int i = 0; i < kN; ++i) {
+        const int32_t w = psycho.stepPsycho16(0.0, 0, -32768.0, 32767.0, 0);
+        samples[(size_t)i] = static_cast<double>(w) / 32768.0;
+    }
+    // Goertzel energy at 3 kHz (mid-ear sensitivity peak where Wannamaker notches noise).
+    const double omega = 2.0 * M_PI * 3000.0 / kPCMRate44100;
+    const double coeff = 2.0 * std::cos(omega);
+    double s1 = 0.0, s2 = 0.0;
+    for (int i = 0; i < kN; ++i) {
+        const double s0 = samples[(size_t)i] + coeff * s1 - s2;
+        s2 = s1;
+        s1 = s0;
+    }
+    const double power = (s1 * s1 + s2 * s2 - coeff * s1 * s2) / (static_cast<double>(kN) * static_cast<double>(kN));
+    const double db = 10.0 * std::log10(std::max(power, 1e-20));
+    QUANTAP_NATIVE_EXPECT(db < -105.0);
+}
+
 } // namespace
 
 QUANTAP_NATIVE_TEST_VOID(DACVolumeExternalReadbackPolicyTests) {
@@ -521,6 +593,7 @@ QUANTAP_NATIVE_TEST_VOID(DACVolumeExternalReadbackPolicyTests) {
     testStaleSlowChipIsNotAdopted();
     testHandoffRunningIsNotAdopted();
     testLiveExternalChangePublishesAndIgnoresEchoAndSoftwarePark();
+    testFloatAndFallbackIntegerBalanceAndPsycho16Clamp();
 }
 
 } // namespace sub_2

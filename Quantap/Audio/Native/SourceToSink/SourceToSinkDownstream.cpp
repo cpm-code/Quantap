@@ -15,6 +15,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <sched.h>
 #include <thread>
@@ -33,8 +34,10 @@ struct ControlLoopSync {
     bool done = false;
 };
 
+using SyncHolder = std::shared_ptr<ControlLoopSync>;
+
 int32_t runSyncOnLoop(void* raw) {
-    auto* ctx = static_cast<ControlLoopSync*>(raw);
+    const auto& ctx = *static_cast<SyncHolder*>(raw);
     if (ctx->fn != nullptr && *ctx->fn) (*ctx->fn)();
     // The waiter is released as soon as this command returns, before drain end.
     publishPlayingSnapshots(ctx->slot);
@@ -46,11 +49,11 @@ int32_t runSyncOnLoop(void* raw) {
 }
 
 void releaseSyncOnLoop(void* raw) {
-    auto* ctx = static_cast<ControlLoopSync*>(raw);
-    {
-        std::lock_guard<std::mutex> lock(ctx->mu);
-        ctx->done = true;
-    }
+    // Keep ControlLoopSync alive until notify_one and unlock finish even if the waiter returns first.
+    std::unique_ptr<SyncHolder> holder(static_cast<SyncHolder*>(raw));
+    const auto& ctx = *holder;
+    std::lock_guard<std::mutex> lock(ctx->mu);
+    ctx->done = true;
     ctx->cv.notify_one();
 }
 
@@ -66,15 +69,19 @@ bool runOnSlotControlLoop(Slot* slot, const std::function<void()>& fn) {
         publishPlayingSnapshots(slot);
         return true;
     }
-    ControlLoopSync sync{};
-    sync.fn = &fn;
-    sync.slot = slot;
+    auto sync = std::make_shared<ControlLoopSync>();
+    sync->fn = &fn;
+    sync->slot = slot;
     for (int attempt = 0; attempt < 64; ++attempt) {
-        if (quantap_control_post_run_detached_owned(slot->control, runSyncOnLoop, releaseSyncOnLoop, &sync) != 0) {
-            std::unique_lock<std::mutex> lock(sync.mu);
-            sync.cv.wait(lock, [&sync] { return sync.done; });
-            return sync.ran;
+        auto holder = std::make_unique<SyncHolder>(sync);
+        SyncHolder* raw = holder.release();
+        if (quantap_control_post_run_detached_owned(
+                slot->control, runSyncOnLoop, releaseSyncOnLoop, raw) != 0) {
+            std::unique_lock<std::mutex> lock(sync->mu);
+            sync->cv.wait(lock, [&sync] { return sync->done; });
+            return sync->ran;
         }
+        holder.reset(raw);
         if (halQuitCloseStarted()) {
             return false;
         }

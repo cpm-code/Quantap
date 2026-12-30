@@ -3,6 +3,7 @@
 #include <memory>
 
 #include <sqlite3.h>
+#include <sys/stat.h>
 
 #include <cstdint>
 #include <filesystem>
@@ -172,9 +173,48 @@ class TrackRateStore {
         return prepareStatementsLocked();
     }
 
+    static bool statInode(const std::string& dbPath, dev_t& outDev, ino_t& outIno) {
+        if (dbPath.empty() || dbPath == ":memory:") {
+            return false;
+        }
+        struct stat st{};
+        if (::stat(dbPath.c_str(), &st) != 0) {
+            return false;
+        }
+        outDev = st.st_dev;
+        outIno = st.st_ino;
+        return true;
+    }
+
+    static void removeSQLiteSidecars(const std::string& dbPath) {
+        std::error_code ec;
+        std::filesystem::remove(dbPath + "-wal", ec);
+        std::filesystem::remove(dbPath + "-shm", ec);
+        std::filesystem::remove(dbPath + "-journal", ec);
+    }
+
+    bool prepareOpenedDBLocked() {
+        return migrateLocked() && applyPerfPragmasLocked();
+    }
+
+    void recordOpenInodeLocked() {
+        mHasFileInode = statInode(mPath, mFileDev, mFileIno);
+    }
+
     bool openLocked() {
         if (mDB != nullptr) {
-            return true;
+            if (!mHasFileInode) {
+                return true;
+            }
+            dev_t curDev = 0;
+            ino_t curIno = 0;
+            // Reopen if another opener (e.g. LocalLibraryStore) replaced the underlying file inode.
+            if (statInode(mPath, curDev, curIno) && curDev == mFileDev && curIno == mFileIno) {
+                return true;
+            }
+            closeLocked();
+            quantap::support::UnfairLockGuard cacheLock(mCacheMutex);
+            mCache.clear();
         }
         if (!ensureParentDirectory()) {
             return false;
@@ -182,23 +222,40 @@ class TrackRateStore {
         if (!openAtPathLocked()) {
             return false;
         }
-        if (migrateLocked() && applyPerfPragmasLocked()) {
+        if (prepareOpenedDBLocked()) {
+            recordOpenInodeLocked();
             return true;
         }
-        const int code = sqlite3_errcode(mDB);
+        const int firstCode = sqlite3_errcode(mDB);
         closeLocked();
-        if (!recreatesAfterOpenFailure(code)) {
+        if (!recreatesAfterOpenFailure(firstCode)) {
             return false;
         }
+        // Stage 1: remove orphaned/corrupt WAL/SHM/journal sidecars first so shared tables survive.
+        removeSQLiteSidecars(mPath);
+        if (openAtPathLocked()) {
+            if (prepareOpenedDBLocked()) {
+                recordOpenInodeLocked();
+                return true;
+            }
+            const int secondCode = sqlite3_errcode(mDB);
+            closeLocked();
+            if (!recreatesAfterOpenFailure(secondCode)) {
+                return false;
+            }
+        }
+        // Stage 2: main database itself is corrupt/non-SQLite; remove DB and all sidecars cleanly.
         std::error_code ec;
         std::filesystem::remove(mPath, ec);
+        removeSQLiteSidecars(mPath);
         if (!openAtPathLocked()) {
             return false;
         }
-        if (!migrateLocked() || !applyPerfPragmasLocked()) {
+        if (!prepareOpenedDBLocked()) {
             closeLocked();
             return false;
         }
+        recordOpenInodeLocked();
         return true;
     }
 
@@ -307,6 +364,9 @@ class TrackRateStore {
             sqlite3_close(mDB);
             mDB = nullptr;
         }
+        mHasFileInode = false;
+        mFileDev = 0;
+        mFileIno = 0;
     }
 
     bool execLocked(const char* sql) {
@@ -339,6 +399,9 @@ class TrackRateStore {
     sqlite3_stmt* mSelect = nullptr;
     sqlite3_stmt* mUpsert = nullptr;
     sqlite3_stmt* mDelete = nullptr;
+    dev_t mFileDev = 0;
+    ino_t mFileIno = 0;
+    bool mHasFileInode = false;
 };
 
 } // namespace

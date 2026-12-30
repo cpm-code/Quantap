@@ -211,6 +211,30 @@ extension DSPABCompareTests {
             interpLabel: "Live",
             peqLabel: "Live",
             cheapCurveOff: false,
+            peqOn: true,
+            toneBadge: "GEQ"
+        ) == "GEQ")
+        #expect(DSPABCopy.cardBadge(
+            output: Int32(quantapDSPABOutputLiveFIR),
+            interpLabel: "Live",
+            peqLabel: "Live",
+            cheapCurveOff: false,
+            peqOn: true,
+            toneBadge: "IR"
+        ) == "IR")
+        #expect(DSPABCopy.cardBadge(
+            output: Int32(quantapDSPABOutputLiveFIR),
+            interpLabel: "Live",
+            peqLabel: "Live",
+            cheapCurveOff: true,
+            peqOn: true,
+            toneBadge: "GEQ"
+        ) == "GEQ Bypass")
+        #expect(DSPABCopy.cardBadge(
+            output: Int32(quantapDSPABOutputLiveFIR),
+            interpLabel: "Live",
+            peqLabel: "Live",
+            cheapCurveOff: false,
             peqOn: false
         ) == nil)
         for output in [

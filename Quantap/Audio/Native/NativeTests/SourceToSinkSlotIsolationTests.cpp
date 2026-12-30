@@ -1,4 +1,10 @@
+#include "AudioDecoder.hpp"
 #include "Control.h"
+#include "DACControl.h"
+#include "DACDeadline.h"
+#include "DACDeadlineInternal.hpp"
+#include "FilePlaybackBridge.h"
+#include "HTTPIdleRearm.h"
 #include "LoopOwned.hpp"
 #include "NativeTestAssert.hpp"
 #include "SourceToSink.h"
@@ -6,6 +12,8 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstring>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -240,6 +248,130 @@ void testStagedDSPIsolationAcrossSlotsAndTeardown() {
     quantap_source_to_sink_test_clear_slots();
 }
 
+void testRestoreGainUsesUnityWhenDSPOwnsSoftwareVolumeAndRejectDoPPreservesMusicTap() {
+    using quantap::file::AudioDecoder;
+    using quantap::file::AudioDecoderBackend;
+    using quantap::file::AudioDecoderRegistry;
+    using quantap::file::AudioFileInfo;
+    using quantap::file::AudioFileMetadata;
+
+    QuantapControl* control = quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
+    QuantapDACDeadline* deadline = quantap_dac_deadline_create();
+    QuantapDSPRun* dspRun = quantap_dsp_run_create();
+    QUANTAP_NATIVE_EXPECT(control != nullptr && deadline != nullptr && dspRun != nullptr);
+
+    Slot slot{};
+    slot.control = control;
+    slotLoopState(&slot).parkHz = 48000.0;
+    slot.hal.deadline = deadline;
+    slot.hal.dspRun = dspRun;
+    slot.settings.dspOn = 1;
+    slot.dspLive.loudnessCode = (uint64_t{40000} << 32) | (uint64_t{100} << 20);
+    deadline->softBalance.store(-25, std::memory_order_release);
+
+    quantap_control_dac_bind(control, nullptr, 0);
+    quantap_control_pump(control, UINT32_MAX);
+    QuantapDACVolumeRequest staleReq{};
+    staleReq.mode = quantapDACVolumeSoftware;
+    staleReq.pcmGain = 0.25f;
+    staleReq.scalar = 0.5f;
+    staleReq.muted = 0;
+    quantap_control_dac_set_volume(control, &staleReq);
+    quantap_control_pump(control, UINT32_MAX);
+
+    halOutputRestoreGain(&slot, "test-dsp-softvol-unity");
+    quantap_control_pump(control, UINT32_MAX);
+    int egressAccepting = 0;
+    float postedGain = -1.0f;
+    quantap_dac_deadline_posted_output(deadline, &egressAccepting, &postedGain);
+    QUANTAP_NATIVE_EXPECT_EQ(egressAccepting, 1);
+    QUANTAP_NATIVE_EXPECT_DBL(static_cast<double>(postedGain), 1.0);
+    QUANTAP_NATIVE_EXPECT_EQ(deadline->softBalance.load(std::memory_order_acquire), 0);
+
+    staleReq.muted = 1;
+    quantap_control_dac_set_volume(control, &staleReq);
+    quantap_control_pump(control, UINT32_MAX);
+    halOutputRestoreGain(&slot, "test-dsp-softvol-muted");
+    quantap_control_pump(control, UINT32_MAX);
+    quantap_dac_deadline_posted_output(deadline, &egressAccepting, &postedGain);
+    QUANTAP_NATIVE_EXPECT_DBL(static_cast<double>(postedGain), 0.0);
+
+    // 0% slider detent (unmuted, softVolCode == 1) must also restore 0.0 rather than 1.0,
+    // and concurrent stageDSPLoudness updates must stay race-free under TSan.
+    staleReq.muted = 0;
+    quantap_control_dac_set_volume(control, &staleReq);
+    quantap_control_pump(control, UINT32_MAX);
+    stageDSPLoudness(&slot, uint64_t{1} << 32);
+    halOutputRestoreGain(&slot, "test-dsp-softvol-zero-detent");
+    quantap_control_pump(control, UINT32_MAX);
+    quantap_dac_deadline_posted_output(deadline, &egressAccepting, &postedGain);
+    QUANTAP_NATIVE_EXPECT_DBL(static_cast<double>(postedGain), 0.0);
+
+    std::atomic<bool> stopWriter{false};
+    std::thread loudnessWriter([&]() {
+        uint64_t toggle = 0;
+        while (!stopWriter.load(std::memory_order_acquire)) {
+            const uint64_t code = ((toggle++ & 1u) == 0 ? uint64_t{40000} : uint64_t{1}) << 32;
+            stageDSPLoudness(&slot, code);
+        }
+    });
+    for (int i = 0; i < 64; ++i) {
+        halOutputRestoreGain(&slot, "test-dsp-softvol-concurrent");
+    }
+    stopWriter.store(true, std::memory_order_release);
+    loudnessWriter.join();
+    quantap_control_pump(control, UINT32_MAX);
+
+    slot.hal.deadline = nullptr;
+    slot.hal.dspRun = nullptr;
+    slot.control = nullptr;
+    quantap_dsp_run_destroy(dspRun);
+    quantap_dac_deadline_destroy(deadline);
+    quantap_control_destroy(control);
+
+    class ForcedDoPDecoder final : public AudioDecoder {
+      public:
+        ForcedDoPDecoder() {
+            mInfo.sampleRate = 176400;
+            mInfo.bitsPerSample = 24;
+            mInfo.channels = 2;
+            mInfo.totalFrames = 1024;
+            std::strncpy(mInfo.codec, "DSD64", sizeof(mInfo.codec) - 1);
+            mInfo.isDoP = true;
+        }
+        const AudioFileInfo& info() const override { return mInfo; }
+        const AudioFileMetadata& metadata() const override { return mMeta; }
+        uint64_t readFramesS32(int32_t*, uint64_t) override { return 0; }
+        bool seekToFrame(uint64_t) override { return true; }
+        uint64_t currentFrame() const override { return 0; }
+
+      private:
+        AudioFileInfo mInfo{};
+        AudioFileMetadata mMeta{};
+    };
+    AudioDecoderBackend b{};
+    b.name = "mock-forced-dop";
+    b.supportsExtension = [](const char* ext) { return ext != nullptr && std::strcmp(ext, "qforceddop") == 0; };
+    b.open = [](const char*, bool, bool) -> std::unique_ptr<AudioDecoder> { return std::make_unique<ForcedDoPDecoder>(); };
+    AudioDecoderRegistry::registerBackend(b);
+
+    quantap_source_to_sink_test_clear_slots();
+    quantap_http_idle_rearm_note_output(2, 0, 1);
+    QuantapControl* dopCtrl = quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
+    Slot* dopSlot = claim(dopCtrl);
+    QUANTAP_NATIVE_EXPECT(dopSlot != nullptr);
+    storeHALPointer(dopSlot, &HAL::path, quantap_tap_path_create());
+    dopSlot->upstreamSource.store(static_cast<int32_t>(UpstreamSource::kMusicTap), std::memory_order_release);
+    (void)quantap_tap_path_set_input_source(dopSlot->hal.path, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_source_to_sink_file_start(dopCtrl, "track.qforceddop", nullptr, 0, 24, 1, 2, 0, 0, 0, 0, 0, 0), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(dopSlot->upstreamSource.load(std::memory_order_acquire), static_cast<int32_t>(UpstreamSource::kMusicTap));
+    unbindSlot(dopCtrl);
+    quantap_control_destroy(dopCtrl);
+    quantap_source_to_sink_test_clear_slots();
+    quantap_http_idle_rearm_reset_facts();
+    AudioDecoderRegistry::resetToDefaults();
+}
+
 } // namespace
 
 QUANTAP_NATIVE_TEST_VOID(SourceToSinkSlotIsolationTests) {
@@ -247,4 +379,5 @@ QUANTAP_NATIVE_TEST_VOID(SourceToSinkSlotIsolationTests) {
     testPublishedSlotStateSeqlockCoherence();
     testSourceVariantResetsMusicTransientState();
     testStagedDSPIsolationAcrossSlotsAndTeardown();
+    testRestoreGainUsesUnityWhenDSPOwnsSoftwareVolumeAndRejectDoPPreservesMusicTap();
 }

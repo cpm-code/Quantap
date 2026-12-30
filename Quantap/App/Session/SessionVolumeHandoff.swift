@@ -68,18 +68,28 @@ extension SessionVolumeController {
 
     private func completeVolumeHandoff(
         mode: Int32,
-        scalar: Float = 0,
-        muted: Int32 = 0,
+        scalar: Float,
+        muted: Int32,
         messageFormat: String
     ) {
         guard let session else { return }
+        let dspSoftVol = mode == Int32(quantapDACVolumeSoftware) && usesDSPSoftwareVolume
+        let silent = muted != 0 || HALDeviceVolume.chipMuted(scalar: Double(scalar), muted: false)
         var req = QuantapDACVolumeRequest()
         req.mode = mode
         req.scalar = scalar
         req.muted = muted
-        req.pcmGain = (mode == Int32(quantapDACVolumeSoftware) && usesDSPSoftwareVolume) ? 1.0 : clampedLocalDACHoldGain()
-        postVolumeModeSwitch(&req)
-        applyPanAndPublishDecibels()
+        // Hold DAC at localDACHoldGain (or 0 when silent) across USB -> software handoff so buffered
+        // 0 dBFS DSP egress frames cannot blast when the USB chip parks at unity; then raise to 1.0 aligned to DSP+ring latency.
+        req.pcmGain = silent ? 0.0 : clampedLocalDACHoldGain()
+        if dspSoftVol {
+            applyPanAndPublishDecibels()
+            postVolumeModeSwitch(&req)
+            applyOutputVolume(allowClientRestart: false, alignHoldDelay: true)
+        } else {
+            postVolumeModeSwitch(&req)
+            applyPanAndPublishDecibels()
+        }
         session.log(
             .stream,
             String(
@@ -93,6 +103,8 @@ extension SessionVolumeController {
     func handoffHardwareToSoftware() {
         completeVolumeHandoff(
             mode: Int32(quantapDACVolumeSoftware),
+            scalar: clampedHardwareUnitScalar(),
+            muted: outputMuted ? 1 : 0,
             messageFormat: "Volume USB → software @ %d%% %+.1f dB (PCM = chip dB, DAC → 0 dB)"
         )
     }
@@ -137,11 +149,17 @@ extension SessionVolumeController {
                 outputVolumeMode = .software
             }
         }
+        hardwareProbeGeneration &+= 1
+        let probeGen = hardwareProbeGeneration
         Self.hardwareVolumeProbeQueue.async { [weak self] in
             let caps = HALDeviceVolume.probe(id, name: name, uid: uid)
             let extras = HALDeviceVolume.probeExtras(id, caps: caps, name: name, uid: uid)
             Task { @MainActor [weak self] in
-                guard let self, let session = self.session, !session.isPreview, session.devices.selectedMonitorID == id else { return }
+                guard let self,
+                      hardwareProbeGeneration == probeGen,
+                      let session = self.session,
+                      !session.isPreview,
+                      session.devices.selectedMonitorID == id else { return }
                 applyProbedHardwareVolumeSupport(id: id, uid: uid, caps: caps, extras: extras)
             }
         }
@@ -257,7 +275,7 @@ extension SessionVolumeController {
         let loop = session.output.sourceToSinkControlLoop()
         _ = SourceToSinkControlBridge.bind(loop)
         if SourceToSinkControlBridge.setVolume(loop, &req) == 0 {
-            _ = SourceToSinkControlBridge.setVolume(loop, &req)
+            session.log(.stream, "Volume request was not posted")
         }
     }
 
@@ -278,6 +296,10 @@ extension SessionVolumeController {
 
     func syncUnitVolumeDACBump() {
         guard let session, unitVolumeDACBumpEnabled else { return }
+        if session.localLibrary.pendingDeferredVolumeSync {
+            applyPanAndPublishDecibels()
+            return
+        }
         let snap = DACControlSnapshotBridge.read(session.output.sourceToSinkControlLoop())
         guard quantap_volume_scalar_moved(hardwareUnitScalar(), Double(snap.analogQueuedScalar)) != 0 else { return }
         applyOutputVolume(allowClientRestart: false, alignHoldDelay: true)

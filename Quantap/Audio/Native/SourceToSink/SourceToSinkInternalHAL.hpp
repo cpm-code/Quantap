@@ -156,6 +156,8 @@ int halStopTapIO(Slot* slot);
 bool halTeardownMusicTapUpstream(Slot* slot);
 void halStopSyntheticFeed(Slot* slot);
 void halStopFileFeeder();
+void halPublishFileDSPRun(QuantapDSPRun* run);
+void halUnpublishFileDSPRun(QuantapDSPRun* run);
 int isFilePlaybackActive();
 void halStopFileOnDeviceChange(Slot* slot);
 void halStopFileForPowerSleep(Slot* slot);

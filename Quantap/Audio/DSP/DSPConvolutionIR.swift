@@ -12,7 +12,6 @@ struct DSPToneConvolution: Equatable, Codable, Hashable, Sendable {
     var fileName: String
     var fileSampleRate: Double
     var channelCount: Int
-    // periphery:ignore - part of Codable/Equatable/Hashable IR metadata
     var tapCountAtFileRate: Int
 
     var channelLabel: String {
@@ -62,6 +61,9 @@ enum DSPConvolutionStore {
     }
 
     static func save(id: UUID, sampleRate: Double, left: [Double], right: [Double]?) throws {
+        guard sampleRate.isFinite, sampleRate >= StreamFormat.minRate, sampleRate <= StreamFormat.dvdTimes16 else {
+            throw DSPConvolutionImport.Failure.unsupportedRate
+        }
         let taps = left.count
         guard taps > 0, taps <= maxTaps else {
             throw DSPConvolutionImport.Failure.tooLong
@@ -69,6 +71,9 @@ enum DSPConvolutionStore {
         let channels = right == nil ? 1 : 2
         if let right, right.count != taps {
             throw DSPConvolutionImport.Failure.channelMismatch
+        }
+        guard left.allSatisfy(\.isFinite), right?.allSatisfy(\.isFinite) ?? true else {
+            throw DSPConvolutionImport.Failure.unreadable
         }
         var data = Data()
         data.append(contentsOf: [UInt8]("QIR1".utf8))
@@ -93,9 +98,12 @@ enum DSPConvolutionStore {
         }
     }
 
-    static func load(id: UUID) -> (sampleRate: Double, left: [Double], right: [Double]?)? {
+    static func load(
+        id: UUID,
+        precomputedStamp: FileStatStamp? = nil
+    ) -> (sampleRate: Double, left: [Double], right: [Double]?)? {
         let path = url(for: id)
-        guard let stamp = diskStamp(for: path.path) else {
+        guard let stamp = precomputedStamp ?? diskStamp(for: path.path) else {
             rawCache.remove(id)
             DSPConvolutionImport.invalidateCache(id: id)
             return nil
@@ -104,14 +112,18 @@ enum DSPConvolutionStore {
             return (hit.sampleRate, hit.left, hit.right)
         }
         let maxBytes = 24 + maxTaps * 8 * 2
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: path.path),
-              let fileSize = attrs[.size] as? Int,
-              fileSize > 24, fileSize <= maxBytes,
+        let fileSize = Int(stamp.size)
+        guard fileSize > 24, fileSize <= maxBytes,
               let data = try? Data(contentsOf: path), data.count > 24 else { return nil }
         let magic = String(bytes: data.prefix(4), encoding: .utf8) ?? ""
         guard magic == "QIR1" else { return nil }
         // Copy bytes into locals because Data.load(as:) can trap on unaligned storage.
-        guard let version = readInt32(data, at: 4), version == 1, let channels = readInt32(data, at: 8), let taps = readInt32(data, at: 12), let sr = readDouble(data, at: 16), taps > 0, taps <= maxTaps, channels == 1 || channels == 2 else { return nil }
+        guard let version = readInt32(data, at: 4), version == 1,
+              let channels = readInt32(data, at: 8),
+              let taps = readInt32(data, at: 12),
+              let sr = readDouble(data, at: 16),
+              sr.isFinite, sr >= StreamFormat.minRate, sr <= StreamFormat.dvdTimes16,
+              taps > 0, taps <= maxTaps, channels == 1 || channels == 2 else { return nil }
         let tapN = Int(taps)
         let bodyStart = 24
         let need = tapN * 8 * Int(channels)
@@ -245,6 +257,59 @@ enum DSPConvolutionImport {
         return DSPToneCurve.clampTrimDb(rounded)
     }
 
+    private static func findPeakFrame(in file: AVAudioFile, totalFrames: Int, channelCount: Int) throws -> Int {
+        let format = file.processingFormat
+        let chunkCap = min(totalFrames, DSPConvolutionStore.maxTaps)
+        guard let scanBuf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(chunkCap)) else {
+            throw Failure.unreadable
+        }
+        file.framePosition = 0
+        var offset = 0
+        var bestIdx = 0
+        var bestMag: Float = -1
+        let scanChannels = min(channelCount, 2)
+        while offset < totalFrames {
+            let want = min(chunkCap, totalFrames - offset)
+            scanBuf.frameLength = 0
+            try file.read(into: scanBuf, frameCount: AVAudioFrameCount(want))
+            let got = Int(scanBuf.frameLength)
+            if got <= 0 { break }
+            guard let chans = scanBuf.floatChannelData else { throw Failure.unreadable }
+            for ch in 0..<scanChannels {
+                let ptr = chans[ch]
+                for i in 0..<got {
+                    let s = ptr[i]
+                    if !s.isFinite { throw Failure.unreadable }
+                    let mag = abs(s)
+                    if mag > bestMag {
+                        bestMag = mag
+                        bestIdx = offset + i
+                    }
+                }
+            }
+            offset += got
+        }
+        return bestIdx
+    }
+
+    private static func applyCropFade(_ taps: inout [Double], fadeStart: Bool, fadeEnd: Bool) {
+        let fadeLen = min(32, taps.count / 4)
+        guard fadeLen > 1 else { return }
+        if fadeStart {
+            for i in 0..<fadeLen {
+                let w = 0.5 * (1.0 - cos(.pi * Double(i) / Double(fadeLen)))
+                taps[i] *= w
+            }
+        }
+        if fadeEnd {
+            let start = taps.count - fadeLen
+            for i in 0..<fadeLen {
+                let w = 0.5 * (1.0 - cos(.pi * Double(fadeLen - 1 - i) / Double(fadeLen)))
+                taps[start + i] *= w
+            }
+        }
+    }
+
     static func importFile(at url: URL) -> Swift.Result<Result, Failure> {
         let scoped = url.startAccessingSecurityScopedResource()
         defer {
@@ -254,34 +319,64 @@ enum DSPConvolutionImport {
             let file = try AVAudioFile(forReading: url)
             let format = file.processingFormat
             let sr = format.sampleRate
-            guard sr >= StreamFormat.minRate, sr <= StreamFormat.dvdTimes8 else { return .failure(.unsupportedRate) }
+            guard sr.isFinite, sr >= StreamFormat.minRate, sr <= StreamFormat.dvdTimes16 else {
+                return .failure(.unsupportedRate)
+            }
             let frames = Int(file.length)
             guard frames > 0 else { return .failure(.empty) }
-            let truncated = frames > DSPConvolutionStore.maxTaps
-            let take = min(frames, DSPConvolutionStore.maxTaps)
-            guard let buffer = AVAudioPCMBuffer(
-                pcmFormat: format,
-                frameCapacity: AVAudioFrameCount(take)
-            ) else { return .failure(.unreadable) }
-            file.framePosition = 0
-            try file.read(into: buffer, frameCount: AVAudioFrameCount(take))
-            let n = Int(buffer.frameLength)
-            guard n > 0, let chans = buffer.floatChannelData else {
-                return .failure(.empty)
-            }
             let channelCount = Int(format.channelCount)
             guard channelCount >= 1 else { return .failure(.unreadable) }
-            var left = [Double](repeating: 0, count: n)
-            left.withUnsafeMutableBufferPointer { dst in
-                quantap_ir_copy_float(chans[0], dst.baseAddress, Int32(n))
+            let truncated = frames > DSPConvolutionStore.maxTaps
+            let take = min(frames, DSPConvolutionStore.maxTaps)
+            var startFrame = 0
+            if truncated {
+                let peakFrame = try findPeakFrame(in: file, totalFrames: frames, channelCount: channelCount)
+                startFrame = max(0, min(peakFrame - take / 2, frames - take))
             }
-            var right: [Double]? = nil
-            if channelCount >= 2 {
-                var copied = [Double](repeating: 0, count: n)
-                copied.withUnsafeMutableBufferPointer { dst in
-                    quantap_ir_copy_float(chans[1], dst.baseAddress, Int32(n))
+            let chunkCap = min(take, 16_384)
+            guard let buffer = AVAudioPCMBuffer(
+                pcmFormat: format,
+                frameCapacity: AVAudioFrameCount(chunkCap)
+            ) else { return .failure(.unreadable) }
+            file.framePosition = AVAudioFramePosition(startFrame)
+            var left = [Double](repeating: 0, count: take)
+            var right: [Double]? = channelCount >= 2 ? [Double](repeating: 0, count: take) : nil
+            var copiedCount = 0
+            // Loop reads because AVAudioFile.read can return short chunks (< frameCount).
+            while copiedCount < take {
+                let want = min(chunkCap, take - copiedCount)
+                buffer.frameLength = 0
+                try file.read(into: buffer, frameCount: AVAudioFrameCount(want))
+                let got = Int(buffer.frameLength)
+                if got <= 0 { break }
+                guard let chans = buffer.floatChannelData else { return .failure(.empty) }
+                left.withUnsafeMutableBufferPointer { dst in
+                    quantap_ir_copy_float(chans[0], dst.baseAddress?.advanced(by: copiedCount), Int32(got))
                 }
-                right = copied
+                if right != nil {
+                    right?.withUnsafeMutableBufferPointer { dst in
+                        quantap_ir_copy_float(chans[1], dst.baseAddress?.advanced(by: copiedCount), Int32(got))
+                    }
+                }
+                copiedCount += got
+            }
+            guard copiedCount > 0 else { return .failure(.empty) }
+            if copiedCount < take {
+                left.removeSubrange(copiedCount..<take)
+                right?.removeSubrange(copiedCount..<take)
+            }
+            let n = copiedCount
+            guard left.allSatisfy(\.isFinite), right?.allSatisfy(\.isFinite) ?? true else {
+                return .failure(.unreadable)
+            }
+            if truncated {
+                let fadeStart = startFrame > 0
+                let fadeEnd = startFrame + n < frames
+                applyCropFade(&left, fadeStart: fadeStart, fadeEnd: fadeEnd)
+                if var r = right {
+                    applyCropFade(&r, fadeStart: fadeStart, fadeEnd: fadeEnd)
+                    right = r
+                }
             }
             let id = UUID()
             try DSPConvolutionStore.save(id: id, sampleRate: sr, left: left, right: right)
@@ -356,7 +451,7 @@ enum DSPConvolutionImport {
                 return (hit.left, hit.right)
             }
         }
-        guard let loaded = DSPConvolutionStore.load(id: meta.id) else { return nil }
+        guard let loaded = DSPConvolutionStore.load(id: meta.id, precomputedStamp: stamp) else { return nil }
         let left = resample(loaded.left, from: loaded.sampleRate, to: sourceRate)
         if left.isEmpty { return nil }
         let right = loaded.right.map { resample($0, from: loaded.sampleRate, to: sourceRate) }

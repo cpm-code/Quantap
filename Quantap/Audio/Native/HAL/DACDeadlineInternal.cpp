@@ -43,7 +43,7 @@ int dacReadLeadFrames(int egressLeadFrames, double sampleRate, int ioFrames) {
 }
 
 int32_t magnitude(int32_t v) {
-    if (v == INT32_MIN) return INT32_MAX;
+    if (v == quantap::pcm::kInt32Min) return quantap::pcm::kInt32Max;
     return v < 0 ? -v : v;
 }
 
@@ -189,18 +189,18 @@ void scanPackedPeaks(const uint8_t* packed, int got, int pipeBPS, int channels, 
     }
     if (pipeBPS == 2) {
         const auto* w = reinterpret_cast<const int16_t*>(packed);
-        int32x4_t accL = vdupq_n_s32(0);
-        int32x4_t accR = vdupq_n_s32(0);
+        uint16x8_t accL = vdupq_n_u16(0);
+        uint16x8_t accR = vdupq_n_u16(0);
         int i = 0;
         for (; i + 8 <= got; i += 8) {
-            int16x8x2_t z = vld2q_s16(w + i * 2);
-            int32x4_t mL = vmaxq_s32(vabsq_s32(vmovl_s16(vget_low_s16(z.val[0]))), vabsq_s32(vmovl_s16(vget_high_s16(z.val[0]))));
-            int32x4_t mR = vmaxq_s32(vabsq_s32(vmovl_s16(vget_low_s16(z.val[1]))), vabsq_s32(vmovl_s16(vget_high_s16(z.val[1]))));
-            accL = vmaxq_s32(accL, mL);
-            accR = vmaxq_s32(accR, mR);
+            const int16x8x2_t z = vld2q_s16(w + i * 2);
+            accL = quantap::pcm::accumulateAbsPeakS16x8(accL, z.val[0]);
+            accR = quantap::pcm::accumulateAbsPeakS16x8(accR, z.val[1]);
         }
-        peakL = std::max(peakL, vmaxvq_s32(accL));
-        peakR = std::max(peakR, vmaxvq_s32(accR));
+        if (i > 0) {
+            peakL = std::max(peakL, quantap::pcm::horizontalPeakU16x8(accL));
+            peakR = std::max(peakR, quantap::pcm::horizontalPeakU16x8(accR));
+        }
         for (; i < got; i++) {
             peakL = std::max(peakL, magnitude((int32_t)w[i * 2]));
             peakR = std::max(peakR, magnitude((int32_t)w[i * 2 + 1]));
@@ -394,12 +394,7 @@ void quantap_dac_deadline_bind_timing(QuantapDACDeadline* deadline, uint32_t dev
 }
 
 void quantap_dac_deadline_unbind_timing(QuantapDACDeadline* deadline) {
-    if (deadline == nullptr) return;
-    quantap_timing_health_detach(deadline->timingDev);
-    deadline->timingDev = 0;
-    quantap_timing_set_device_latency(-1, 0, 0);
-    quantap_timing_unbind(kTThDAC, &deadline->timingDAC);
-    deadline->timingDAC.reset();
+    quantap::dac::unbindTiming(deadline, true);
 }
 
 void quantap_dac_deadline_set_transport(
@@ -431,6 +426,9 @@ void quantap_dac_deadline_set_transport(
         (void)egressAccepting;
         next.usbPassthrough = usbPassthrough;
     });
+    if (usbPassthrough != 0) {
+        deadline->softBalance.store(0, std::memory_order_release);
+    }
 }
 
 void quantap_dac_deadline_set_live(QuantapDACDeadline* deadline, int live) {
@@ -476,6 +474,20 @@ bool isDoPPassthrough(const QuantapDACDeadline* deadline) {
 void setUSBPassthrough(QuantapDACDeadline* deadline, int usbPassthrough) {
     if (deadline == nullptr) return;
     deadline->editTransport([&](Transport& next) { next.usbPassthrough = usbPassthrough; });
+    if (usbPassthrough != 0) {
+        deadline->softBalance.store(0, std::memory_order_release);
+    }
+}
+
+void unbindTiming(QuantapDACDeadline* deadline, bool resetAcc) {
+    if (deadline == nullptr) return;
+    quantap_timing_health_detach(deadline->timingDev);
+    deadline->timingDev = 0;
+    quantap_timing_set_device_latency(-1, 0, 0);
+    quantap_timing_unbind(kTThDAC, &deadline->timingDAC);
+    if (resetAcc) {
+        deadline->timingDAC.reset();
+    }
 }
 
 } // namespace quantap::dac
@@ -588,8 +600,8 @@ void quantap_dac_deadline_take_peaks(QuantapDACDeadline* deadline, float* l, flo
         if (r) *r = 0.f;
         return;
     }
-    float ll = deadline->latchL.exchange(deadline->peakL.load(std::memory_order_relaxed), std::memory_order_relaxed);
-    float rr = deadline->latchR.exchange(deadline->peakR.load(std::memory_order_relaxed), std::memory_order_relaxed);
+    const float ll = QuantapDACDeadline::takePeakLatch(deadline->peakLatchL);
+    const float rr = QuantapDACDeadline::takePeakLatch(deadline->peakLatchR);
     if (l) *l = ll;
     if (r) *r = rr;
 }
@@ -600,12 +612,8 @@ void quantap_dac_deadline_peek_peaks(const QuantapDACDeadline* deadline, float* 
         if (r) *r = 0.f;
         return;
     }
-    const float ll = std::max(
-        deadline->latchL.load(std::memory_order_relaxed),
-        deadline->peakL.load(std::memory_order_relaxed));
-    const float rr = std::max(
-        deadline->latchR.load(std::memory_order_relaxed),
-        deadline->peakR.load(std::memory_order_relaxed));
+    const float ll = QuantapDACDeadline::peekPeakLatch(deadline->peakLatchL);
+    const float rr = QuantapDACDeadline::peekPeakLatch(deadline->peakLatchR);
     if (l) *l = ll;
     if (r) *r = rr;
 }

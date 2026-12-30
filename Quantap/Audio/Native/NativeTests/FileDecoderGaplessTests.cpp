@@ -11,9 +11,15 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
 namespace {
+
+std::filesystem::path pidTempPath(const std::string& name) {
+    return std::filesystem::temp_directory_path() /
+           ("quantap_p" + std::to_string(static_cast<long>(getpid())) + "_" + name);
+}
 
 uint8_t crc8Flac(const uint8_t* data, size_t len) {
     uint8_t crc = 0;
@@ -128,7 +134,7 @@ std::string writeVerbatimFlac(
     const uint16_t crc16 = crc16Flac(out.data() + frameStart, out.size() - frameStart);
     pushBE16(out, crc16);
 
-    const auto path = (std::filesystem::temp_directory_path() / filename).string();
+    const auto path = pidTempPath(filename).string();
     std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
     ofs.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size()));
     ofs.close();
@@ -336,7 +342,7 @@ std::string writeTestWAV(
     pushLE32(wav, static_cast<uint32_t>(data.size()));
     wav.insert(wav.end(), data.begin(), data.end());
 
-    const auto path = (std::filesystem::temp_directory_path() / name).string();
+    const auto path = pidTempPath(name).string();
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     out.write(reinterpret_cast<const char*>(wav.data()), static_cast<std::streamsize>(wav.size()));
     return path;
@@ -382,7 +388,7 @@ std::string writeTestAiff(const char* name, uint32_t sampleRate, uint16_t bitsPe
     pushBE32(aiff, 0);
     aiff.insert(aiff.end(), ssndData.begin(), ssndData.end());
 
-    const auto path = (std::filesystem::temp_directory_path() / name).string();
+    const auto path = pidTempPath(name).string();
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     out.write(reinterpret_cast<const char*>(aiff.data()), static_cast<std::streamsize>(aiff.size()));
     return path;
@@ -409,22 +415,26 @@ void testWAVAIFFAndCrossCodecGapless() {
 
     auto d32 = AudioDecoderRegistry::openFile(w32.c_str(), false);
     QUANTAP_NATIVE_EXPECT(d32 != nullptr);
-    QUANTAP_NATIVE_EXPECT_EQ(d32->info().sampleRate, 768000u);
-    QUANTAP_NATIVE_EXPECT_EQ(d32->info().bitsPerSample, 32u);
     std::vector<int32_t> out(4, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(d32->readFramesS32(out.data(), 2), 2u);
-    QUANTAP_NATIVE_EXPECT_EQ(out[0], 0x10203040);
-    QUANTAP_NATIVE_EXPECT(d32->seekToFrame(1));
-    QUANTAP_NATIVE_EXPECT_EQ(d32->readFramesS32(out.data(), 1), 1u);
-    QUANTAP_NATIVE_EXPECT_EQ(out[0], 0x20304050);
+    if (d32 != nullptr) {
+        QUANTAP_NATIVE_EXPECT_EQ(d32->info().sampleRate, 768000u);
+        QUANTAP_NATIVE_EXPECT_EQ(d32->info().bitsPerSample, 32u);
+        QUANTAP_NATIVE_EXPECT_EQ(d32->readFramesS32(out.data(), 2), 2u);
+        QUANTAP_NATIVE_EXPECT_EQ(out[0], 0x10203040);
+        QUANTAP_NATIVE_EXPECT(d32->seekToFrame(1));
+        QUANTAP_NATIVE_EXPECT_EQ(d32->readFramesS32(out.data(), 1), 1u);
+        QUANTAP_NATIVE_EXPECT_EQ(out[0], 0x20304050);
+    }
 
     auto da = AudioDecoderRegistry::openFile(a24.c_str(), false);
     QUANTAP_NATIVE_EXPECT(da != nullptr);
-    QUANTAP_NATIVE_EXPECT_EQ(da->info().sampleRate, 96000u);
-    QUANTAP_NATIVE_EXPECT_EQ(da->info().bitsPerSample, 24u);
-    QUANTAP_NATIVE_EXPECT_EQ(std::strcmp(da->info().codec, "AIFF"), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(da->readFramesS32(out.data(), 2), 2u);
-    QUANTAP_NATIVE_EXPECT_EQ(out[0], 0x112233 << 8);
+    if (da != nullptr) {
+        QUANTAP_NATIVE_EXPECT_EQ(da->info().sampleRate, 96000u);
+        QUANTAP_NATIVE_EXPECT_EQ(da->info().bitsPerSample, 24u);
+        QUANTAP_NATIVE_EXPECT_EQ(std::strcmp(da->info().codec, "AIFF"), 0);
+        QUANTAP_NATIVE_EXPECT_EQ(da->readFramesS32(out.data(), 2), 2u);
+        QUANTAP_NATIVE_EXPECT_EQ(out[0], 0x112233 << 8);
+    }
 
     // Cross-codec gapless: FLAC -> WAV with identical 44.1 kHz / 16-bit / stereo format.
     GaplessFileStream stream;
@@ -448,7 +458,7 @@ void testHardenedDecodersRF64AndID3v2() {
     using namespace quantap::file;
 
     // 1. Malformed WAV with 0xFFFFFFFF chunk size must fail cleanly without hanging or OOM.
-    const auto badWAV = (std::filesystem::temp_directory_path() / "quantap_bad_overflow.wav").string();
+    const auto badWAV = pidTempPath("quantap_bad_overflow.wav").string();
     {
         std::vector<uint8_t> raw = {'R', 'I', 'F', 'F', 0x24, 0, 0, 0, 'W', 'A', 'V', 'E',
                                     'J', 'U', 'N', 'K', 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0};
@@ -459,7 +469,7 @@ void testHardenedDecodersRF64AndID3v2() {
     std::remove(badWAV.c_str());
 
     // 2. Malformed AIFF with out-of-range IEEE-80 rate & huge COMM.totalFrames must not UB or over-report.
-    const auto badAiff = (std::filesystem::temp_directory_path() / "quantap_bad_rate.aiff").string();
+    const auto badAiff = pidTempPath("quantap_bad_rate.aiff").string();
     {
         std::vector<uint8_t> raw = {'F', 'O', 'R', 'M', 0, 0, 0, 42, 'A', 'I', 'F', 'F',
                                     'C', 'O', 'M', 'M', 0, 0, 0, 18,
@@ -473,7 +483,7 @@ void testHardenedDecodersRF64AndID3v2() {
     std::remove(badAiff.c_str());
 
     // 3. Valid RF64 WAV with ds64 + ID3v2 TIT2 & APIC cover art; verify loadCover=false skips coverBytes.
-    const auto rf64Path = (std::filesystem::temp_directory_path() / "quantap_rf64_id3.wav").string();
+    const auto rf64Path = pidTempPath("quantap_rf64_id3.wav").string();
     {
         std::vector<uint8_t> raw;
         auto pushStr = [&](const char* s) { raw.insert(raw.end(), s, s + 4); };
@@ -559,7 +569,7 @@ void testHardenedDecodersRF64AndID3v2() {
     std::remove(rf64Path.c_str());
 
     // Malformed RF64 with ds64DataSize = UINT64_MAX must not wrap uint64_t padding or loop.
-    const auto badRf64 = (std::filesystem::temp_directory_path() / "quantap_bad_rf64_max.wav").string();
+    const auto badRf64 = pidTempPath("quantap_bad_rf64_max.wav").string();
     {
         std::vector<uint8_t> raw;
         auto pushStr = [&](const char* s) { raw.insert(raw.end(), s, s + 4); };
@@ -664,11 +674,10 @@ void testALACDecoderBitExactAndAACRejection() {
     QUANTAP_NATIVE_EXPECT(AudioDecoderRegistry::supportsPath("/music/track.m4a"));
     QUANTAP_NATIVE_EXPECT(AudioDecoderRegistry::supportsPath("/music/TRACK.M4A"));
 
-    const auto tmp = std::filesystem::temp_directory_path();
-    const auto alac16Path = (tmp / "quantap_test_alac16.m4a").string();
-    const auto alac24Path = (tmp / "quantap_test_alac24.m4a").string();
-    const auto aacPath = (tmp / "quantap_test_lossy_aac.m4a").string();
-    const auto badPath = (tmp / "quantap_test_bad.m4a").string();
+    const auto alac16Path = pidTempPath("quantap_test_alac16.m4a").string();
+    const auto alac24Path = pidTempPath("quantap_test_alac24.m4a").string();
+    const auto aacPath = pidTempPath("quantap_test_lossy_aac.m4a").string();
+    const auto badPath = pidTempPath("quantap_test_bad.m4a").string();
 
     constexpr size_t kFrames = 2048;
     std::vector<int32_t> pcm16(kFrames * 2);

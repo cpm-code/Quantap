@@ -6,12 +6,17 @@ extension StreamSession {
         var sampleIn = makeDSPRestoreSamplePolicyIn(defaults: defaults)
         let plan = decideDSPRestore(&sampleIn)
         guard plan.noop == 0 else { return }
+        let wasUsingDSPSoftVol = volume.usesDSPSoftwareVolume
+        let wasLocalLibraryDSPOff = localLibrary.isPlaying && localLibrary.activeConfig?.dspOn == false
         let ceiling: Double? = plan.hasStoredCeiling != 0 ? plan.storedCeilingDb : nil
-        applyDSPSettings(.fromRestore(
-            parameters: plan.restoredParameters,
-            upsampleMultiplier: dsp.upsampleMultiplier,
-            ceilingDb: ceiling
-        ))
+        adoptClampedDSPSettings(
+            .fromRestore(
+                parameters: plan.restoredParameters,
+                upsampleMultiplier: dsp.upsampleMultiplier,
+                ceilingDb: ceiling
+            ),
+            push: false
+        )
         let appliedCeilingDb = dsp.dspLimitCeiling.db
         dsp.dspUserChoseOff = plan.userChoseOff != 0
         pipeMode = plan.pipeDSPOn != 0 ? .mixTimesLReady : .mixReady
@@ -70,7 +75,24 @@ extension StreamSession {
         }
         volume.unitVolumeCurveToken &+= 1
         analyser.publishDSPDelayVisual()
-        volume.syncUnitVolumeDACBump()
+        let enteringDSPSoftVol = !wasUsingDSPSoftVol && volume.usesDSPSoftwareVolume
+        let deferLocalLibraryGainRaise = localLibrary.isPlaying
+            && volume.usesDSPSoftwareVolume
+            && (wasLocalLibraryDSPOff || enteringDSPSoftVol)
+        if wasUsingDSPSoftVol, !volume.usesDSPSoftwareVolume {
+            volume.applyOutputVolume(allowClientRestart: false)
+        } else if deferLocalLibraryGainRaise {
+            localLibrary.pendingDeferredVolumeSync = true
+            volume.applyPanAndPublishDecibels()
+        }
+        postSourceToSinkControlSettingsIfOwned()
+        if !deferLocalLibraryGainRaise {
+            if enteringDSPSoftVol {
+                volume.applyOutputVolume(allowClientRestart: false, alignHoldDelay: true)
+            } else {
+                volume.syncUnitVolumeDACBump()
+            }
+        }
         pushLoudnessToLiveDSP()
         if applyBoundProfile {
             applySavedOutputProfileIfBound()

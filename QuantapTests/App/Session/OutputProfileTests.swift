@@ -25,9 +25,9 @@ struct OutputProfileTests {
         #expect(OutputProfile.suggestedName(
             outputName: "FiiO KA3",
             dspEnabled: true,
-            tonePresetName: "Sony IER-Z1R",
+            tonePresetName: "Sony IER-Z1R · GEQ",
             dspPresetName: "MQT"
-        ) == "FiiO KA3 · Sony IER-Z1R")
+        ) == "FiiO KA3 · Sony IER-Z1R · GEQ")
 
         #expect(OutputProfile.suggestedName(
             outputName: "Living Room",

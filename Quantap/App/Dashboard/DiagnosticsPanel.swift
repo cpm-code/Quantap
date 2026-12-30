@@ -67,10 +67,11 @@ struct DiagnosticsPanel: View {
                 Task { await diagnostics.beginBitExactWAVDiagnostic(url: url) }
             }
         } message: {
+            let pauseHint = session.inputSource == .localFiles ? "Pause Library playback first" : "Pause Music first"
             Text(
                 pendingBitExactWAV.map {
-                    "Pause Music first — the track returns when this ends. “\($0.lastPathComponent)”. \(BitExactListenSafety.confirm) Look at the DAC for Bit Test Passed. Stop when it locks (2 min cap)."
-                } ?? "Pause Music. \(BitExactListenSafety.confirm)"
+                    "\(pauseHint) — the track returns when this ends. “\($0.lastPathComponent)”. \(BitExactListenSafety.confirm) Look at the DAC for Bit Test Passed. Stop when it locks (2 min cap)."
+                } ?? "\(pauseHint). \(BitExactListenSafety.confirm)"
             )
         }
     }
@@ -169,9 +170,16 @@ struct DiagnosticsPanel: View {
     var bitExactSection: some View {
         diagSection(.diagBitExact, spacing: 8) {
             let isDoP = session.inputSource == .localFiles && session.localLibrary.isDoPActive
+            let isDecimatedDSD = session.inputSource == .localFiles && session.localLibrary.isCurrentTrackDecimatedDSD
+            let isBitExactPCM = !isDoP && !isDecimatedDSD && !session.dsp.isUpsamplingEnabled
+                && (!session.showsDAC || session.volume.usesHardwareVolume)
             let verdictText = if isDoP {
                 "Path verdict: Bit-Exact DoP 1.1"
-            } else if !session.dsp.isUpsamplingEnabled, session.volume.usesHardwareVolume {
+            } else if isDecimatedDSD {
+                session.dsp.isUpsamplingEnabled
+                    ? "Path verdict: Modified (DSD → PCM + DSP)"
+                    : "Path verdict: Modified (DSD → PCM)"
+            } else if isBitExactPCM {
                 "Path verdict: Bit-Exact PCM"
             } else if !session.dsp.isUpsamplingEnabled {
                 "Path verdict: Modified (Software volume)"
@@ -180,7 +188,7 @@ struct DiagnosticsPanel: View {
             }
             Text(verdictText)
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle((isDoP || (!session.dsp.isUpsamplingEnabled && session.volume.usesHardwareVolume)) ? Color.green : Color.secondary)
+                .foregroundStyle((isDoP || isBitExactPCM) ? Color.green : Color.secondary)
             Text(BitExactDiagnosticsChrome.heading(showsDAC: session.showsDAC))
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
@@ -290,7 +298,7 @@ struct DiagnosticsPanel: View {
                 .controlSize(.small)
                 .buttonStyle(.borderedProminent)
                 .tint(.red)
-                .infoHover("Restores DSP, PEQ, bit-depth widening, and volume. Pause playback first so audio does not resume abruptly.", title: "Stop")
+                .infoHover("Restores DSP, EQ, bit-depth widening, and volume. Pause playback first so audio does not resume abruptly.", title: "Stop")
                 TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                     if let ends = diagnostics.bitExactDiagnosticEndsAt {
                         let secs = max(0, Int(ceil(ends.timeIntervalSinceNow)))

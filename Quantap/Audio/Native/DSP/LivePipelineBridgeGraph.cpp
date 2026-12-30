@@ -6,9 +6,9 @@
 #include "DSPKernelBridge.h"
 #include "DSPPolicyBridge.h"
 #include "MixPlaybackBridge.h"
+#include "QuantapPCMWord.hpp"
 #include "UpsamplerDSP.h"
 #include <algorithm>
-#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <new>
@@ -402,7 +402,7 @@ int quantap_dsp_live_open(
     request.frames = frames;
     request.multiplier = multiplier;
     const int64_t outFrames64 = static_cast<int64_t>(frames) * static_cast<int64_t>(multiplier);
-    if (outFrames64 <= 0 || outFrames64 > INT32_MAX) return 0;
+    if (outFrames64 <= 0 || outFrames64 > quantap::pcm::kInt32Max) return 0;
     request.outFrames = static_cast<int>(outFrames64);
     request.ditherMode = ditherMode;
     request.truePeakLimit = truePeak != 0 ? 1 : 0;

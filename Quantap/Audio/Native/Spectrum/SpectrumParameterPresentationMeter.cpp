@@ -271,7 +271,7 @@ int32_t quantap_spectrum_dsp_align_dsp_hop_frames(int32_t tapHop, int32_t multip
     const int32_t hop = tapHop > 1 ? tapHop : 1;
     const int32_t L = multiplier > 1 ? multiplier : 1;
     const int64_t prod = static_cast<int64_t>(hop) * static_cast<int64_t>(L);
-    return static_cast<int32_t>(std::min<int64_t>(prod, INT32_MAX));
+    return static_cast<int32_t>(std::min<int64_t>(prod, quantap::pcm::kInt32Max));
 }
 
 int32_t quantap_spectrum_dsp_align_hold_hop_frames(int32_t tapHop) {

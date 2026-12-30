@@ -179,10 +179,16 @@ struct OutputProfile: Codable, Equatable, Hashable, Identifiable, Sendable {
         crossfeedCode: Int32,
         loudnessEnabled: Bool
     ) -> Bool {
-        let customMatches: Bool = if let savedCustom = customToneCurve {
-            toneCurve == (sampleRate > 0 ? savedCustom.clamped(sampleRate: sampleRate) : savedCustom)
+        let customMatches: Bool
+        if let savedCustom = customToneCurve {
+            let normalized = sampleRate > 0 ? savedCustom.clamped(sampleRate: sampleRate) : savedCustom
+            if extendedSettings?["dsp.peq.linearPhase"] != nil {
+                customMatches = toneCurve?.matchesShape(of: normalized) ?? false
+            } else {
+                customMatches = toneCurve == normalized
+            }
         } else {
-            true
+            customMatches = true
         }
         let customDSPMatches: Bool = if let savedDSP = customDSPConfig, let liveDSP = customDSP {
             liveDSP == savedDSP

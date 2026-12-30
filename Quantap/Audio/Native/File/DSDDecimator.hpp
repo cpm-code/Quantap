@@ -1,6 +1,7 @@
 #pragma once
 
 #include "QuantapDither.hpp"
+#include "QuantapPCMWord.hpp"
 
 #include <algorithm>
 #include <array>
@@ -9,6 +10,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
+#include <mutex>
 #include <vector>
 
 #include <Accelerate/Accelerate.h>
@@ -128,24 +131,27 @@ inline int32_t packDoP11Sample(uint8_t firstByte, uint8_t secondByte, bool marke
 
 inline int32_t floatToLeftJustifiedS24(double sample) {
     const double clamped = std::clamp(sample, -1.0, 1.0);
-    const int64_t q = std::llround(clamped * 8388607.0);
-    const int32_t s24 = static_cast<int32_t>(std::clamp<int64_t>(q, -8388608LL, 8388607LL));
+    const int64_t q = std::llround(clamped * quantap::pcm::kInt24MaxD);
+    const int32_t s24 = static_cast<int32_t>(
+        std::clamp<int64_t>(q, static_cast<int64_t>(quantap::pcm::kInt24Min), static_cast<int64_t>(quantap::pcm::kInt24Max)));
     return static_cast<int32_t>(static_cast<uint32_t>(s24) << 8u);
 }
 
 inline int32_t quantizeToLeftJustifiedS24(double sample, quantap::HPTPDF& dither, int channel) {
-    constexpr double kInvS24Max = 1.0 / 8388607.0;
+    constexpr double kInvS24Max = 1.0 / quantap::pcm::kInt24MaxD;
     const double d = dither.next(channel) * kInvS24Max;
     const double clamped = std::clamp(sample + d, -1.0, 1.0);
-    const int64_t q = std::llround(clamped * 8388607.0);
-    const int32_t s24 = static_cast<int32_t>(std::clamp<int64_t>(q, -8388608LL, 8388607LL));
+    const int64_t q = std::llround(clamped * quantap::pcm::kInt24MaxD);
+    const int32_t s24 = static_cast<int32_t>(
+        std::clamp<int64_t>(q, static_cast<int64_t>(quantap::pcm::kInt24Min), static_cast<int64_t>(quantap::pcm::kInt24Max)));
     return static_cast<int32_t>(static_cast<uint32_t>(s24) << 8u);
 }
 
 inline int32_t quantizeToS32(double sample) {
     const double clamped = std::clamp(sample, -1.0, 1.0);
-    const int64_t q = std::llround(clamped * 2147483647.0);
-    return static_cast<int32_t>(std::clamp<int64_t>(q, -2147483648LL, 2147483647LL));
+    const int64_t q = std::llround(clamped * quantap::pcm::kInt32MaxD);
+    return static_cast<int32_t>(
+        std::clamp<int64_t>(q, static_cast<int64_t>(quantap::pcm::kInt32Min), static_cast<int64_t>(quantap::pcm::kInt32Max)));
 }
 
 inline int32_t decodeDSDLowPassHz(int32_t encodedLowPassHz, bool& outMinimumPhase) {
@@ -179,6 +185,23 @@ inline double resolveDSDLinearGain(int32_t gainDb) {
     return std::pow(10.0, static_cast<double>(clamped) / 20.0);
 }
 
+struct DSDDecimatorTable {
+    double cutoffHz = 0.0;
+    bool minimumPhase = false;
+    std::vector<double> halfTable;
+    std::vector<double> fullTable;
+};
+
+struct DSDDecimatorTableKey {
+    uint32_t dsdRate = 0;
+    uint32_t ratio = 0;
+    int32_t lowPassHz = 0;
+    int32_t gainDb = 0;
+    bool operator==(const DSDDecimatorTableKey& o) const {
+        return dsdRate == o.dsdRate && ratio == o.ratio && lowPassHz == o.lowPassHz && gainDb == o.gainDb;
+    }
+};
+
 /// Symmetric half-table Kaiser-15 linear-phase FIR decimator for MSB-first 1-bit DSD.
 class DSDDecimator {
   public:
@@ -196,7 +219,9 @@ class DSDDecimator {
           mHistRev(static_cast<size_t>(channels) * (ratio * 8u), kDSDSilenceByteRev) {
         assert(mHalfTaps > 0u && (mHalfTaps & 3u) == 0u);
         resetDitherStates();
-        buildTable(dsdRate, ratio, lowPassHz, mGainDb);
+        mTable = getOrBuildTable(dsdRate, ratio, lowPassHz, mGainDb);
+        mCutoffHz = mTable ? mTable->cutoffHz : 0.0;
+        mMinimumPhase = mTable ? mTable->minimumPhase : false;
     }
 
     uint32_t ratio() const { return mRatio; }
@@ -316,7 +341,7 @@ class DSDDecimator {
                 reverseDSDBitsBlock(mWorkRev1.data() + mByteTaps, src1, chunkBytes);
             }
 
-            const double* tbl = mMinimumPhase ? mFullTable.data() : mHalfTable.data();
+            const double* tbl = mMinimumPhase ? mTable->fullTable.data() : mTable->halfTable.data();
             const uint32_t half = mHalfTaps;
             const uint32_t total = mByteTaps;
             const uint32_t last = mByteTaps - 1u;
@@ -411,23 +436,28 @@ class DSDDecimator {
                     }
                 }
                 if (mFullPrecision32) {
-                    const float64x2_t vScale = vdupq_n_f64(2147483647.0);
-                    const float64x2_t vMin = vdupq_n_f64(-2147483647.0);
-                    const float64x2_t vMax = vdupq_n_f64(2147483647.0);
+                    const float64x2_t vScale = vdupq_n_f64(quantap::pcm::kInt32MaxD);
+                    const float64x2_t vMin = vdupq_n_f64(-quantap::pcm::kInt32MaxD);
+                    const float64x2_t vMax = vdupq_n_f64(quantap::pcm::kInt32MaxD);
                     for (uint64_t fi = 0u; fi < fCount; ++fi) {
                         const float64x2_t sum = vaddq_f64(vaddq_f64(acc0[fi], acc1[fi]), vaddq_f64(acc2[fi], acc3[fi]));
                         const float64x2_t q = vminq_f64(vMax, vmaxq_f64(vMin, vrndaq_f64(vmulq_f64(sum, vScale))));
-                        const int64x2_t qi = vcvtq_s64_f64(q);
-                        const size_t dstIdx = static_cast<size_t>(done + fBase + fi) * 2u;
-                        outInterleaved[dstIdx] = static_cast<int32_t>(vgetq_lane_s64(qi, 0));
-                        outInterleaved[dstIdx + 1u] = static_cast<int32_t>(vgetq_lane_s64(qi, 1));
+                        vst1_s32(outInterleaved + static_cast<size_t>(done + fBase + fi) * 2u, vmovn_s64(vcvtq_s64_f64(q)));
                     }
                 } else {
+                    const float64x2_t vInvS24Max = vdupq_n_f64(1.0 / quantap::pcm::kInt24MaxD);
+                    const float64x2_t vS24Max = vdupq_n_f64(quantap::pcm::kInt24MaxD);
+                    const float64x2_t vS24Min = vdupq_n_f64(quantap::pcm::kInt24MinD);
+                    const float64x2_t vNeg1 = vdupq_n_f64(-1.0);
+                    const float64x2_t vPos1 = vdupq_n_f64(1.0);
                     for (uint64_t fi = 0u; fi < fCount; ++fi) {
                         const float64x2_t sum = vaddq_f64(vaddq_f64(acc0[fi], acc1[fi]), vaddq_f64(acc2[fi], acc3[fi]));
-                        const size_t dstIdx = static_cast<size_t>(done + fBase + fi) * 2u;
-                        outInterleaved[dstIdx] = quantizeToLeftJustifiedS24(vgetq_lane_f64(sum, 0), mDither, 0);
-                        outInterleaved[dstIdx + 1u] = quantizeToLeftJustifiedS24(vgetq_lane_f64(sum, 1), mDither, 1);
+                        const float64x2_t d{mDither.next(0), mDither.next(1)};
+                        const float64x2_t clamped = vminq_f64(vPos1, vmaxq_f64(vNeg1, vaddq_f64(sum, vmulq_f64(d, vInvS24Max))));
+                        const float64x2_t q = vminq_f64(vS24Max, vmaxq_f64(vS24Min, vrndaq_f64(vmulq_f64(clamped, vS24Max))));
+                        const int32x2_t s24 = vmovn_s64(vcvtq_s64_f64(q));
+                        const int32x2_t lj = vreinterpret_s32_u32(vshl_n_u32(vreinterpret_u32_s32(s24), 8));
+                        vst1_s32(outInterleaved + static_cast<size_t>(done + fBase + fi) * 2u, lj);
                     }
                 }
             }
@@ -449,7 +479,7 @@ class DSDDecimator {
 
     // Matches the NEON stereo lane reduction order bit-for-bit.
     double convolveWindow(const uint8_t* fwd, const uint8_t* rev) const {
-        const double* tbl = mHalfTable.data();
+        const double* tbl = mTable->halfTable.data();
         const uint32_t half = mHalfTaps;
         const uint32_t last = mByteTaps - 1u;
         double acc0 = 0.0;
@@ -471,7 +501,7 @@ class DSDDecimator {
     }
 
     double convolveWindowFull(const uint8_t* fwd) const {
-        const double* tbl = mFullTable.data();
+        const double* tbl = mTable->fullTable.data();
         const uint32_t total = mByteTaps;
         double acc0 = 0.0;
         double acc1 = 0.0;
@@ -521,10 +551,10 @@ class DSDDecimator {
         vDSP_maxvD(re.data(), 1, &maxMag, len);
         maxMag = std::max(maxMag, 1e-20);
         double floorMag = maxMag * 1e-12;
-        vDSP_vthrD(re.data(), 1, &floorMag, re.data(), 1, len);
-        for (size_t i = 0; i < n; ++i) {
-            re[i] = std::log(re[i]);
-        }
+        std::vector<double> work(n, 0.0);
+        vDSP_vthrD(re.data(), 1, &floorMag, work.data(), 1, len);
+        const int nCount = static_cast<int>(n);
+        vvlog(re.data(), work.data(), &nCount);
         vDSP_vclrD(im.data(), 1, len);
 
         vDSP_fft_zipD(setup, &split, 1, l2, FFT_INVERSE);
@@ -544,12 +574,12 @@ class DSDDecimator {
         }
 
         vDSP_fft_zipD(setup, &split, 1, l2, FFT_FORWARD);
-        for (size_t i = 0; i < n; ++i) {
-            const double mag = std::exp(re[i]);
-            const double ph = im[i];
-            re[i] = mag * std::cos(ph);
-            im[i] = mag * std::sin(ph);
-        }
+        std::vector<double> sinPh(n, 0.0);
+        std::vector<double> cosPh(n, 0.0);
+        vvexp(work.data(), re.data(), &nCount);
+        vvsincos(sinPh.data(), cosPh.data(), im.data(), &nCount);
+        vDSP_vmulD(work.data(), 1, cosPh.data(), 1, re.data(), 1, len);
+        vDSP_vmulD(work.data(), 1, sinPh.data(), 1, im.data(), 1, len);
 
         vDSP_fft_zipD(setup, &split, 1, l2, FFT_INVERSE);
         vDSP_vsmulD(re.data(), 1, &invN, re.data(), 1, len);
@@ -559,16 +589,23 @@ class DSDDecimator {
         return true;
     }
 
-    void buildTable(uint32_t dsdRate, uint32_t ratio, int32_t lowPassHz, int32_t gainDb) {
-        const size_t totalBitTaps = static_cast<size_t>(mByteTaps) * 8u;
+    static std::shared_ptr<const DSDDecimatorTable> buildTableShared(
+        uint32_t dsdRate,
+        uint32_t ratio,
+        int32_t lowPassHz,
+        int32_t gainDb) {
+        auto out = std::make_shared<DSDDecimatorTable>();
+        const uint32_t byteTaps = ratio * 8u;
+        const uint32_t halfTaps = ratio * 4u;
+        const size_t totalBitTaps = static_cast<size_t>(byteTaps) * 8u;
         if (totalBitTaps == 0u || dsdRate == 0u || ratio == 0u) {
-            return;
+            return out;
         }
         bool wantMinPhase = false;
         const int32_t effectiveLP = decodeDSDLowPassHz(lowPassHz, wantMinPhase);
         const double pcmRate = static_cast<double>(dsdRate) / static_cast<double>(ratio);
-        mCutoffHz = resolveDSDCutoffHz(pcmRate, effectiveLP);
-        const double fc = mCutoffHz / static_cast<double>(dsdRate);
+        out->cutoffHz = resolveDSDCutoffHz(pcmRate, effectiveLP);
+        const double fc = out->cutoffHz / static_cast<double>(dsdRate);
         const double center = static_cast<double>(totalBitTaps - 1u) * 0.5;
         const double invI0Beta = 1.0 / besselI0(kKaiserBeta);
         constexpr double kPi = 3.14159265358979323846;
@@ -585,11 +622,11 @@ class DSDDecimator {
             coeffs[totalBitTaps - 1u - n] = c;
         }
         if (wantMinPhase && transformToMinimumPhase(coeffs)) {
-            mMinimumPhase = true;
-            // Reverse impulse response so newest DSD bytes (index mByteTaps - 1) hit the minimum-phase peak.
+            out->minimumPhase = true;
+            // Reverse impulse response so newest DSD bytes (index byteTaps - 1) hit the minimum-phase peak.
             std::reverse(coeffs.begin(), coeffs.end());
         } else {
-            mMinimumPhase = false;
+            out->minimumPhase = false;
         }
         double gainSum = 0.0;
         for (double c : coeffs) {
@@ -602,11 +639,11 @@ class DSDDecimator {
             c *= scale;
         }
 
-        if (mMinimumPhase) {
-            mFullTable.resize(static_cast<size_t>(mByteTaps) * 256u, 0.0);
-            for (uint32_t tap = 0u; tap < mByteTaps; ++tap) {
+        if (out->minimumPhase) {
+            out->fullTable.resize(static_cast<size_t>(byteTaps) * 256u, 0.0);
+            for (uint32_t tap = 0u; tap < byteTaps; ++tap) {
                 const size_t baseBit = static_cast<size_t>(tap) * 8u;
-                double* row = mFullTable.data() + static_cast<size_t>(tap) * 256u;
+                double* row = out->fullTable.data() + static_cast<size_t>(tap) * 256u;
                 for (uint32_t byteVal = 0u; byteVal < 256u; ++byteVal) {
                     double sum = 0.0;
                     for (uint32_t bit = 0u; bit < 8u; ++bit) {
@@ -616,14 +653,14 @@ class DSDDecimator {
                     row[byteVal] = sum;
                 }
             }
-            return;
+            return out;
         }
 
         // Only the first half is stored; mirrored taps reuse the reversed-byte index.
-        mHalfTable.resize(static_cast<size_t>(mHalfTaps) * 256u, 0.0);
-        for (uint32_t tap = 0u; tap < mHalfTaps; ++tap) {
+        out->halfTable.resize(static_cast<size_t>(halfTaps) * 256u, 0.0);
+        for (uint32_t tap = 0u; tap < halfTaps; ++tap) {
             const size_t baseBit = static_cast<size_t>(tap) * 8u;
-            double* row = mHalfTable.data() + static_cast<size_t>(tap) * 256u;
+            double* row = out->halfTable.data() + static_cast<size_t>(tap) * 256u;
             for (uint32_t byteVal = 0u; byteVal < 256u; ++byteVal) {
                 double sum = 0.0;
                 for (uint32_t bit = 0u; bit < 8u; ++bit) {
@@ -633,6 +670,53 @@ class DSDDecimator {
                 row[byteVal] = sum;
             }
         }
+        return out;
+    }
+
+    static std::shared_ptr<const DSDDecimatorTable> getOrBuildTable(
+        uint32_t dsdRate,
+        uint32_t ratio,
+        int32_t lowPassHz,
+        int32_t gainDb) {
+        struct CacheEntry {
+            DSDDecimatorTableKey key;
+            std::shared_ptr<const DSDDecimatorTable> table;
+        };
+        struct Cache {
+            std::mutex mu;
+            std::vector<CacheEntry> entries;
+        };
+        static Cache& cache = *new Cache();
+        const DSDDecimatorTableKey key{dsdRate, ratio, lowPassHz, gainDb};
+        {
+            std::lock_guard<std::mutex> lock(cache.mu);
+            for (auto it = cache.entries.begin(); it != cache.entries.end(); ++it) {
+                if (it->key == key) {
+                    auto hit = it->table;
+                    if (it != cache.entries.begin()) {
+                        CacheEntry moved = std::move(*it);
+                        cache.entries.erase(it);
+                        cache.entries.insert(cache.entries.begin(), std::move(moved));
+                    }
+                    return hit;
+                }
+            }
+        }
+        auto built = buildTableShared(dsdRate, ratio, lowPassHz, gainDb);
+        {
+            std::lock_guard<std::mutex> lock(cache.mu);
+            for (const auto& e : cache.entries) {
+                if (e.key == key) {
+                    return e.table;
+                }
+            }
+            constexpr size_t kMaxCacheEntries = 8u;
+            cache.entries.insert(cache.entries.begin(), CacheEntry{key, built});
+            if (cache.entries.size() > kMaxCacheEntries) {
+                cache.entries.resize(kMaxCacheEntries);
+            }
+        }
+        return built;
     }
 
     uint32_t mRatio = 0;
@@ -651,8 +735,7 @@ class DSDDecimator {
     std::vector<uint8_t> mWorkFwd1;
     std::vector<uint8_t> mWorkRev1;
     quantap::HPTPDF mDither{0xA341316Cu};
-    std::vector<double> mHalfTable;
-    std::vector<double> mFullTable;
+    std::shared_ptr<const DSDDecimatorTable> mTable;
 };
 
 } // namespace quantap::file

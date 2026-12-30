@@ -537,7 +537,7 @@ extension VolumeArrowKeyFocus {
                 keyCode: keyCode,
                 flags: flags,
                 typing: TextEntryFocus.shared.isTyping(in: keyWindow),
-                showsDAC: session.showsDAC,
+                showsDAC: session.showsDAC && !session.volume.isDoPSoftwareVolumeLocked,
                 window: window,
                 menuTracking: menuTracking,
                 stepperFocused: stepperFocused,

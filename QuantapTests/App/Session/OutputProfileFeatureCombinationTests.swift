@@ -75,11 +75,11 @@ struct OutputProfileFeatureCombinationTests {
         return session
     }
 
-    private func makeRenderer(name: String, udn: String, hostPort: Int) throws -> DLNARenderer {
+    private func makeRenderer(name: String, udn: String, hostPort: Int, withControlURL: Bool = true) throws -> DLNARenderer {
         try DLNARenderer(
             name: name,
             location: #require(URL(string: "http://127.0.0.1:\(hostPort)/desc.xml")),
-            controlURL: URL(string: "http://127.0.0.1:\(hostPort)/ctl"),
+            controlURL: withControlURL ? URL(string: "http://127.0.0.1:\(hostPort)/ctl") : nil,
             connectionManagerURL: nil,
             kind: .remoteRenderer,
             udn: udn
@@ -423,13 +423,13 @@ struct OutputProfileFeatureCombinationTests {
         #expect(session.activeOutputProfile?.id == offProfile.id)
     }
 
-    @Test func adoptRemoteRendererWithBoundCustomOutputBitsPersistsAndRestoresAcrossSwitch() throws {
+    @Test func adoptRemoteRendererWithBoundCustomOutputBitsPersistsAndRestoresAcrossSwitch() async throws {
         let saved = snapshotSharedDefaults()
         let session = StreamSession(liveRuntimeWithoutHAL: true)
         defer { tearDown(session, savedDefaults: saved) }
 
-        let rendererA = try makeRenderer(name: "Room A", udn: "uuid:adopt-a-\(UUID().uuidString)", hostPort: 1)
-        let rendererB = try makeRenderer(name: "Room B", udn: "uuid:adopt-b-\(UUID().uuidString)", hostPort: 2)
+        let rendererA = try makeRenderer(name: "Room A", udn: "uuid:adopt-a-\(UUID().uuidString)", hostPort: 1, withControlURL: false)
+        let rendererB = try makeRenderer(name: "Room B", udn: "uuid:adopt-b-\(UUID().uuidString)", hostPort: 2, withControlURL: false)
         session.lan.setOutputModeState(.remoteRenderer)
 
         let profileA = makeProfile(
@@ -447,17 +447,18 @@ struct OutputProfileFeatureCombinationTests {
         )
 
         session.lan.adoptRemoteRenderer(rendererA, previous: nil, logOutput: false)
-        session.output.armRendererURITask.cancel()
+        #expect(session.dsp.dspOutputBits != .bits24)
+        await session.output.armRendererURITask.join()
         #expect(session.dsp.dspOutputBits == .bits24)
         #expect(session.lan.rendererProfiles[rendererA.profileKey]?.dspOutputBits == DSPOutputPick.bits24.storedInt)
 
         session.lan.adoptRemoteRenderer(rendererB, previous: rendererA, logOutput: false)
-        session.output.armRendererURITask.cancel()
+        await session.output.armRendererURITask.join()
         session.setDSPOutputBits(DSPOutputPick.follow.storedInt)
         #expect(session.dsp.dspOutputBits == .follow)
 
         session.lan.adoptRemoteRenderer(rendererA, previous: rendererB, logOutput: false)
-        session.output.armRendererURITask.cancel()
+        await session.output.armRendererURITask.join()
         #expect(session.dsp.dspOutputBits == .bits24)
         #expect(session.lan.rendererProfiles[rendererA.profileKey]?.dspOutputBits == DSPOutputPick.bits24.storedInt)
     }

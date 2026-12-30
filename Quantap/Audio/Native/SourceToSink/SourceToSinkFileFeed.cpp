@@ -17,6 +17,7 @@
 #include "PolicyTables.h"
 #include "QuantapPCMSplice.hpp"
 #include "QuantapRTLog.h"
+#include "QuiescedGlobal.hpp"
 #include "SessionExecutionPlayPath.h"
 #include "TapPath.h"
 #include "TrackRateNotify.h"
@@ -38,6 +39,7 @@ namespace {
 std::mutex gFileFeederMu;
 std::mutex gFileVUMu;
 quantap::file::FilePlaybackFeeder gFileFeeder;
+quantap::support::QuiescedGlobal<QuantapDSPRun> gFileDSPRun;
 std::atomic<int32_t> gPreferredUpstreamSource{static_cast<int32_t>(UpstreamSource::kMusicTap)};
 std::atomic<int32_t> gFileDSPOn{0};
 float gFileVUPeakL = 0.0f;
@@ -57,6 +59,7 @@ void stopFileFeederLocked() {
     gFileFeeder.stop();
     resetFileVUState();
     gFileDSPOn.store(0, std::memory_order_release);
+    gFileDSPRun.clearAndWait();
     quantap_audio_publish_direct_lock(0, 0, 0, 0);
 }
 
@@ -113,6 +116,7 @@ quantap::file::FileFeederTarget makeFeederTarget(
         target.egressDropOldest = true;
     }
     if (dspOn != 0 && slot->hal.dspRun != nullptr && slot->hal.ingressRing != nullptr) {
+        gFileDSPRun.publish(slot->hal.dspRun);
         const auto snap = wantedDSPKernelSnap(slot);
         const int blockFrames = snap.blockFrames > 0 ? snap.blockFrames : 4096;
         const int mult = appliedMultiplier(slot);
@@ -145,6 +149,9 @@ bool configureSlotForFile(
     Slot* slot, const quantap::file::AudioFileInfo& info, uint32_t outputDevice, int32_t endpointBits, int32_t dspOn, int32_t multiplier, const char* why, bool restoreGain = true) {
     if (slot == nullptr || info.sampleRate < 44100 || info.channels == 0) {
         quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentFile, "file-play fail: invalid info slot=%d rate=%u ch=%u", slot != nullptr ? 1 : 0, info.sampleRate, info.channels);
+        return false;
+    }
+    if (info.isDoP && (dspOn != 0 || quantap_http_idle_rearm_uses_local_dac_now() == 0)) {
         return false;
     }
     const int32_t resolvedBits = resolveEndpointBits(info, endpointBits);
@@ -196,6 +203,14 @@ UpstreamSource slotUpstreamSource(const Slot* slot) {
 void halStopFileFeeder() {
     std::lock_guard<std::mutex> lock(gFileFeederMu);
     stopFileFeederLocked();
+}
+
+void halPublishFileDSPRun(QuantapDSPRun* run) {
+    gFileDSPRun.publish(run);
+}
+
+void halUnpublishFileDSPRun(QuantapDSPRun* run) {
+    gFileDSPRun.unpublishAndWait(run);
 }
 
 void halStopFileOutput(Slot* slot, const char* logTag) {
@@ -254,12 +269,9 @@ int takeFilePlaybackVUPeaks(float* tapL, float* tapR, float* dspL, float* dspR, 
     float dl = fl;
     float dr = fr;
     if (wantDSP != 0) {
-        Slot* slot = live();
-        if (slot == nullptr) slot = sourceToSinkSlotForMixSet();
-        if (slot != nullptr) {
-            std::lock_guard<std::mutex> lock(gTapPathMu);
-            if (slot->hal.dspRun != nullptr) quantap_dsp_run_take_peaks(slot->hal.dspRun, &dl, &dr);
-        }
+        gFileDSPRun.withBorrowed([&](QuantapDSPRun* run) {
+            quantap_dsp_run_take_peaks(run, &dl, &dr);
+        });
     }
     if (dspL != nullptr) *dspL = dl;
     if (dspR != nullptr) *dspR = dr;
@@ -337,10 +349,11 @@ int32_t quantap_source_to_sink_file_start(
 
     int32_t result = 0;
     runOnSlotControlLoop(slot, [&] {
+        // Fade out before taking gFileFeederMu so fade sleeps never stall file_set_next.
+        halOutputFadeOut(slot, gFileFeeder.isActive());
         std::lock_guard<std::mutex> lock(gFileFeederMu);
         slot->power.clearSleepStop();
         clearDeviceChangeResumeOnStop(slot);
-        halOutputFadeOut(slot, gFileFeeder.isActive());
         gFileFeeder.stop();
         gFileDSPOn.store(dspOn, std::memory_order_release);
         const int32_t initialMult = multiplier > 0 ? multiplier : 1;
@@ -387,7 +400,7 @@ int32_t quantap_source_to_sink_file_start(
 int32_t quantap_source_to_sink_file_set_next(
     const char* nextPath, int32_t nextDopEnabled, int32_t dsdLowPassHz, int32_t dsdGainDb) {
     using namespace quantap::sourcesink;
-    std::lock_guard<std::mutex> lock(gFileFeederMu);
+    // FilePlaybackFeeder::setNext synchronizes via mStreamMu; avoid blocking on gFileFeederMu.
     quantap::file::setDSDPCMConfig(dsdLowPassHz, dsdGainDb);
     const int32_t dspOnNow = gFileDSPOn.load(std::memory_order_acquire);
     const bool allowNextDoP = allowDoPNow(nextDopEnabled, dspOnNow);
@@ -399,8 +412,10 @@ void quantap_source_to_sink_file_set_paused(int32_t paused) {
     Slot* slot = live();
     if (slot == nullptr) slot = sourceToSinkSlotForMixSet();
     runOnSlotControlLoop(slot, [slot, paused] {
-        std::lock_guard<std::mutex> lock(gFileFeederMu);
-        gFileFeeder.setPaused(paused != 0);
+        {
+            std::lock_guard<std::mutex> lock(gFileFeederMu);
+            gFileFeeder.setPaused(paused != 0);
+        }
         if (slot != nullptr && slot->hal.deadline != nullptr) {
             if (paused != 0) {
                 halOutputFadeOut(slot, true);
@@ -419,12 +434,15 @@ int32_t quantap_source_to_sink_file_seek(uint64_t frame) {
     if (slot == nullptr) slot = sourceToSinkSlotForMixSet();
     int32_t result = 0;
     runOnSlotControlLoop(slot, [slot, frame, &result] {
-        std::lock_guard<std::mutex> lock(gFileFeederMu);
         quantap::file::FileFeederStatus st{};
         gFileFeeder.copyStatus(&st);
         const bool wasPaused = st.paused;
         if (!wasPaused) halOutputFadeOut(slot, true);
-        const bool ok = gFileFeeder.seek(frame, [slot] { flushFileOutput(slot, "file-play-seek"); });
+        bool ok = false;
+        {
+            std::lock_guard<std::mutex> lock(gFileFeederMu);
+            ok = gFileFeeder.seek(frame, [slot] { flushFileOutput(slot, "file-play-seek"); });
+        }
         if (ok && !wasPaused && slot != nullptr && slot->hal.deadline != nullptr) {
             halOutputRestoreGain(slot, "file-play-seek");
         } else if (!ok && !wasPaused && gFileFeeder.isActive() && slot != nullptr && slot->hal.deadline != nullptr) {
@@ -444,12 +462,13 @@ int32_t quantap_source_to_sink_file_reconfigure(
     if (slot == nullptr) return 0;
     int32_t result = 0;
     runOnSlotControlLoop(slot, [slot, outputDevice, endpointBits, dspOn, multiplier, dopEnabled, &result] {
-        std::lock_guard<std::mutex> lock(gFileFeederMu);
         if (!gFileFeeder.isActive()) return;
         quantap::file::FileFeederStatus st{};
         gFileFeeder.copyStatus(&st);
         const bool wasPaused = st.paused;
         if (!wasPaused) halOutputFadeOut(slot, true);
+        std::lock_guard<std::mutex> lock(gFileFeederMu);
+        if (!gFileFeeder.isActive()) return;
 
         const int32_t nextMult = multiplier > 0 ? multiplier : 1;
         const bool allowDoP = allowDoPNow(dopEnabled, dspOn);
@@ -492,11 +511,11 @@ int32_t quantap_source_to_sink_file_advance_format_switch(int32_t endpointBits, 
     if (slot == nullptr) return 0;
     int32_t result = 0;
     runOnSlotControlLoop(slot, [slot, endpointBits, multiplier, dopEnabled, &result] {
-        std::lock_guard<std::mutex> lock(gFileFeederMu);
         quantap::file::FileFeederStatus st{};
         gFileFeeder.copyStatus(&st);
         const bool wasPaused = st.paused;
         if (!wasPaused) halOutputFadeOut(slot, true);
+        std::lock_guard<std::mutex> lock(gFileFeederMu);
         const int32_t dspOnNow = gFileDSPOn.load(std::memory_order_acquire);
         const int32_t nextMult = multiplier > 0 ? multiplier : (slot->settings.multiplier > 0 ? slot->settings.multiplier : 1);
         const bool allowDoP = allowDoPNow(dopEnabled, dspOnNow);
@@ -522,9 +541,9 @@ void quantap_source_to_sink_file_stop(void) {
     Slot* slot = live();
     if (slot == nullptr) slot = sourceToSinkSlotForMixSet();
     const bool ran = runOnSlotControlLoop(slot, [slot] {
+        halOutputFadeOut(slot, true);
         std::lock_guard<std::mutex> lock(gFileFeederMu);
         clearDeviceChangeResumeOnStop(slot);
-        halOutputFadeOut(slot, true);
         stopFileFeederLocked();
         if (slot != nullptr) {
             if (slot->hal.dspRun != nullptr) quantap_dsp_run_set_ingest(slot->hal.dspRun, 0);

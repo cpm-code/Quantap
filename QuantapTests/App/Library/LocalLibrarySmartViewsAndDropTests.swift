@@ -550,4 +550,17 @@ struct LocalLibrarySmartViewsAndDropTests {
         #expect(controller.activeSection == .albums)
         #expect(controller.currentRoot == nil)
     }
+
+    @Test func albumArtCacheKeysThumbnailsByMaxPixelSize() {
+        let path = "/virtual/album-art-size-key-\(UUID().uuidString).flac"
+        let small = NSImage(size: NSSize(width: 32, height: 32))
+        let large = NSImage(size: NSSize(width: 320, height: 320))
+        LocalLibraryAlbumArtCache.store(small, forPath: path, maxPixelSize: 32)
+        LocalLibraryAlbumArtCache.store(large, forPath: path, maxPixelSize: 320)
+
+        #expect(LocalLibraryAlbumArtCache.cachedThumbnail(forPath: path, maxPixelSize: 32) === small)
+        #expect(LocalLibraryAlbumArtCache.cachedThumbnail(forPath: path, maxPixelSize: 320) === large)
+        #expect(LocalLibraryAlbumArtCache.cachedThumbnail(forPath: path) === large)
+        #expect(LocalLibraryAlbumArtCache.cachedThumbnail(forPath: path, maxPixelSize: 64) == nil)
+    }
 }

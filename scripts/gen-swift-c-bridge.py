@@ -102,6 +102,20 @@ def parse_params(raw_params: str) -> list[tuple[str, str]]:
     return out
 
 
+_NATIVE_SEARCH_BASES: tuple[Path, ...] | None = None
+
+
+def _native_search_bases() -> tuple[Path, ...]:
+    global _NATIVE_SEARCH_BASES
+    if _NATIVE_SEARCH_BASES is None:
+        native_root = ROOT / "Quantap" / "Audio" / "Native"
+        subdirs = sorted(
+            p for p in native_root.iterdir() if p.is_dir() and p.name not in {"NativeTests", "ThirdParty"}
+        )
+        _NATIVE_SEARCH_BASES = (ROOT / "Quantap", native_root, *subdirs)
+    return _NATIVE_SEARCH_BASES
+
+
 def resolve_includes(header: Path, visited: set[Path] | None = None) -> list[Path]:
     if visited is None:
         visited = set()
@@ -115,7 +129,7 @@ def resolve_includes(header: Path, visited: set[Path] | None = None) -> list[Pat
         if not m:
             continue
         rel = m.group(1)
-        for base in (header.parent, ROOT / "Quantap", ROOT / "Quantap" / "Audio" / "Native"):
+        for base in (header.parent, *_native_search_bases()):
             cand = (base / rel).resolve()
             if cand.is_file():
                 found.extend(resolve_includes(cand, visited))

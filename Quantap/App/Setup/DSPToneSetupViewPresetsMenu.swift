@@ -44,7 +44,7 @@ extension DSPToneSetupView {
                 }
             )
         } label: {
-            Text(session.dsp.matchedDSPToneUserConfig?.name ?? "Curves")
+            Text(session.dsp.matchedDSPToneUserConfig?.menuDisplayLabel ?? "Curves")
         }
         .buttonStyle(.bordered)
         .disabled(!BitExactChrome.dspControlsLive(

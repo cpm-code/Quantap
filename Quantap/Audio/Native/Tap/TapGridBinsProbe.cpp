@@ -1,12 +1,13 @@
 #include "TapGridBins.h"
 #include "AudioDeadlinePolicy.h"
+#include "QuantapPCMWord.hpp"
 #include "QuantapRTLog.h"
 
 #include <Accelerate/Accelerate.h>
-#include <math.h>
-#include <stdio.h>
-#include <string.h>
-#include <time.h>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
 
 void quantap_grid_probe(
     const float* buffer,
@@ -167,7 +168,9 @@ int quantap_synthetic_rme_cycle(int depthBits, int altSeed, int32_t* out, int ca
     if (out == nullptr || cap <= 0) return 0;
     int n = 0;
     if (depthBits <= 16) {
-        const int32_t hdr[] = {32767, -32768, 1, -1, 0, 256, 32767, -32767};
+        const int32_t hdr[] = {
+            quantap::pcm::kInt16Max, quantap::pcm::kInt16Min, 1, -1, 0, 256,
+            quantap::pcm::kInt16Max, -quantap::pcm::kInt16Max};
         for (int i = 0; i < 8 && n < cap; i++) out[n++] = hdr[i];
         for (int b = 0; b < 15; b++) {
             if (n < cap) out[n++] = (int32_t)(1 << b);
@@ -177,7 +180,9 @@ int quantap_synthetic_rme_cycle(int depthBits, int altSeed, int32_t* out, int ca
         quantap_synthetic_lfsr16(256, altSeed ? 0xBEEFu : 0xACE1u, lfsr);
         for (int i = 0; i < 256 && n < cap; i++) out[n++] = (int32_t)lfsr[i];
     } else if (depthBits >= 32) {
-        const int32_t hdr[] = {INT32_MAX, INT32_MIN, 1, -1, 0, 0x00000001, 0x00000080, 0x0000FF00, 0x00FF0000, 0x12345678};
+        const int32_t hdr[] = {
+            quantap::pcm::kInt32Max, quantap::pcm::kInt32Min, 1, -1, 0,
+            0x00000001, 0x00000080, 0x0000FF00, 0x00FF0000, 0x12345678};
         for (int i = 0; i < 10 && n < cap; i++) out[n++] = hdr[i];
         for (int b = 0; b < 31 && n < cap; b++) out[n++] = (int32_t)(1u << b);
         int rem = cap - n < 512 ? cap - n : 512;
@@ -186,7 +191,9 @@ int quantap_synthetic_rme_cycle(int depthBits, int altSeed, int32_t* out, int ca
             n += rem;
         }
     } else {
-        const int32_t hdr[] = {8388607, -8388608, 1, -1, 0, 0x000001, 0x000080, 0x0000FF, 0x000100, 0x008000, 0x123456};
+        const int32_t hdr[] = {
+            quantap::pcm::kInt24Max, quantap::pcm::kInt24Min, 1, -1, 0,
+            0x000001, 0x000080, 0x0000FF, 0x000100, 0x008000, 0x123456};
         for (int i = 0; i < 11 && n < cap; i++) out[n++] = hdr[i];
         for (int b = 0; b < 23 && n < cap; b++) out[n++] = (int32_t)(1 << b);
         int rem = cap - n < 512 ? cap - n : 512;
@@ -201,7 +208,9 @@ int quantap_synthetic_rme_cycle(int depthBits, int altSeed, int32_t* out, int ca
 void quantap_synthetic_store_packed(int32_t code, int depthBits, uint8_t* dest) {
     if (dest == nullptr) return;
     if (depthBits <= 16) {
-        int32_t c = code < -32768 ? -32768 : (code > 32767 ? 32767 : code);
+        int32_t c = code < quantap::pcm::kInt16Min
+                        ? quantap::pcm::kInt16Min
+                        : (code > quantap::pcm::kInt16Max ? quantap::pcm::kInt16Max : code);
         uint16_t u = (uint16_t)(int16_t)c;
         dest[0] = (uint8_t)u;
         dest[1] = (uint8_t)(u >> 8);
@@ -245,7 +254,9 @@ void quantap_synthetic_fill_packed(
                 int16x4x2_t lr16;
                 lr16.val[0] = vqmovn_s32(vld1q_s32(cycleL + idxL));
                 lr16.val[1] = decorrelated ? vqmovn_s32(vld1q_s32(cycleR + idxR)) : lr16.val[0];
-                vst2_s16((int16_t*)p, lr16);
+                int16_t tmp[8];
+                vst2_s16(tmp, lr16);
+                std::memcpy(p, tmp, sizeof(tmp));
                 p += 16;
                 curL = (curL + 4u) % (uint32_t)countL;
                 curR = (curR + 4u) % (uint32_t)countR;
@@ -255,7 +266,9 @@ void quantap_synthetic_fill_packed(
                 int32x4x2_t lr32;
                 lr32.val[0] = vld1q_s32(cycleL + idxL);
                 lr32.val[1] = decorrelated ? vld1q_s32(cycleR + idxR) : lr32.val[0];
-                vst2q_s32((int32_t*)p, lr32);
+                int32_t tmp[8];
+                vst2q_s32(tmp, lr32);
+                std::memcpy(p, tmp, sizeof(tmp));
                 p += 32;
                 curL = (curL + 4u) % (uint32_t)countL;
                 curR = (curR + 4u) % (uint32_t)countR;

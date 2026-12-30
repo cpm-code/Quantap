@@ -182,25 +182,42 @@ extension LocalLibraryRoot {
         var seen: Set<String> = []
         var batch: [LocalIndexedTrack] = []
         var enumerationFailed = false
+        let prefetchKeys: [URLResourceKey] = [
+            .isRegularFileKey,
+            .isSymbolicLinkKey,
+            .contentModificationDateKey,
+            .fileSizeKey,
+        ]
         guard let enumerator = fm.enumerator(
             at: canonicalRoot,
-            includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey],
+            includingPropertiesForKeys: prefetchKeys,
             options: [.skipsHiddenFiles],
             errorHandler: { _, _ in
                 enumerationFailed = true
                 return true
             }
         ) else { return }
+        let prefetchSet = Set(prefetchKeys)
         for case let fileURL as URL in enumerator {
             if Task.isCancelled { return }
-            let canonicalFile = LocalLibraryController.canonicalFileURL(fileURL)
-            guard FilePlaybackBridge.supportsPath(canonicalFile.path) else { continue }
-            let values = try? canonicalFile.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey])
-            guard values?.isRegularFile == true else { continue }
-            let path = canonicalFile.path
+            let values = try? fileURL.resourceValues(forKeys: prefetchSet)
+            let isSymlink = values?.isSymbolicLink == true
+            let resolvedURL: URL
+            let resolvedValues: URLResourceValues?
+            if isSymlink {
+                resolvedURL = LocalLibraryController.canonicalFileURL(fileURL)
+                guard FilePlaybackBridge.supportsPath(resolvedURL.path) else { continue }
+                resolvedValues = try? resolvedURL.resourceValues(forKeys: prefetchSet)
+                guard resolvedValues?.isRegularFile == true else { continue }
+            } else {
+                guard values?.isRegularFile == true, FilePlaybackBridge.supportsPath(fileURL.path) else { continue }
+                resolvedURL = fileURL
+                resolvedValues = values
+            }
+            let path = resolvedURL.path
             seen.insert(path)
-            let mtime = values?.contentModificationDate?.timeIntervalSince1970 ?? 0
-            let size = Int64(values?.fileSize ?? 0)
+            let mtime = resolvedValues?.contentModificationDate?.timeIntervalSince1970 ?? 0
+            let size = Int64(resolvedValues?.fileSize ?? 0)
             if let prev = existing[path], abs(prev.mtime - mtime) < 0.001, prev.size == size {
                 continue
             }

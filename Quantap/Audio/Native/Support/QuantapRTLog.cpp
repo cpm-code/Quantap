@@ -2,10 +2,12 @@
 #include <memory>
 #include "LockFreeMPSC.hpp"
 #include "QuantapAtomic.h"
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include "QuantapPCMWord.hpp"
 #include "QuantapRTLogDrainBridge.h"
 #include "AudioTiming.h"
 #include "SerialQueueDispatch.hpp"
@@ -130,10 +132,9 @@ int quantap_rt_log_apply_dig_effective(bool packTrace, bool pcmTrace) {
 
 int quantap_round_hz(double hz) {
     if (!std::isfinite(hz)) return 0;
-    long long rounded = std::llround(hz);
-    if (rounded > 2147483647LL) return 2147483647;
-    if (rounded < -2147483647LL - 1) return -2147483647 - 1;
-    return (int)rounded;
+    constexpr long long kMin = quantap::pcm::kInt32Min;
+    constexpr long long kMax = quantap::pcm::kInt32Max;
+    return static_cast<int>(std::clamp(std::llround(hz), kMin, kMax));
 }
 
 int quantap_fmt_milli(char* dst, int cap, double value) {
@@ -147,7 +148,7 @@ int quantap_fmt_milli(char* dst, int cap, double value) {
         whole += 1;
         frac -= 1000;
     }
-    if (whole > 2147483647LL) whole = 2147483647LL;
+    whole = std::min<long long>(whole, quantap::pcm::kInt32Max);
     return std::snprintf(dst, (size_t)cap, "%s%lld.%03d", neg ? "-" : "", whole, frac);
 }
 

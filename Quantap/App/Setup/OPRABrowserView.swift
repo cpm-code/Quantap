@@ -1,19 +1,135 @@
 import AppKit
 import SwiftUI
 
+struct CatalogAttributionHeader: View {
+    let logoName: String
+    let fallbackTitle: String
+    let blurb: String
+    let linkLabel: String
+    let repoURL: URL
+    let accessibilityPrefix: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            if let nsImage = NSImage(named: logoName) {
+                Image(nsImage: nsImage)
+                    .renderingMode(.template)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 72, height: 36)
+                    .foregroundStyle(.primary)
+            } else {
+                Text(fallbackTitle)
+                    .font(.title2.weight(.bold))
+                    .frame(minWidth: 72, alignment: .leading)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(blurb)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Link(linkLabel, destination: repoURL)
+                    .font(.caption)
+            }
+            Spacer()
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(accessibilityPrefix) catalog. \(blurb)")
+    }
+}
+
+struct CatalogStatusRow: View {
+    let isRefreshing: Bool
+    let isLoadingCache: Bool
+    let isOfflineUsingCache: Bool
+    let isStale: Bool
+    let hasSnapshot: Bool
+    let countText: String?
+    let lastError: String?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if isRefreshing || isLoadingCache {
+                ProgressView().controlSize(.small)
+                Text(isRefreshing ? "Updating catalog…" : "Loading catalog…")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else if isOfflineUsingCache {
+                Text(isStale ? "Offline · catalog may be out of date" : "Offline · using last catalog")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            } else if isStale {
+                Text("Catalog may be out of date")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else if let countText {
+                Text(countText)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            if let err = lastError, !hasSnapshot {
+                Text(err)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+            Spacer()
+        }
+    }
+}
+
+struct CatalogSearchBar: View {
+    @Binding var query: String
+    let focusGateID: String
+    let isRefreshing: Bool
+    let searchFocused: FocusState<Bool>.Binding
+    let onRefresh: () -> Void
+
+    var body: some View {
+        HStack {
+            HStack(spacing: 4) {
+                TextField("Search headphones…", text: $query)
+                    .textFieldStyle(.roundedBorder)
+                    .focused(searchFocused)
+                    .textEntryFocusGate(focusGateID)
+                if !query.isEmpty {
+                    Button {
+                        query = ""
+                        searchFocused.wrappedValue = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear search")
+                }
+            }
+            Button("Refresh now", action: onRefresh)
+                .disabled(isRefreshing)
+        }
+    }
+}
+
 struct OPRABrowserView: View {
     var store: OPRACatalogStore
+    var autoEQStore: AutoEQCatalogStore = .shared
     var sampleRate: Double = 48_000
     var nyquist: Double = 24_000
     var onApply: (DSPToneUserConfig) -> Void
     var onRevert: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
 
+    enum CatalogTab: String, CaseIterable {
+        case opra = "OPRA · PEQ"
+        case autoEQ = "AutoEq · GEQ"
+    }
+
+    @State private var activeTab: CatalogTab = .opra
     @State private var query = ""
     @State private var selectedProduct: OPRACatalog.Product?
     @State private var selectedVendor: OPRACatalog.Vendor?
     @State private var selectedEQID: String?
     @State private var appliedEQID: String?
+    @State private var appliedAutoEQID: String?
     @State private var appliedCount = 0
     @State private var applyError: String?
     @State private var filteredRows: [(product: OPRACatalog.Product, vendor: OPRACatalog.Vendor?)] = []
@@ -22,31 +138,83 @@ struct OPRABrowserView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            attributionHeader
-            statusRow
-            HStack {
-                HStack(spacing: 4) {
-                    TextField("Search headphones…", text: $query)
-                        .textFieldStyle(.roundedBorder)
-                        .focused($searchFocused)
-                        .textEntryFocusGate("opraSearch")
-                    if !query.isEmpty {
-                        Button {
-                            query = ""
-                            searchFocused = true
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Clear search")
-                    }
+            Picker("", selection: $activeTab) {
+                ForEach(CatalogTab.allCases, id: \.self) { tab in
+                    Text(tab.rawValue).tag(tab)
                 }
-                Button("Refresh now") {
-                    refreshNonce += 1
-                }
-                .disabled(store.isRefreshing)
             }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: 280)
+
+            if activeTab == .opra {
+                opraContent
+            } else {
+                AutoEQBrowserTabView(
+                    store: autoEQStore,
+                    sampleRate: sampleRate,
+                    nyquist: nyquist,
+                    appliedEntryID: $appliedAutoEQID,
+                    onApply: { config in
+                        appliedEQID = nil
+                        appliedCount += 1
+                        onApply(config)
+                    }
+                )
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") {
+                    if appliedCount > 0 {
+                        onRevert?()
+                    }
+                    dismiss()
+                }
+                .keyboardShortcut(.cancelAction)
+                Button("Done") { dismiss() }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(16)
+        .frame(minWidth: 720, minHeight: 540)
+        .task { await store.ensureCatalog() }
+        .task(id: refreshNonce) {
+            guard refreshNonce > 0 else { return }
+            await store.refresh()
+        }
+    }
+
+    private var opraContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            CatalogAttributionHeader(
+                logoName: "OPRALogo",
+                fallbackTitle: "OPRA",
+                blurb: OPRACatalog.blurb,
+                linkLabel: "github.com/opra-project/OPRA",
+                repoURL: OPRACatalog.repoURL,
+                accessibilityPrefix: "OPRA"
+            )
+            CatalogStatusRow(
+                isRefreshing: store.isRefreshing,
+                isLoadingCache: store.isLoadingCache,
+                isOfflineUsingCache: store.isOfflineUsingCache,
+                isStale: store.isStale,
+                hasSnapshot: store.snapshot != nil,
+                countText: store.snapshot.map { snap in
+                    OPRASearchText.normalized(query).isEmpty
+                        ? "\(snap.headphones.count) headphones · \(snap.eqs.count) profiles"
+                        : "\(filteredRows.count) of \(snap.headphones.count) headphones"
+                },
+                lastError: store.lastError
+            )
+            CatalogSearchBar(
+                query: $query,
+                focusGateID: "opraSearch",
+                isRefreshing: store.isRefreshing,
+                searchFocused: $searchFocused,
+                onRefresh: { refreshNonce += 1 }
+            )
             HStack(alignment: .top, spacing: 12) {
                 productList
                     .frame(minWidth: 220, maxWidth: 280)
@@ -65,83 +233,6 @@ struct OPRABrowserView: View {
                     .font(.caption)
                     .foregroundStyle(.red)
             }
-            HStack {
-                Spacer()
-                Button("Cancel") {
-                    if appliedCount > 0 {
-                        onRevert?()
-                    }
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
-                Button("Done") { dismiss() }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(16)
-        .frame(minWidth: 720, minHeight: 520)
-        .task { await store.ensureCatalog() }
-        .task(id: refreshNonce) {
-            guard refreshNonce > 0 else { return }
-            await store.refresh()
-        }
-    }
-
-    private var attributionHeader: some View {
-        HStack(alignment: .top, spacing: 12) {
-            if let nsImage = NSImage(named: "OPRALogo") {
-                Image(nsImage: nsImage)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: 72, height: 36)
-            } else {
-                Text("OPRA")
-                    .font(.title2.weight(.bold))
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(OPRACatalog.blurb)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Link("github.com/opra-project/OPRA", destination: OPRACatalog.repoURL)
-                    .font(.caption)
-            }
-            Spacer()
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("OPRA catalog. \(OPRACatalog.blurb)")
-    }
-
-    private var statusRow: some View {
-        HStack(spacing: 8) {
-            if store.isRefreshing {
-                ProgressView().controlSize(.small)
-                Text("Updating catalog…")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else if store.isOfflineUsingCache {
-                Text(store.isStale ? "Offline · catalog may be out of date" : "Offline · using last catalog")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-            } else if store.isStale {
-                Text("Catalog may be out of date")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else if let snap = store.snapshot {
-                let countText = OPRASearchText.normalized(query).isEmpty
-                    ? "\(snap.headphones.count) headphones · \(snap.eqs.count) profiles"
-                    : "\(filteredRows.count) of \(snap.headphones.count) headphones"
-                Text(countText)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-            if let err = store.lastError, store.snapshot == nil {
-                Text(err)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-            }
-            Spacer()
         }
     }
 
@@ -261,6 +352,7 @@ struct OPRABrowserView: View {
         case .applied(let config):
             applyError = nil
             appliedEQID = eq.id
+            appliedAutoEQID = nil
             appliedCount += 1
             onApply(config)
         }

@@ -267,6 +267,9 @@ struct QuantapDSPRun {
     std::atomic<float> lastTonePeak{0};
     std::atomic<float> lastDeltaPeak{0};
     std::atomic<float> lastLimitGain{1};
+    std::atomic<float> lastOutGainL{1};
+    std::atomic<float> lastOutGainR{1};
+    std::atomic<int> lastOutGainActive{0};
     std::atomic<double> lastTapRate{0};
     std::atomic<double> lastPipeRate{0};
     std::atomic<uint64_t> lastWidenNs{0};
@@ -429,7 +432,7 @@ struct RunScratch {
         packed = take(packBytes);
         comparePacked = take(packBytes);
         holdPacked = take(packBytes);
-        prefault(base.get(), total);
+        prefaultBytes(base.get(), total);
         return true;
     }
 };

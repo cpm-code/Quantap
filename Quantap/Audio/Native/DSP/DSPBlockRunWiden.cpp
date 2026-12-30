@@ -11,7 +11,7 @@ void quantap_dsp_widen(
     if (src == nullptr || left == nullptr || right == nullptr || frames <= 0) return;
     vDSP_Length n = (vDSP_Length)frames;
     if (grid == 1 && scratch != nullptr && i16 != nullptr) {
-        float scale = quantap::pcm::kInt16FullScaleF, lo = -quantap::pcm::kInt16FullScaleF, hi = static_cast<float>(quantap::pcm::kInt16Max);
+        float scale = quantap::pcm::kInt16FullScaleF, lo = quantap::pcm::kInt16MinF, hi = quantap::pcm::kInt16MaxF;
         double inv = quantap::pcm::kInt16Unit;
         vDSP_vsmul(src, 2, &scale, scratch, 1, n);
         vDSP_vclip(scratch, 1, &lo, &hi, scratch, 1, n);
@@ -26,7 +26,7 @@ void quantap_dsp_widen(
         return;
     }
     if (grid == 2 && scratch != nullptr && i32 != nullptr) {
-        float scale = quantap::pcm::kInt24FullScaleF, lo = -quantap::pcm::kInt24FullScaleF, hi = static_cast<float>(quantap::pcm::kInt24Max);
+        float scale = quantap::pcm::kInt24FullScaleF, lo = quantap::pcm::kInt24MinF, hi = quantap::pcm::kInt24MaxF;
         double inv = quantap::pcm::kInt24Unit;
         vDSP_vsmul(src, 2, &scale, scratch, 1, n);
         vDSP_vclip(scratch, 1, &lo, &hi, scratch, 1, n);
@@ -49,7 +49,7 @@ static int crossfadeRounded(double seconds, double sampleRate) {
     if (1.0 > sr) sr = 1.0;
     double n = std::round(seconds * sr);
     if (!(n >= 1.0) || !std::isfinite(n)) return 1;
-    if (n > static_cast<double>(INT32_MAX)) return INT32_MAX;
+    if (n > quantap::pcm::kInt32MaxD) return quantap::pcm::kInt32Max;
     return (int)n;
 }
 
@@ -71,7 +71,7 @@ int quantap_tone_crossfade_ab_frames(double sampleRate) {
     if (!std::isfinite(sampleRate) || !(sampleRate > 0.0)) return 1;
     double n = std::round(kABSeconds * sampleRate);
     if (!(n >= 1.0) || !std::isfinite(n)) return 1;
-    if (n > static_cast<double>(INT32_MAX)) return INT32_MAX;
+    if (n > quantap::pcm::kInt32MaxD) return quantap::pcm::kInt32Max;
     return (int)n;
 }
 

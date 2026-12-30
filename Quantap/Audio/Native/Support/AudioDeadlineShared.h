@@ -76,18 +76,21 @@ inline bool pcmRatesMatch(double have, double want) noexcept {
 }
 
 inline constexpr int kMaxSliceFrames = 4096;
+inline constexpr int kMaxScratchFrames = 8192;
 inline constexpr int kMaxBytesPerFrame = 32;
-inline constexpr int kScratchBytes = kMaxSliceFrames * kMaxBytesPerFrame;
+inline constexpr int kScratchBytes = kMaxScratchFrames * kMaxBytesPerFrame;
 
 inline int32_t signExtend24(int32_t v) {
     return (v << 8) >> 8;
 }
 
-inline void prefaultBytes(uint8_t* p, int n) {
-    if (p == nullptr || n <= 0) return;
-    volatile uint8_t* page = p;
-    constexpr int stride = 4096;
-    for (int i = 0; i < n; i += stride) page[i] = 0;
+/// Apple Silicon hardware page size is 16 KB.
+inline constexpr size_t kQuantapPageBytes = 16384;
+
+inline void prefaultBytes(void* p, size_t n) {
+    if (p == nullptr || n == 0) return;
+    volatile auto* page = static_cast<volatile uint8_t*>(p);
+    for (size_t i = 0; i < n; i += kQuantapPageBytes) page[i] = 0;
     page[n - 1] = 0;
 }
 #endif

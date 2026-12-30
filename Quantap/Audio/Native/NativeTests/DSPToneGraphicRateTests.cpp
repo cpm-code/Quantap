@@ -72,7 +72,11 @@ void testTapPolicy() {
         {768'000.0, 32'768},
         {1'536'000.0, 32'768},
         {0.0, 2'048},
-        {-48'000.0, 2'048},
+        {-48'000.0, 8'192},
+        {-96'000.0, 16'384},
+        {-192'000.0, 32'768},
+        {-384'000.0, 65'536},
+        {-768'000.0, 131'072},
         {NAN, 2'048},
         {INFINITY, 2'048},
         {-INFINITY, 2'048},
@@ -81,7 +85,7 @@ void testTapPolicy() {
         QUANTAP_NATIVE_EXPECT_EQ(quantap_tone_graphic_tap_count_for_rate(row.fs), row.taps);
     }
     QUANTAP_NATIVE_EXPECT_EQ(quantap_tone_graphic_tap_count(), 2'048);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_tone_graphic_max_tap_count(), 32'768);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_tone_graphic_max_tap_count(), 131'072);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_tone_graphic_make(nullptr, nullptr, 0, 48'000.0, nullptr), 0);
 }
 
@@ -158,6 +162,79 @@ void testLongTapsStayOnFFTUnderBudget() {
     std::printf("graphic-eq-rate: 32768 taps x %d frames stereo FFT median %.3f ms (768 kHz block %.3f ms, quarter %.3f ms)\n",
                 kBlockFrames, median / 1e6, budget / 1e6, budget / 4e6);
     QUANTAP_NATIVE_EXPECT(median < budget / 4.0);
+
+    // 131072-tap (131071 effective) linear-phase FIR at 768 kHz must stay well under block budget with exact symmetry.
+    const std::vector<double> linIR = design(-fs);
+    QUANTAP_NATIVE_EXPECT_EQ((int)linIR.size(), 131'072);
+    const int oddLin = (int)linIR.size() - 1;
+    QUANTAP_NATIVE_EXPECT_DBL(linIR[(size_t)oddLin], 0.0);
+    for (int i = 0; i < oddLin / 2; ++i) {
+        QUANTAP_NATIVE_EXPECT(std::fabs(linIR[(size_t)i] - linIR[(size_t)(oddLin - 1 - i)]) < 1e-12);
+    }
+    QuantapDSPToneGraphicFFT* linFFT = quantap_dsp_tone_graphic_fft_create(linIR.data(), (int)linIR.size(), kBlockFrames);
+    QUANTAP_NATIVE_EXPECT(linFFT != nullptr);
+    if (linFFT == nullptr) return;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_tone_graphic_fft_size(linFFT), 8'192);
+    std::vector<double> linSamples;
+    for (int block = 0; block < 40; ++block) {
+        for (int i = 0; i < kBlockFrames; ++i) {
+            const double t = (double)(block * kBlockFrames + i) / fs;
+            left[(size_t)i] = 0.3 * std::sin(2.0 * M_PI * 997.0 * t);
+            right[(size_t)i] = -left[(size_t)i];
+        }
+        const auto t0 = std::chrono::steady_clock::now();
+        quantap_dsp_tone_graphic_fft_process(linFFT, left.data(), right.data(), kBlockFrames);
+        const auto t1 = std::chrono::steady_clock::now();
+        if (block >= 8) linSamples.push_back((double)std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count());
+    }
+    quantap_dsp_tone_graphic_fft_destroy(linFFT);
+    const double linMedian = medianNs(linSamples);
+    std::printf("graphic-eq-rate: 131072 taps x %d frames stereo FFT median %.3f ms (768 kHz block %.3f ms, quarter %.3f ms)\n",
+                kBlockFrames, linMedian / 1e6, budget / 1e6, budget / 4e6);
+    QUANTAP_NATIVE_EXPECT(linMedian < budget / 4.0);
+
+    // Live 768 kHz hot-swap between two 131071-tap linear-phase FIRs: worst-case stepWarm + crossfade block stays under half budget.
+    QuantapToneEQ* linEQ = quantap_tone_eq_create(fs, 1);
+    QUANTAP_NATIVE_EXPECT(linEQ != nullptr);
+    if (linEQ == nullptr) return;
+    QuantapToneBlob blobA{};
+    blobA.ir = linIR.data();
+    blobA.nTaps = (int)linIR.size();
+    blobA.trimGain = 1.0;
+    blobA.kind = "lin-131k-a";
+    quantap_tone_eq_load(linEQ, &blobA);
+    // Fill the 131072-frame history ring (32 blocks of 4096 frames).
+    for (int block = 0; block < 32; ++block) {
+        for (int i = 0; i < kBlockFrames; ++i) {
+            const double t = (double)(block * kBlockFrames + i) / fs;
+            left[(size_t)i] = 0.25 * std::sin(2.0 * M_PI * 997.0 * t);
+            right[(size_t)i] = -left[(size_t)i];
+        }
+        quantap_tone_eq_process(linEQ, left.data(), right.data(), kBlockFrames);
+    }
+    QuantapToneBlob blobB = blobA;
+    blobB.kind = "lin-131k-b";
+    quantap_tone_eq_set_pending(linEQ, &blobB);
+    double maxHotSwapNs = 0.0;
+    for (int block = 0; block < 28; ++block) {
+        for (int i = 0; i < kBlockFrames; ++i) {
+            const double t = (double)((32 + block) * kBlockFrames + i) / fs;
+            left[(size_t)i] = 0.25 * std::sin(2.0 * M_PI * 997.0 * t);
+            right[(size_t)i] = -left[(size_t)i];
+        }
+        const auto t0 = std::chrono::steady_clock::now();
+        quantap_tone_eq_process(linEQ, left.data(), right.data(), kBlockFrames);
+        const auto t1 = std::chrono::steady_clock::now();
+        const double ns = (double)std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count();
+        if (ns > maxHotSwapNs) maxHotSwapNs = ns;
+    }
+    QuantapToneStatus hotStatus{};
+    quantap_tone_eq_status(linEQ, &hotStatus);
+    QUANTAP_NATIVE_EXPECT(hotStatus.crossfadeCount >= 1);
+    quantap_tone_eq_destroy(linEQ);
+    std::printf("graphic-eq-rate: 131072-tap 768 kHz hot-swap max block %.3f ms (budget %.3f ms)\n",
+                maxHotSwapNs / 1e6, budget / 1e6);
+    QUANTAP_NATIVE_EXPECT(maxHotSwapNs < budget * 0.5);
 }
 
 bool sameGraphicSamples(const std::vector<double>& a, const std::vector<double>& b) {
@@ -311,21 +388,73 @@ void testHearingToneChoice() {
     quantap_hearing_tone_choose(0, 0, 0, 0, nullptr);
 }
 
-static int runDSPToneGraphicRateTestsBase() {
+static double linearFIRMagDb(const double* ir, int n, double f, double fs) {
+    double re = 0.0;
+    double im = 0.0;
+    const double w = 2.0 * M_PI * f / fs;
+    for (int i = 0; i < n; ++i) {
+        re += ir[i] * std::cos(w * i);
+        im -= ir[i] * std::sin(w * i);
+    }
+    return 20.0 * std::log10(std::max(std::hypot(re, im), 1e-12));
+}
+
+void testLinearPhaseLowEndAccuracy() {
+    static constexpr double kHz[16] = {
+        20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 500, 1000, 4000, 10000, 20000};
+    struct Curve {
+        const char* name;
+        double db[16];
+    };
+    const Curve curves[] = {
+        {"HD600-subbass",
+         {7.0, 6.2, 5.1, 3.8, 2.5, 1.3, 0.4, -0.3, -1.2, -2.0, -1.8, 0.0, 0.0, 0.0, 0.0, 0.0}},
+        {"IER-Z1R-bass-cut",
+         {-4.5, -5.0, -5.2, -4.8, -3.9, -2.8, -1.8, -0.5, 0.8, 1.8, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0}},
+    };
+    const double testF[] = {20, 25, 30, 40, 50, 60, 80, 100, 150, 200};
+    for (double fs : {48'000.0, 192'000.0}) {
+        const int n = quantap_tone_graphic_tap_count_for_rate(-fs);
+        const int oddN = n - 1;
+        std::vector<double> ir(static_cast<size_t>(n), 0.0);
+        for (const auto& c : curves) {
+            QUANTAP_NATIVE_EXPECT_EQ(quantap_tone_graphic_make(kHz, c.db, 16, -fs, ir.data()), 1);
+            QUANTAP_NATIVE_EXPECT_DBL(ir[static_cast<size_t>(oddN)], 0.0);
+            for (int i = 0; i < oddN / 2; ++i) {
+                QUANTAP_NATIVE_EXPECT(std::fabs(ir[static_cast<size_t>(i)] - ir[static_cast<size_t>(oddN - 1 - i)]) < 1e-12);
+            }
+            for (double f : testF) {
+                const double tgt = quantap_tone_interp_db(kHz, c.db, 16, f);
+                const double act = linearFIRMagDb(ir.data(), oddN, f, fs);
+                const double err = std::fabs(act - tgt);
+                const double limit = f <= 20.0 ? 0.35 : 0.20;
+                QUANTAP_NATIVE_EXPECT(err < limit);
+            }
+        }
+    }
+}
+
+static int runDSPToneGraphicAndCrossfadeTestsBase() {
     const int start = quantap::native_test::failureCount();
     testTapPolicy();
     testOverlappedGraphicMatchesSerial();
     testLowBandShapeHoldsAtEveryRate();
+    testLinearPhaseLowEndAccuracy();
     testDesignIsMinimumPhaseAndFinite();
-    testLongTapsStayOnFFTUnderBudget();
     testTrimClamp();
     testClampSortsGraphicNodesByHz();
     testHearingToneChoice();
     return quantap::native_test::failureCount() - start;
 }
 
-QUANTAP_NATIVE_TEST(DSPToneGraphicRateTests) {
-    if (runDSPToneGraphicRateTestsBase() != 0) return 1;
+QUANTAP_NATIVE_TEST(DSPToneGraphicAndCrossfadeTests) {
+    if (runDSPToneGraphicAndCrossfadeTestsBase() != 0) return 1;
     if (sub_DSPToneCrossfadePolicyTests::runDSPToneCrossfadePolicyTests() != 0) return 1;
     return 0;
+}
+
+QUANTAP_NATIVE_TEST(DSPToneGraphicRateTests) {
+    const int start = quantap::native_test::failureCount();
+    testLongTapsStayOnFFTUnderBudget();
+    return quantap::native_test::failureCount() - start;
 }

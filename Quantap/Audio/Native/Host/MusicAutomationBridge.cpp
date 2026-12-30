@@ -20,6 +20,42 @@ namespace {
 
 constexpr const char* kMusicBundleID = "com.apple.Music";
 
+bool parseLocalePosition(const char* raw, double* out) {
+    if (raw == nullptr || out == nullptr) return false;
+    const std::string_view trimmed = trim(std::string_view(raw), isAsciiWs);
+    if (trimmed.empty()) return false;
+    std::string norm;
+    norm.reserve(trimmed.size());
+    const size_t lastComma = trimmed.rfind(',');
+    const size_t lastDot = trimmed.rfind('.');
+    if (lastComma != std::string_view::npos && lastDot == std::string_view::npos) {
+        // AppleScript formats real numbers with the user's locale decimal separator (e.g., "12,34").
+        for (char c : trimmed) {
+            if (c == ' ' || c == '\t') continue;
+            norm.push_back(c == ',' ? '.' : c);
+        }
+    } else if (lastComma != std::string_view::npos && lastDot != std::string_view::npos) {
+        if (lastComma > lastDot) {
+            for (char c : trimmed) {
+                if (c == '.' || c == ' ' || c == '\t') continue;
+                norm.push_back(c == ',' ? '.' : c);
+            }
+        } else {
+            for (char c : trimmed) {
+                if (c == ',' || c == ' ' || c == '\t') continue;
+                norm.push_back(c);
+            }
+        }
+    } else {
+        norm.assign(trimmed);
+    }
+    char* end = nullptr;
+    const double pos = std::strtod(norm.c_str(), &end);
+    if (end != norm.c_str() + norm.size() || !std::isfinite(pos)) return false;
+    *out = pos;
+    return true;
+}
+
 bool isPlayingToken(const char* raw) {
     if (raw == nullptr) {
         return false;
@@ -212,12 +248,12 @@ void quantap_music_automation_probe(
         *pipe = '\0';
         stateRaw = pipe + 1;
     }
-    char* end = nullptr;
-    const double pos = std::strtod(value, &end);
+    double pos = 0.0;
+    const bool parsedPos = parseLocalePosition(value, &pos);
     out->availableFlag = 1;
     out->isPlayingFlag = isPlayingToken(stateRaw) ? 1 : 0;
     out->reasonBuf[0] = '\0';
-    if (end != value && std::isfinite(pos)) {
+    if (parsedPos) {
         out->hasPosition = 1;
         out->positionSecondsValue = pos;
     } else {

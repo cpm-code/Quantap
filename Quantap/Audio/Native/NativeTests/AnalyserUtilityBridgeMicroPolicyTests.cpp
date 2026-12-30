@@ -364,6 +364,66 @@ void testVUMeterGatherDACLaneSource() {
     quantap_vu_meter_store_destroy(store);
 }
 
+void testVUMeterGatherRestoresPreVolumeDACPeaks() {
+    QuantapVUMeterStore* store = quantap_vu_meter_store_create();
+    QuantapDACDeadline* deadline = quantap_dac_deadline_create();
+    QuantapVUMeterGatherTickIn in{};
+    in.store = store;
+    in.dacDeadline = deadline;
+    in.dspOn = 1;
+    in.dspPeakL = 0.8f;
+    in.dspPeakR = 0.4f;
+    in.dspOutGainL = 0.025f;
+    in.dspOutGainR = 0.025f;
+    in.dspOutGainActive = 1;
+    QuantapVUMeterFrame frame{};
+
+    // Rescale post-volume egress peaks (0.02 / 0.01) back to pre-volume (0.8 / 0.4).
+    deadline->notePeaks(0.02f, 0.01f);
+    quantap_vu_meter_gather_tick(&in);
+    quantap_vu_meter_store_take_display(store, &frame);
+    QUANTAP_NATIVE_EXPECT(std::abs(frame.dac.l - 0.8f) < 1e-4f);
+    QUANTAP_NATIVE_EXPECT(std::abs(frame.dac.r - 0.4f) < 1e-4f);
+
+    // Zero egress peak stays zero once the previous latched peak drains (underrun / silence stays honest).
+    deadline->notePeaks(0.f, 0.f);
+    float drainL = 0.f;
+    float drainR = 0.f;
+    quantap_dac_deadline_take_peaks(deadline, &drainL, &drainR);
+    quantap_vu_meter_store_reset(store);
+    quantap_vu_meter_gather_tick(&in);
+    quantap_vu_meter_store_take_display(store, &frame);
+    QUANTAP_NATIVE_EXPECT(frame.dac.l == 0.f);
+    QUANTAP_NATIVE_EXPECT(frame.dac.r == 0.f);
+
+    // Continuous alignOutGain transitions: cold-start falls back to inL/inR; USB->SW and SW->USB hold across delayNs.
+    constexpr uint64_t kDelayNs = 100ull * 1000ull * 1000ull;
+    float gL = 0.f;
+    float gR = 0.f;
+    quantap_vu_meter_store_reset(store);
+    VUMeterGather::alignOutGain(store, 0, kDelayNs, 1, 0.025f, 0.025f, &gL, &gR);
+    QUANTAP_NATIVE_EXPECT(std::abs(gL - 0.025f) < 1e-6f);
+    QUANTAP_NATIVE_EXPECT(std::abs(gR - 0.025f) < 1e-6f);
+
+    quantap_vu_meter_store_reset(store);
+    VUMeterGather::alignOutGain(store, 0, kDelayNs, 1, 1.0f, 1.0f, &gL, &gR);
+    VUMeterGather::alignOutGain(store, kDelayNs, kDelayNs, 1, 1.0f, 1.0f, &gL, &gR);
+    QUANTAP_NATIVE_EXPECT(std::abs(gL - 1.0f) < 1e-6f);
+    // Flip USB -> Software: must hold 1.0f until kDelayNs elapses.
+    VUMeterGather::alignOutGain(store, kDelayNs + 10ull * 1000ull * 1000ull, kDelayNs, 1, 0.025f, 0.025f, &gL, &gR);
+    QUANTAP_NATIVE_EXPECT(std::abs(gL - 1.0f) < 1e-6f);
+    VUMeterGather::alignOutGain(store, 2 * kDelayNs + 10ull * 1000ull * 1000ull, kDelayNs, 1, 0.025f, 0.025f, &gL, &gR);
+    QUANTAP_NATIVE_EXPECT(std::abs(gL - 0.025f) < 1e-6f);
+    // Flip Software -> USB: must keep 0.025f until kDelayNs elapses.
+    VUMeterGather::alignOutGain(store, 2 * kDelayNs + 20ull * 1000ull * 1000ull, kDelayNs, 1, 1.0f, 1.0f, &gL, &gR);
+    QUANTAP_NATIVE_EXPECT(std::abs(gL - 0.025f) < 1e-6f);
+    VUMeterGather::alignOutGain(store, 3 * kDelayNs + 20ull * 1000ull * 1000ull, kDelayNs, 1, 1.0f, 1.0f, &gL, &gR);
+    QUANTAP_NATIVE_EXPECT(std::abs(gL - 1.0f) < 1e-6f);
+
+    quantap_dac_deadline_destroy(deadline);
+    quantap_vu_meter_store_destroy(store);
+}
+
 } // namespace
 
 int runAnalyserUtilityBridgeMicroPolicyTestsMore() {
@@ -374,6 +434,7 @@ int runAnalyserUtilityBridgeMicroPolicyTestsMore() {
     testDACDeadlineTakePeaksLatch();
     testDACDeadlineTakePeaksWriterReaderNoLock();
     testVUMeterGatherDACLaneSource();
+    testVUMeterGatherRestoresPreVolumeDACPeaks();
     return quantap::native_test::failureCount() - start;
 }
 

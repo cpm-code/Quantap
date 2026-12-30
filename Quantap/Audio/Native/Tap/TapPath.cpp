@@ -103,16 +103,29 @@ static void drainSide(QuantapTapPath* path) {
     }
 }
 
+static void signalSideWake(QuantapTapPath* path) QUANTAP_RT {
+    if (path->sideAsleep.load(std::memory_order_seq_cst) != 0 &&
+        path->sideAsleep.exchange(0, std::memory_order_seq_cst) != 0) {
+        path->sideWake.signal();
+    }
+}
+
 static void* sideMain(void* arg) {
     auto* path = static_cast<QuantapTapPath*>(arg);
     pthread_setname_np("Quantap.TAPSide");
     for (;;) {
-        path->sideWake.wait();
         drainSide(path);
         if (!path->sideRunning.load(std::memory_order_acquire)) {
             drainSide(path);
             break;
         }
+        path->sideAsleep.store(1, std::memory_order_seq_cst);
+        if (path->sidePending.load(std::memory_order_seq_cst) == 0 &&
+            path->sideSeen.load(std::memory_order_seq_cst) >= path->sideSeq.load(std::memory_order_seq_cst) &&
+            path->sideRunning.load(std::memory_order_seq_cst) != 0) {
+            path->sideWake.wait();
+        }
+        path->sideAsleep.store(0, std::memory_order_release);
     }
     return nullptr;
 }
@@ -136,8 +149,8 @@ void startSide(QuantapTapPath* path) {
 void stopSide(QuantapTapPath* path) {
     path->huntWake.store(nullptr, std::memory_order_release);
     if (path->sideThreadLive.load(std::memory_order_acquire) == 0) return;
-    path->sideRunning.store(0, std::memory_order_release);
-    path->sideWake.signal();
+    path->sideRunning.store(0, std::memory_order_seq_cst);
+    signalSideWake(path);
     pthread_join(path->sideThread, nullptr);
     path->sideThreadLive.store(0, std::memory_order_seq_cst);
     // Keep sideWake open while pack threads may still signal it; quantap_tap_path_destroy closes it after readers drain.
@@ -151,9 +164,9 @@ void stopSide(QuantapTapPath* path) {
 
 void postSideHunt(QuantapTapPath* path, int kind) {
     if (path == nullptr || path->sideRunning.load(std::memory_order_acquire) == 0) return;
-    path->sidePending.fetch_or(kind == 0 ? 1 : 2, std::memory_order_release);
-    path->sideSeq.fetch_add(1, std::memory_order_release);
-    path->sideWake.signal();
+    path->sidePending.fetch_or(kind == 0 ? 1 : 2, std::memory_order_seq_cst);
+    path->sideSeq.fetch_add(1, std::memory_order_seq_cst);
+    signalSideWake(path);
 }
 
 static void fillTapDisplay(QuantapTapPath* path, const TapIOHealthStages& stages) QUANTAP_RT {
@@ -259,7 +272,10 @@ void markIngestDiscontinuity(const QuantapTapPathPlan& plan) {
 
 QuantapTapPathPlan loadPlan(QuantapTapPath* path) QUANTAP_RT {
     // Bounded; a lost race keeps the previous whole plan, never a torn one.
-    (void)path->plan.tryRead(path->lastPlan);
+    const uint64_t ver = path->plan.version();
+    if (ver != path->seenPlanVersion && path->plan.tryRead(path->lastPlan)) {
+        path->seenPlanVersion = ver;
+    }
     return path->lastPlan;
 }
 

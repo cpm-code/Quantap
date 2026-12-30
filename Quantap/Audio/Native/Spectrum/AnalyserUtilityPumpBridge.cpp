@@ -41,37 +41,69 @@ inline void gatherTick(QuantapVUMeterGatherTickIn* inOut) {
     }
     float dacL = 0;
     float dacR = 0;
-    if (inOut->dacDeadline != nullptr && quantap_dac_deadline_hal_live(inOut->dacDeadline) != 0) {
+    const bool dacLive = inOut->dacDeadline != nullptr && quantap_dac_deadline_hal_live(inOut->dacDeadline) != 0;
+    if (dacLive) {
         quantap_dac_deadline_take_peaks(inOut->dacDeadline, &dacL, &dacR);
     } else if (inOut->dacFallbackMeter != nullptr) {
         quantap_pcm_ring_meter_take_display(inOut->dacFallbackMeter, &dacL, &dacR);
     }
     QuantapVUMeterTickInputs tick{};
     uint64_t delayNs = 0;
+    int dacStatusReason = -1;
     if (dspOn && inOut->dacDeadline != nullptr) {
         QuantapDACStatus status{};
-        if (quantap_dac_deadline_status(inOut->dacDeadline, &status) != 0 &&
-            status.sampleRate > 0.0) {
-            int lag = 0;
-            if (status.availFrames >= 0) {
-                lag = status.availFrames;
-            } else if (status.leadFrames > 0) {
-                lag = status.leadFrames;
+        if (quantap_dac_deadline_status(inOut->dacDeadline, &status) != 0) {
+            dacStatusReason = status.reason;
+            if (status.sampleRate > 0.0) {
+                int lag = 0;
+                if (status.availFrames >= 0) {
+                    lag = status.availFrames;
+                } else if (status.leadFrames > 0) {
+                    lag = status.leadFrames;
+                }
+                delayNs = quantap_vu_meter_peak_delay_ns(lag, status.sampleRate);
             }
-            delayNs = quantap_vu_meter_peak_delay_ns(lag, status.sampleRate);
         }
     }
+    const uint64_t nowNs = quantap_now_ns();
     float delayedL = 0.0f;
     float delayedR = 0.0f;
     quantap_vu_meter_store_align_dsp(
         inOut->store,
-        quantap_now_ns(),
+        nowNs,
         delayNs,
         dspOn,
         dspInputL,
         dspInputR,
         &delayedL,
         &delayedR);
+    const float gainInL = inOut->dspOutGainActive != 0 ? inOut->dspOutGainL : 1.0f;
+    const float gainInR = inOut->dspOutGainActive != 0 ? inOut->dspOutGainR : 1.0f;
+    float delayedGainL = 1.0f;
+    float delayedGainR = 1.0f;
+    alignOutGain(
+        inOut->store,
+        nowNs,
+        delayNs,
+        dspOn,
+        gainInL,
+        gainInR,
+        &delayedGainL,
+        &delayedGainR);
+    if (dacLive && dspOn != 0 && (delayedGainL < 0.9999f || delayedGainR < 0.9999f)) {
+        // Egress ring peaks are post-dspBlockApplyOutGainRT; restore pre-volume level for the DAC VU meter.
+        auto restorePreVol = [dacStatusReason](float dacPeak, float gain, float fallbackDSP) -> float {
+            if (gain >= 0.9999f) {
+                return dacPeak;
+            }
+            if (gain >= 1e-4f) {
+                return std::min(1.0f, dacPeak / gain);
+            }
+            return dacStatusReason == quantapDACStatusPlayed ? fallbackDSP : 0.0f;
+        };
+        dacL = restorePreVol(dacL, delayedGainL, delayedL);
+        dacR = restorePreVol(dacR, delayedGainR, delayedR);
+    }
 
     tick.tapL = inOut->rawTapL;
     tick.tapR = inOut->rawTapR;

@@ -497,8 +497,7 @@ void testDMRStopPullCancelsInFlightConnectImmediately() {
 
     dispatch_queue_t q = dispatch_queue_create("com.quantap.test.dmr-pull-cancel", DISPATCH_QUEUE_SERIAL);
     auto state = std::make_shared<QuantapDMRState>();
-    dispatch_retain(q);
-    state->queue = q;
+    state->queue.retain(q);
     state->eventFn = [](int32_t kind, const QuantapDMREvent*, void* ctx) -> int32_t {
         if (kind == quantapDMREventStreamPort) return *static_cast<int32_t*>(ctx);
         if (kind == quantapDMREventReset) return 4;

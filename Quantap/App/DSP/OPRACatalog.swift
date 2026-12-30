@@ -171,27 +171,24 @@ enum OPRACatalog {
     struct IndexedHeadphone: Sendable {
         var product: Product
         var vendor: Vendor?
-        var name: String
-        var vendorName: String
-        var productID: String
-        var subtype: String
-        var blurb: String
-        var index: Int32
+        var haystack: String
     }
 
     static func buildSearchIndex(_ snap: Snapshot) -> [IndexedHeadphone] {
         let vendors = Dictionary(snap.vendors.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return snap.headphones.enumerated().map { idx, p in
+        return snap.headphones.map { p in
             let v = vendors[p.vendorID]
+            let fields = [
+                OPRASearchText.normalized(p.name),
+                OPRASearchText.normalized(v?.name ?? ""),
+                OPRASearchText.normalized(p.id),
+                OPRASearchText.normalized(p.subtype),
+                OPRASearchText.normalized(p.blurb ?? ""),
+            ].filter { !$0.isEmpty }
             return IndexedHeadphone(
                 product: p,
                 vendor: v,
-                name: OPRASearchText.normalized(p.name),
-                vendorName: OPRASearchText.normalized(v?.name ?? ""),
-                productID: OPRASearchText.normalized(p.id),
-                subtype: OPRASearchText.normalized(p.subtype),
-                blurb: OPRASearchText.normalized(p.blurb ?? ""),
-                index: Int32(idx)
+                haystack: fields.joined(separator: " ")
             )
         }.sorted { lhs, rhs in
             let cmp = (lhs.vendor?.name ?? "").localizedStandardCompare(rhs.vendor?.name ?? "")

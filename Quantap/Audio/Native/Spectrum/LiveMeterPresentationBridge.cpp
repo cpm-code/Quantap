@@ -1,10 +1,10 @@
 #include "LiveMeterPresentationBridge.h"
 #include "QuantapDbLin.hpp"
+#include "QuantapPCMWord.hpp"
 #include "LiveMeterPresentBridge.h"
 #include "DSPToneEQ.h"
 #include "PresentationTable.hpp"
 #include <array>
-#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <span>
@@ -186,9 +186,9 @@ float quantap_fill_bar_preferred_frame_hertz(int32_t screenMaximum, double maxFr
     if (!std::isfinite(maxFrameHertz) || !(maxFrameHertz > 1.0)) {
         return 1.0f;
     }
-    const double bounded = maxFrameHertz < static_cast<double>(INT32_MAX)
+    const double bounded = maxFrameHertz < quantap::pcm::kInt32MaxD
                                ? maxFrameHertz
-                               : static_cast<double>(INT32_MAX);
+                               : quantap::pcm::kInt32MaxD;
     const int cap = int(std::round(bounded));
     const int hop = cap > 1 ? cap : 1;
     return float(display < hop ? display : hop);

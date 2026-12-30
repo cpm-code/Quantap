@@ -107,6 +107,10 @@ extern "C" void quantap_http_fetch_wait(
 
 namespace {
 
+dispatch_queue_t redirectCheckQueue();
+int hostsDifferURLs(NSURL* from, NSURL* to);
+int redirectTargetAllowedForURLs(NSURL* fromURL, NSURL* toURL, int* cachedToPrivate);
+
 struct FetchCallbackJob {
     QuantapHTTPFetchCallback cb = nullptr;
     void* ctx = nullptr;
@@ -239,48 +243,63 @@ void enqueueFetchCallback(
         completionHandler(nil);
         return;
     }
-    const char* origC = task.originalRequest.URL.absoluteString.UTF8String;
-    const char* prevC = response.URL.absoluteString.UTF8String;
-    const char* toC = request.URL.absoluteString.UTF8String;
-    if (origC == nullptr || prevC == nullptr || toC == nullptr) {
-        completionHandler(nil);
-        return;
-    }
-    if (quantap_http_fetch_redirect_target_allowed(prevC, toC) == 0 ||
-        quantap_http_fetch_redirect_target_allowed(origC, toC) == 0) {
+    NSURL* origURL = task.originalRequest.URL;
+    NSURL* prevURL = response.URL;
+    NSURL* toURL = request.URL;
+    NSString* origStr = origURL.absoluteString;
+    NSString* prevStr = prevURL.absoluteString;
+    NSString* toStr = toURL.absoluteString;
+    if (origStr.length == 0 || prevStr.length == 0 || toStr.length == 0) {
         completionHandler(nil);
         return;
     }
     NSMutableURLRequest* next = [request mutableCopy];
-    for (NSString* name in @[ @"Authorization", @"Cookie", @"Proxy-Authorization" ]) {
-        if (quantap_http_fetch_redirect_keeps_header(prevC, toC, name.UTF8String) == 0 ||
-            quantap_http_fetch_redirect_keeps_header(origC, toC, name.UTF8String) == 0)
-            [next setValue:nil forHTTPHeaderField:name];
-    }
-    char rewritten[4096];
-    NSURL* rewrittenURL = nil;
-    if (quantap_http_fetch_redirect_url(prevC, toC, rewritten, (int32_t)sizeof(rewritten)) != 0) {
-        NSString* rewrittenStr = [NSString stringWithUTF8String:rewritten];
-        rewrittenURL = rewrittenStr != nil ? [NSURL URLWithString:rewrittenStr] : nil;
-    }
-    if (rewrittenURL == nil) {
-        completionHandler(nil);
-        return;
-    }
-    NSString* midStr = rewrittenURL.absoluteString;
-    const char* midC = midStr.UTF8String;
-    rewrittenURL = nil;
-    if (midC != nullptr &&
-        quantap_http_fetch_redirect_url(origC, midC, rewritten, (int32_t)sizeof(rewritten)) != 0) {
-        NSString* rewrittenStr = [NSString stringWithUTF8String:rewritten];
-        rewrittenURL = rewrittenStr != nil ? [NSURL URLWithString:rewrittenStr] : nil;
-    }
-    if (rewrittenURL == nil) {
-        completionHandler(nil);
-        return;
-    }
-    next.URL = rewrittenURL;
-    completionHandler(next);
+    // Validate DNS off NSURLSession's serial delegate queue so one slow lookup never stalls other fetches.
+    dispatch_async(redirectCheckQueue(), ^{
+      int toPrivate = -1;
+      const bool sameOriginAsOriginal = hostsDifferURLs(prevURL, origURL) == 0;
+      if (redirectTargetAllowedForURLs(prevURL, toURL, &toPrivate) == 0 ||
+          (!sameOriginAsOriginal && redirectTargetAllowedForURLs(origURL, toURL, &toPrivate) == 0)) {
+          completionHandler(nil);
+          return;
+      }
+      const char* origC = origStr.UTF8String;
+      const char* prevC = prevStr.UTF8String;
+      const char* toC = toStr.UTF8String;
+      if (origC == nullptr || prevC == nullptr || toC == nullptr) {
+          completionHandler(nil);
+          return;
+      }
+      for (NSString* name in @[ @"Authorization", @"Cookie", @"Proxy-Authorization" ]) {
+          if (quantap_http_fetch_redirect_keeps_header(prevC, toC, name.UTF8String) == 0 ||
+              quantap_http_fetch_redirect_keeps_header(origC, toC, name.UTF8String) == 0)
+              [next setValue:nil forHTTPHeaderField:name];
+      }
+      char rewritten[4096];
+      NSURL* rewrittenURL = nil;
+      if (quantap_http_fetch_redirect_url(prevC, toC, rewritten, (int32_t)sizeof(rewritten)) != 0) {
+          NSString* rewrittenStr = [NSString stringWithUTF8String:rewritten];
+          rewrittenURL = rewrittenStr != nil ? [NSURL URLWithString:rewrittenStr] : nil;
+      }
+      if (rewrittenURL == nil) {
+          completionHandler(nil);
+          return;
+      }
+      NSString* midStr = rewrittenURL.absoluteString;
+      const char* midC = midStr.UTF8String;
+      rewrittenURL = nil;
+      if (midC != nullptr &&
+          quantap_http_fetch_redirect_url(origC, midC, rewritten, (int32_t)sizeof(rewritten)) != 0) {
+          NSString* rewrittenStr = [NSString stringWithUTF8String:rewritten];
+          rewrittenURL = rewrittenStr != nil ? [NSURL URLWithString:rewrittenStr] : nil;
+      }
+      if (rewrittenURL == nil) {
+          completionHandler(nil);
+          return;
+      }
+      next.URL = rewrittenURL;
+      completionHandler(next);
+    });
 }
 
 - (void)URLSession:(NSURLSession*)session task:(NSURLSessionTask*)task didCompleteWithError:(NSError*)error {
@@ -301,6 +320,15 @@ void enqueueFetchCallback(
 @end
 
 namespace {
+
+dispatch_queue_t redirectCheckQueue() {
+    static dispatch_queue_t queue = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+      queue = dispatch_queue_create("com.quantap.http.redirect", DISPATCH_QUEUE_CONCURRENT);
+    });
+    return queue;
+}
 
 QuantapHTTPFetchSessionDelegate* sharedDelegate() {
     static QuantapHTTPFetchSessionDelegate* delegate = nil;
@@ -465,6 +493,10 @@ bool hostHasPrivateAddress(NSString* host, bool failClosedOnUnresolved) {
     if (inet_pton(AF_INET6, norm.c_str(), &v6) == 1) {
         return isPrivateOrLoopbackIPv6(v6);
     }
+#ifdef QUANTAP_FUZZ_SKIP_DNS
+    (void)failClosedOnUnresolved;
+    return false;
+#else
     struct addrinfo hints{};
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
@@ -496,13 +528,10 @@ bool hostHasPrivateAddress(NSString* host, bool failClosedOnUnresolved) {
     freeaddrinfo(res);
     if (!sawAny) return failClosedOnUnresolved;
     return blocked;
+#endif
 }
 
-int hostsDiffer(const char* fromURL, const char* toURL) {
-    NSString* fromStr = safeUTF8(fromURL);
-    NSString* toStr = safeUTF8(toURL);
-    NSURL* from = fromStr != nil ? [NSURL URLWithString:fromStr] : nil;
-    NSURL* to = toStr != nil ? [NSURL URLWithString:toStr] : nil;
+int hostsDifferURLs(NSURL* from, NSURL* to) {
     NSString* s1 = from.scheme.lowercaseString;
     NSString* s2 = to.scheme.lowercaseString;
     NSString* a = from.host.lowercaseString;
@@ -510,6 +539,38 @@ int hostsDiffer(const char* fromURL, const char* toURL) {
     if (s1.length == 0 || s2.length == 0 || a.length == 0 || b.length == 0) return 1;
     if (![s1 isEqualToString:s2] || ![a isEqualToString:b]) return 1;
     return effectivePort(from) != effectivePort(to) ? 1 : 0;
+}
+
+int redirectTargetAllowedForURLs(NSURL* fromURL, NSURL* toURL, int* cachedToPrivate) {
+    if (fromURL == nil || toURL == nil) return 0;
+    NSString* fromScheme = fromURL.scheme.lowercaseString;
+    NSString* toScheme = toURL.scheme.lowercaseString;
+    if (!([toScheme isEqualToString:@"http"] || [toScheme isEqualToString:@"https"])) {
+        return 0;
+    }
+    if ([fromScheme isEqualToString:@"https"] && [toScheme isEqualToString:@"http"]) {
+        return 0;
+    }
+    if (hostsDifferURLs(fromURL, toURL) == 0) {
+        return 1;
+    }
+    if (hostHasPrivateAddress(fromURL.host, false)) {
+        return 1;
+    }
+    int toPrivate = cachedToPrivate != nullptr ? *cachedToPrivate : -1;
+    if (toPrivate < 0) {
+        toPrivate = hostHasPrivateAddress(toURL.host, true) ? 1 : 0;
+        if (cachedToPrivate != nullptr) *cachedToPrivate = toPrivate;
+    }
+    return toPrivate != 0 ? 0 : 1;
+}
+
+int hostsDiffer(const char* fromURL, const char* toURL) {
+    NSString* fromStr = safeUTF8(fromURL);
+    NSString* toStr = safeUTF8(toURL);
+    NSURL* from = fromStr != nil ? [NSURL URLWithString:fromStr] : nil;
+    NSURL* to = toStr != nil ? [NSURL URLWithString:toStr] : nil;
+    return hostsDifferURLs(from, to);
 }
 int copyCString(const char* bytes, char* out, int32_t cap) {
     if (bytes == nullptr || bytes[0] == '\0' || out == nullptr || cap <= 1) return 0;
@@ -603,22 +664,8 @@ extern "C" int quantap_http_fetch_redirect_target_allowed(
     NSString* toStr = safeUTF8(to_url);
     NSURL* fromURL = fromStr != nil ? [NSURL URLWithString:fromStr] : nil;
     NSURL* toURL = toStr != nil ? [NSURL URLWithString:toStr] : nil;
-    if (fromURL == nil || toURL == nil) return 0;
-    NSString* fromScheme = fromURL.scheme.lowercaseString;
-    NSString* toScheme = toURL.scheme.lowercaseString;
-    if (!([toScheme isEqualToString:@"http"] || [toScheme isEqualToString:@"https"])) {
-        return 0;
-    }
-    if ([fromScheme isEqualToString:@"https"] && [toScheme isEqualToString:@"http"]) {
-        return 0;
-    }
-    if (hostsDiffer(from_url, to_url) == 0) {
-        return 1;
-    }
-    if (!hostHasPrivateAddress(fromURL.host, false) && hostHasPrivateAddress(toURL.host, true)) {
-        return 0;
-    }
-    return 1;
+    int toPrivate = -1;
+    return redirectTargetAllowedForURLs(fromURL, toURL, &toPrivate);
 }
 
 extern "C" int quantap_http_fetch_redirect_url(

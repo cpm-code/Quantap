@@ -56,6 +56,7 @@ struct DSPToneSetupView: View {
     @State var importNote = false
     @State var importNoteMessage = ""
     @State var selectedBand = 0
+    @State private var editGraphicBands = false
     /// Created on Browse so expanding PEQ does not construct the catalog store.
     @State var opraStore: OPRACatalogStore?
     @State var opraPreSheetSnapshot: OPRASheetSnapshot?
@@ -118,6 +119,7 @@ struct DSPToneSetupView: View {
     private func tonePanel(live: Bool, liveSpectrumActive: Bool) -> some View {
         DashboardNestedSection.panel(
             .tone,
+            title: session.dsp.dspTone.sectionTitle,
             systemImage: DashboardSymbol.tone,
             spacing: 12,
             defaultExpanded: false,
@@ -163,6 +165,10 @@ struct DSPToneSetupView: View {
                     onDragBand: { index, band in
                         selectedBand = index
                         session.setToneBand(index, band)
+                    },
+                    allowGraphicDrag: editGraphicBands,
+                    onDragGraphicNodes: { updates in
+                        session.setToneGraphicNodes(updates)
                     }
                 )
                 .frame(height: 156)
@@ -193,7 +199,7 @@ struct DSPToneSetupView: View {
                 set: { session.setToneOn($0) }
             ),
             help: DSPABCopy.peqToggleHelp,
-            title: "PEQ"
+            title: session.dsp.dspTone.shortBadge
         )
         .disabled(!BitExactChrome.dspControlsLive(
             dspOn: session.dsp.isUpsamplingEnabled,
@@ -211,7 +217,7 @@ struct DSPToneSetupView: View {
                     DSPConvolutionStore.referencedIDs(live: snapshot.curve, presets: [])
                         .union(snapshot.toneUndoStack.referencedConvolutionIDs)
                 )
-                opraStore = OPRACatalogStore()
+                opraStore = OPRACatalogStore.shared
             }
             .buttonStyle(.bordered)
             .disabled(!BitExactChrome.dspControlsLive(
@@ -326,7 +332,7 @@ struct DSPToneSetupView: View {
             let toneInk = SpectrumLegendItem.tone.swatch
             HStack(spacing: 12) {
                 legendSwatch("Source", color: Color(red: tapInk.r, green: tapInk.g, blue: tapInk.b).opacity(0.7))
-                legendSwatch("PEQ", color: Color(red: toneInk.r, green: toneInk.g, blue: toneInk.b).opacity(0.8))
+                legendSwatch(session.dsp.dspTone.shortBadge, color: Color(red: toneInk.r, green: toneInk.g, blue: toneInk.b).opacity(0.8))
                 legendSwatch("+Boost", color: .green.opacity(0.65))
                 legendSwatch("−Cut", color: .orange.opacity(0.65))
             }
@@ -359,15 +365,21 @@ struct DSPToneSetupView: View {
         let matched = session.dsp.matchedDSPToneUserConfig
         return HStack(spacing: 8) {
             if let matched {
-                Text(matched.name)
+                Text(matched.displayLabelWithKind)
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
                 if let author = matched.author, !author.isEmpty {
-                    Text(author)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.primary)
+                    if !matched.displayLabelWithKind.contains("(\(author))") {
+                        Text(author)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.primary)
+                    }
                     if matched.sourceKind == "opra" {
                         Text("via OPRA")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    } else if matched.sourceKind == "autoeq" {
+                        Text("via AutoEq")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -391,7 +403,7 @@ struct DSPToneSetupView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             } else {
-                Text("Live PEQ")
+                Text("Live \(session.dsp.dspTone.shortBadge)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -478,14 +490,79 @@ struct DSPToneSetupView: View {
 
     var graphicSummary: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Graphic EQ")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            Text("\(session.dsp.dspTone.graphicNodes.count)-point minimum-phase Graphic EQ (every imported point is preserved).")
+            HStack(spacing: 8) {
+                Text("Graphic EQ")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Toggle("Edit \(session.dsp.dspTone.graphicNodes.count) Bands", isOn: $editGraphicBands)
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .font(.caption2)
+                    .infoHover(
+                        "Shows individual sliders for every Graphic EQ band and enables dragging directly on the frequency graph.",
+                        title: "Edit Graphic EQ Bands"
+                    )
+            }
+            Text(editGraphicBands
+                ? "Drag directly on the graph to shape multiple bands, or adjust individual sliders below. Double-tap a dB value to reset it to 0 dB."
+                : "\(session.dsp.dspTone.graphicNodes.count)-point \(session.dsp.dspTone.linearPhase ? "linear-phase" : "minimum-phase") Graphic EQ (every imported point is preserved).")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if editGraphicBands {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 4) {
+                        ForEach(Array(session.dsp.dspTone.graphicNodes.enumerated()), id: \.offset) { index, node in
+                            HStack(spacing: 8) {
+                                Text(Self.formatGraphicHz(node.hz))
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 56, alignment: .trailing)
+                                Slider(
+                                    value: Binding(
+                                        get: {
+                                            session.dsp.dspTone.graphicNodes.indices.contains(index)
+                                                ? session.dsp.dspTone.graphicNodes[index].db
+                                                : 0
+                                        },
+                                        set: { session.setToneGraphicNode(index, db: $0) }
+                                    ),
+                                    in: DSPToneBand.minGainDb...DSPToneBand.maxGainDb
+                                )
+                                .controlSize(.mini)
+                                Text(String(format: "%+.1f dB", node.db))
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(abs(node.db) > 0.05 ? .primary : .secondary)
+                                    .frame(width: 54, alignment: .trailing)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture(count: 2) {
+                                        session.setToneGraphicNode(index, db: 0)
+                                    }
+                                    .help("Double-tap to reset band to 0 dB")
+                            }
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                .frame(maxHeight: 320)
+            }
         }
+    }
+
+    private static func formatGraphicHz(_ hz: Double) -> String {
+        if hz >= 1_000 {
+            let khz = hz / 1_000
+            if khz.truncatingRemainder(dividingBy: 1) == 0 {
+                return String(format: "%.0f kHz", khz)
+            }
+            return khz < 10
+                ? String(format: "%.2f kHz", khz)
+                : String(format: "%.1f kHz", khz)
+        }
+        return hz.truncatingRemainder(dividingBy: 1) == 0
+            ? String(format: "%.0f Hz", hz)
+            : String(format: "%.1f Hz", hz)
     }
 
     var bandTable: some View {

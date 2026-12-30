@@ -52,11 +52,9 @@ bool widenTapIntegerABLToPlanarFloatNeon(
         if (frames <= 0) return false;
         int i = 0;
         if (container == 2) {
-            const auto* l16 = reinterpret_cast<const int16_t*>(left);
-            const auto* r16 = reinterpret_cast<const int16_t*>(right);
             for (; i + 4 <= frames; i += 4) {
-                const int32x4_t wl = vmovl_s16(vld1_s16(l16 + i));
-                const int32x4_t wr = vmovl_s16(vld1_s16(r16 + i));
+                const int32x4_t wl = vmovl_s16(vreinterpret_s16_u8(vld1_u8(left + i * 2)));
+                const int32x4_t wr = vmovl_s16(vreinterpret_s16_u8(vld1_u8(right + i * 2)));
                 vst1q_f32(dstL + i, vcvtq_n_f32_s32(wl, 15));
                 vst1q_f32(dstR + i, vcvtq_n_f32_s32(wr, 15));
             }
@@ -68,11 +66,9 @@ bool widenTapIntegerABLToPlanarFloatNeon(
                 vst1q_f32(dstR + i, vcvtq_n_f32_s32(wr, 23));
             }
         } else if (container >= 4) {
-            const auto* l32 = reinterpret_cast<const int32_t*>(left);
-            const auto* r32 = reinterpret_cast<const int32_t*>(right);
             for (; i + 4 <= frames; i += 4) {
-                int32x4_t wl = vld1q_s32(l32 + i);
-                int32x4_t wr = vld1q_s32(r32 + i);
+                int32x4_t wl = vreinterpretq_s32_u8(vld1q_u8(left + i * 4));
+                int32x4_t wr = vreinterpretq_s32_u8(vld1q_u8(right + i * 4));
                 alignLow32StereoToLJ4(wl, wr, shift);
                 vst1q_f32(dstL + i, vcvtq_n_f32_s32(wl, 31));
                 vst1q_f32(dstR + i, vcvtq_n_f32_s32(wr, 31));
@@ -95,13 +91,15 @@ bool widenTapIntegerABLToPlanarFloatNeon(
     if (frames <= 0) return false;
     int i = 0;
     if (channels == 2 && container == 2) {
-        const auto* s16 = reinterpret_cast<const int16_t*>(src);
         for (; i + 8 <= frames; i += 8) {
-            const int16x8x2_t z = vld2q_s16(s16 + i * 2);
-            vst1q_f32(dstL + i, vcvtq_n_f32_s32(vmovl_s16(vget_low_s16(z.val[0])), 15));
-            vst1q_f32(dstL + i + 4, vcvtq_n_f32_s32(vmovl_s16(vget_high_s16(z.val[0])), 15));
-            vst1q_f32(dstR + i, vcvtq_n_f32_s32(vmovl_s16(vget_low_s16(z.val[1])), 15));
-            vst1q_f32(dstR + i + 4, vcvtq_n_f32_s32(vmovl_s16(vget_high_s16(z.val[1])), 15));
+            const int16x8_t raw0 = vreinterpretq_s16_u8(vld1q_u8(src + i * 4));
+            const int16x8_t raw1 = vreinterpretq_s16_u8(vld1q_u8(src + i * 4 + 16));
+            const int16x8_t l16 = vuzp1q_s16(raw0, raw1);
+            const int16x8_t r16 = vuzp2q_s16(raw0, raw1);
+            vst1q_f32(dstL + i, vcvtq_n_f32_s32(vmovl_s16(vget_low_s16(l16)), 15));
+            vst1q_f32(dstL + i + 4, vcvtq_n_f32_s32(vmovl_high_s16(l16), 15));
+            vst1q_f32(dstR + i, vcvtq_n_f32_s32(vmovl_s16(vget_low_s16(r16)), 15));
+            vst1q_f32(dstR + i + 4, vcvtq_n_f32_s32(vmovl_high_s16(r16), 15));
         }
     } else if (channels == 2 && container == 3) {
         for (; i + 4 <= frames; i += 4) {
@@ -110,12 +108,14 @@ bool widenTapIntegerABLToPlanarFloatNeon(
             vst1q_f32(dstR + i, vcvtq_n_f32_s32(z.right, 23));
         }
     } else if (channels == 2 && container == 4) {
-        const auto* s32 = reinterpret_cast<const int32_t*>(src);
         for (; i + 4 <= frames; i += 4) {
-            int32x4x2_t z = vld2q_s32(s32 + i * 2);
-            alignLow32StereoToLJ4(z.val[0], z.val[1], shift);
-            vst1q_f32(dstL + i, vcvtq_n_f32_s32(z.val[0], 31));
-            vst1q_f32(dstR + i, vcvtq_n_f32_s32(z.val[1], 31));
+            const int32x4_t raw0 = vreinterpretq_s32_u8(vld1q_u8(src + i * 8));
+            const int32x4_t raw1 = vreinterpretq_s32_u8(vld1q_u8(src + i * 8 + 16));
+            int32x4_t wl = vuzp1q_s32(raw0, raw1);
+            int32x4_t wr = vuzp2q_s32(raw0, raw1);
+            alignLow32StereoToLJ4(wl, wr, shift);
+            vst1q_f32(dstL + i, vcvtq_n_f32_s32(wl, 31));
+            vst1q_f32(dstR + i, vcvtq_n_f32_s32(wr, 31));
         }
     }
     for (; i < frames; ++i) {

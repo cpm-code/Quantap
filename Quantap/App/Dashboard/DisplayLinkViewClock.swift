@@ -266,11 +266,16 @@ final class DisplayLinkViewClock<View: NSView> {
             tick: displayVsyncWaitTick,
             context: CBridgeTokenRegistry.rawContext(driverToken)
         )
-        let handleBits = vsyncWait.map { UInt(bitPattern: $0) } ?? 0
-        teardownBag.setCustomTeardown(forKey: "vsyncWait", runPrevious: false) {
-            SpectrumPlotPaint.stopDisplayVsyncWait(handleBits == 0 ? nil : UnsafeMutableRawPointer(bitPattern: handleBits))
+        if let handle = vsyncWait {
+            let handleBits = UInt(bitPattern: handle)
+            teardownBag.setCustomTeardown(forKey: "vsyncWait", runPrevious: false) {
+                SpectrumPlotPaint.stopDisplayVsyncWait(UnsafeMutableRawPointer(bitPattern: handleBits))
+            }
+            appliedHertz = Float(hz)
+        } else {
+            teardownBag.setCustomTeardown(forKey: "vsyncWait", runPrevious: false, nil)
+            appliedHertz = 0
         }
-        appliedHertz = vsyncWait != nil ? Float(hz) : 0
     }
 
     private static func collectMetalLayerIDs(in view: NSView, into ids: inout [ObjectIdentifier]) {

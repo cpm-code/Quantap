@@ -1,13 +1,17 @@
 #include "FilePlaybackFeeder.hpp"
 
 #include "LockFreePCMRingBuffer.hpp"
+#include "QuantapPCMWord.hpp"
 #include "QuantapRTLog.h"
 
 #include <algorithm>
+#include <arm_neon.h>
 #include <chrono>
 #include <climits>
 #include <cmath>
 #include <cstdint>
+#include <pthread.h>
+#include <pthread/qos.h>
 #include <vector>
 
 namespace quantap::file {
@@ -21,14 +25,6 @@ constexpr int64_t kDrainMaxTimeoutMs = 10000;
 constexpr double kDrainTimeoutSlackMs = 1000.0;
 constexpr double kMaxBufferSeconds = 0.60;
 constexpr size_t kMinTargetFrames = 16384;
-
-float sampleAbsNorm(int32_t s) {
-    if (s == INT32_MIN) {
-        return 1.0f;
-    }
-    const int32_t mag = s < 0 ? -s : s;
-    return static_cast<float>(mag) / 2147483648.0f;
-}
 
 void updateAtomicMax(std::atomic<float>& dst, float value) {
     float cur = dst.load(std::memory_order_relaxed);
@@ -174,6 +170,8 @@ void FilePlaybackFeeder::updatePlayedFrame(
 }
 
 void FilePlaybackFeeder::runLoop() {
+    pthread_setname_np("Quantap.FileFeeder");
+    (void)pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
     std::vector<int32_t> rawBuf;
     std::vector<int32_t> stereoBuf(kDecodeChunkFrames * 2);
     std::vector<uint8_t> packBuf(kDecodeChunkFrames * 8);
@@ -426,16 +424,29 @@ void FilePlaybackFeeder::runLoop() {
             float pL = 0.0f;
             float pR = 0.0f;
             if (!decodedInfo.isDoP) {
-                for (uint64_t f = 0; f < res.framesRead; ++f) {
-                    const float l = sampleAbsNorm(stereoBuf[static_cast<size_t>(f) * 2 + 0]);
-                    const float r = sampleAbsNorm(stereoBuf[static_cast<size_t>(f) * 2 + 1]);
-                    if (l > pL) {
-                        pL = l;
-                    }
-                    if (r > pR) {
-                        pR = r;
-                    }
+                const int32_t* samples = stereoBuf.data();
+                const uint64_t frames = res.framesRead;
+                uint32x4_t accL = vdupq_n_u32(0);
+                uint32x4_t accR = vdupq_n_u32(0);
+                uint64_t f = 0;
+                for (; f + 4 <= frames; f += 4) {
+                    const int32x4x2_t z = vld2q_s32(samples + f * 2);
+                    // Wrapping abs as uint32 preserves INT32_MIN magnitude (2147483648u).
+                    accL = vmaxq_u32(accL, vreinterpretq_u32_s32(vabsq_s32(z.val[0])));
+                    accR = vmaxq_u32(accR, vreinterpretq_u32_s32(vabsq_s32(z.val[1])));
                 }
+                uint32_t maxL = vmaxvq_u32(accL);
+                uint32_t maxR = vmaxvq_u32(accR);
+                for (; f < frames; ++f) {
+                    const int32_t sl = samples[static_cast<size_t>(f) * 2 + 0];
+                    const int32_t sr = samples[static_cast<size_t>(f) * 2 + 1];
+                    const uint32_t ml = sl == quantap::pcm::kInt32Min ? quantap::pcm::kInt32FullScaleU : static_cast<uint32_t>(sl < 0 ? -sl : sl);
+                    const uint32_t mr = sr == quantap::pcm::kInt32Min ? quantap::pcm::kInt32FullScaleU : static_cast<uint32_t>(sr < 0 ? -sr : sr);
+                    if (ml > maxL) maxL = ml;
+                    if (mr > maxR) maxR = mr;
+                }
+                pL = static_cast<float>(maxL) / quantap::pcm::kInt32FullScaleF;
+                pR = static_cast<float>(maxR) / quantap::pcm::kInt32FullScaleF;
                 updateAtomicMax(mPeakL, pL);
                 updateAtomicMax(mPeakR, pR);
             }
@@ -469,7 +480,7 @@ void FilePlaybackFeeder::runLoop() {
                             target.onIngressWrite(target.ingressRing);
                         }
                     } else {
-                        waitForWake(kBackoffWaitMs);
+                        waitForWriteSpaceOrUnpause(kBackoffWaitMs);
                     }
                 }
             } else {
@@ -501,7 +512,7 @@ void FilePlaybackFeeder::runLoop() {
                             }
                             written += chunk;
                         } else {
-                            waitForWake(kBackoffWaitMs);
+                            waitForWriteSpaceOrUnpause(kBackoffWaitMs);
                         }
                     }
                 }

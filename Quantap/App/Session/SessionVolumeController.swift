@@ -46,6 +46,7 @@ final class SessionVolumeController {
     @ObservationIgnored private(set) lazy var remoteVolumeReadTask = LatestTask(bag: teardownBag, key: "remoteRendererVolumeRead")
     @ObservationIgnored private(set) lazy var remoteVolumeWriteTask = LatestTask(bag: teardownBag, key: "remoteRendererVolumeWrite")
     @ObservationIgnored var lastAppliedExternalVolumeSeq: UInt64 = 0
+    @ObservationIgnored var hardwareProbeGeneration: UInt64 = 0
 
     func restoreStartupSettings(defaults: UserDefaults = AppSettingsStore.defaults) {
         let stored = defaults.object(forKey: StreamSession.outputVolumeKey) as? Double
@@ -87,6 +88,7 @@ final class SessionVolumeController {
         lastWrittenPan = nil
         skipNextAnalogRemap = false
         lastAppliedExternalVolumeSeq = 0
+        hardwareProbeGeneration &+= 1
     }
 
     func scheduleBalanceCommit(_ percent: Int, after delayNs: UInt64, onCommit: @escaping @MainActor () -> Void) -> Bool {
@@ -152,6 +154,7 @@ final class SessionVolumeController {
     var usesDSPSoftwareVolume: Bool {
         guard let session else { return false }
         return session.showsDAC
+            && !session.usesHTTPOut
             && session.dsp.isUpsamplingEnabled
             && !usesHardwareVolume
             && !session.localLibrary.isDoPActive
@@ -403,13 +406,19 @@ extension SessionVolumeController {
     func applyOutputVolume(allowClientRestart: Bool = true, alignHoldDelay: Bool = false) {
         var req = dacVolumeRequest(allowClientRestart: allowClientRestart)
         if alignHoldDelay { req.alignHoldDelay = 1 }
-        postSourceToSinkVolumeRequest(&req)
-        applyPanAndPublishDecibels()
+        if usesDSPSoftwareVolume {
+            applyPanAndPublishDecibels()
+            postSourceToSinkVolumeRequest(&req)
+        } else {
+            postSourceToSinkVolumeRequest(&req)
+            applyPanAndPublishDecibels()
+        }
     }
 
     func populateCommonVolumeFields(_ req: inout QuantapDACVolumeRequest) {
         guard let session else { return }
-        req.balance = (!hardwareExtras.hasStereoPan && (usesDSPSoftwareVolume || session.localLibrary.isDoPActive)) ? 0 : Int32(outputBalance)
+        let dspSoftVolLive = usesDSPSoftwareVolume && !session.localLibrary.pendingDeferredVolumeSync
+        req.balance = (!hardwareExtras.hasStereoPan && (dspSoftVolLive || session.localLibrary.isDoPActive)) ? 0 : Int32(outputBalance)
         req.hasPan = hardwareExtras.hasStereoPan ? 1 : 0
         req.rangeLoDb = volumeDecibelRange.lowerBound
         req.rangeHiDb = volumeDecibelRange.upperBound
@@ -421,9 +430,12 @@ extension SessionVolumeController {
 
     func dacVolumeRequest(allowClientRestart: Bool) -> QuantapDACVolumeRequest {
         var req = QuantapDACVolumeRequest()
+        let unitScalar = hardwareUnitScalar()
+        let silent = HALDeviceVolume.chipMuted(scalar: unitScalar, muted: outputMuted)
         req.mode = usesHardwareVolume ? Int32(quantapDACVolumeHardware) : Int32(quantapDACVolumeSoftware)
-        req.pcmGain = usesDSPSoftwareVolume ? 1.0 : Float(localDACHoldGain)
-        req.scalar = Float(hardwareUnitScalar())
+        let holdUntilDSPLive = session?.localLibrary.pendingDeferredVolumeSync == true
+        req.pcmGain = silent ? 0.0 : ((usesDSPSoftwareVolume && !holdUntilDSPLive) ? 1.0 : Float(localDACHoldGain))
+        req.scalar = Float(unitScalar)
         req.muted = outputMuted ? 1 : 0
         populateCommonVolumeFields(&req)
         req.allowClientRestart = allowClientRestart ? 1 : 0

@@ -1,4 +1,5 @@
 #include "DACAUHALBridge.h"
+#include "QuantapPCMWord.hpp"
 #include "SpectrumPolicyBridge.h"
 #include "TapHALBridge.h"
 #include <cmath>
@@ -164,14 +165,14 @@ int quantap_dac_volume_bump_align_frames(int alignToFIR, int holdDelay, int ioBu
     const long long io = ioBufferFrames > 0 ? static_cast<long long>(ioBufferFrames) : 0;
     const long long sum = hold + io;
     if (sum <= 0) return 0;
-    if (sum > INT32_MAX) return INT32_MAX;
+    if (sum > quantap::pcm::kInt32Max) return quantap::pcm::kInt32Max;
     return static_cast<int>(sum);
 }
 
 int quantap_dac_volume_bump_selected_io_frames(double sampleRateHz) {
     if (!(sampleRateHz > 0.0) || !std::isfinite(sampleRateHz)) return 0;
     const uint32_t frames = quantap_tap_hal_buffer_frames(sampleRateHz);
-    if (frames > static_cast<uint32_t>(INT32_MAX)) return INT32_MAX;
+    if (frames > static_cast<uint32_t>(quantap::pcm::kInt32Max)) return quantap::pcm::kInt32Max;
     return static_cast<int>(frames);
 }
 

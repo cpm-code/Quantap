@@ -102,7 +102,7 @@ void runCoalescedNudge(std::shared_ptr<ControlMainNotifyState>* holder) {
 } // namespace
 
 QuantapControl* quantap_control_create(int32_t mode, int32_t clock) {
-    return quantap_control_create_with_thread(mode, clock, quantapControlThreadSoftRT);
+    return quantap_control_create_with_thread(mode, clock, quantapControlThreadUserInteractive);
 }
 
 QuantapControl* quantap_control_create_with_thread(int32_t mode, int32_t clock, int32_t threadPolicy) {

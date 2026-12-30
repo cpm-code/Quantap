@@ -123,21 +123,31 @@ extension LocalLibraryController {
     }
 
     func setCurrentCoverData(_ data: Data?) {
-        guard data != currentCoverData || (data != nil && currentCoverImage == nil && coverDecodeTask == nil) else {
+        if data == currentCoverData, data == nil || currentCoverImage != nil || coverDecodeTask != nil || data == failedCoverData {
             return
         }
         currentCoverData = data
+        failedCoverData = nil
         coverDecodeTask?.cancel()
         coverDecodeTask = nil
         guard let data, !data.isEmpty else {
+            isDecodingCoverArt = false
             currentCoverImage = nil
             return
         }
+        currentCoverImage = nil
+        isDecodingCoverArt = true
         coverDecodeTask = Task { @MainActor [weak self] in
             let cgImage = await OffMainArtworkDecoder.decodeCGImage(data: data, maxPixelSize: 1_024)
             guard let self, !Task.isCancelled, currentCoverData == data else { return }
             coverDecodeTask = nil
-            currentCoverImage = cgImage.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
+            isDecodingCoverArt = false
+            if let cgImage {
+                currentCoverImage = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+            } else {
+                failedCoverData = data
+                currentCoverImage = nil
+            }
         }
     }
 

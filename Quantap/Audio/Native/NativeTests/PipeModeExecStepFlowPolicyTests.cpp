@@ -395,6 +395,81 @@ void testMissingVolumeStaysUnposted() {
     quantap_control_destroy(control);
 }
 
+void testCommitPostsVolumeBeforeSessionOnDSPOffAndAfterOnDSPOn() {
+    QuantapControl* control = quantap_control_create(
+        quantapControlModeManual, quantapControlClockVirtual);
+    QUANTAP_NATIVE_EXPECT(control != nullptr);
+
+    // Leaving DSP (dspOn == 0): DAC volume must be lowered BEFORE post_session clears DSP attenuation.
+    QuantapPipeModeHostWork offWork{};
+    offWork.control = control;
+    QuantapPipeModePlanResult offResult{};
+    offResult.settingsCount = 1;
+    offResult.settings[0].op = quantapControlSessionSettings;
+    offResult.settings[0].dspOn = 0;
+    offResult.volumePending = 1;
+    offResult.volume = heardVolume();
+    quantap_pipe_mode_plan_commit_posts(&offWork, &offResult);
+    QUANTAP_NATIVE_EXPECT_EQ(offResult.volumePosted, 1);
+
+    std::vector<int32_t> offOrder;
+    for (int i = 0; i < 8; ++i) {
+        QuantapControlSnapshot before{};
+        quantap_control_read_snapshot(control, &before);
+        quantap_control_pump(control, 1);
+        QuantapControlSnapshot after{};
+        quantap_control_read_snapshot(control, &after);
+        if (after.commandsApplied == before.commandsApplied) {
+            break;
+        }
+        if (after.lastCommandKind == quantapControlCommandDACSetVolume ||
+            after.lastCommandKind == quantapControlCommandSession) {
+            offOrder.push_back(after.lastCommandKind);
+        }
+    }
+    QUANTAP_NATIVE_EXPECT_EQ(offOrder.size(), 2u);
+    if (offOrder.size() == 2) {
+        QUANTAP_NATIVE_EXPECT_EQ(offOrder[0], static_cast<int32_t>(quantapControlCommandDACSetVolume));
+        QUANTAP_NATIVE_EXPECT_EQ(offOrder[1], static_cast<int32_t>(quantapControlCommandSession));
+    }
+
+    // Entering DSP (dspOn == 1): post_session must enable DSP attenuation BEFORE raising DAC gain.
+    QuantapPipeModeHostWork onWork{};
+    onWork.control = control;
+    QuantapPipeModePlanResult onResult{};
+    onResult.settingsCount = 1;
+    onResult.settings[0].op = quantapControlSessionSettings;
+    onResult.settings[0].dspOn = 1;
+    onResult.volumePending = 1;
+    onResult.volume = heardVolume();
+    onResult.volume.pcmGain = 1.0f;
+    quantap_pipe_mode_plan_commit_posts(&onWork, &onResult);
+    QUANTAP_NATIVE_EXPECT_EQ(onResult.volumePosted, 1);
+
+    std::vector<int32_t> onOrder;
+    for (int i = 0; i < 8; ++i) {
+        QuantapControlSnapshot before{};
+        quantap_control_read_snapshot(control, &before);
+        quantap_control_pump(control, 1);
+        QuantapControlSnapshot after{};
+        quantap_control_read_snapshot(control, &after);
+        if (after.commandsApplied == before.commandsApplied) {
+            break;
+        }
+        if (after.lastCommandKind == quantapControlCommandDACSetVolume ||
+            after.lastCommandKind == quantapControlCommandSession) {
+            onOrder.push_back(after.lastCommandKind);
+        }
+    }
+    QUANTAP_NATIVE_EXPECT_EQ(onOrder.size(), 2u);
+    if (onOrder.size() == 2) {
+        QUANTAP_NATIVE_EXPECT_EQ(onOrder[0], static_cast<int32_t>(quantapControlCommandSession));
+        QUANTAP_NATIVE_EXPECT_EQ(onOrder[1], static_cast<int32_t>(quantapControlCommandDACSetVolume));
+    }
+
+    quantap_control_destroy(control);
+}
+
 } // namespace applyFlow
 
 namespace prepareFlow {
@@ -495,6 +570,7 @@ int runPipeModeExecStepFlowPolicyTestsBase() {
     applyFlow::testDeferredClientKeepsRestartClosed();
     applyFlow::testExecHoldsTheHeardVolumeBehindTheUSBGate();
     applyFlow::testMissingVolumeStaysUnposted();
+    applyFlow::testCommitPostsVolumeBeforeSessionOnDSPOffAndAfterOnDSPOn();
     prepareFlow::testOnPlanRunsMuteWaitDecidePrepareRestore();
     prepareFlow::testPrepareOnSamplesThenRunsDSPFlow();
     return quantap::native_test::failureCount() - start;

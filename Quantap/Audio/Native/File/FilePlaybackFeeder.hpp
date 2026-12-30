@@ -129,6 +129,7 @@ class FilePlaybackFeeder {
     uint64_t computePlayedFrame(uint64_t decodedFrame, const FileFeederTarget& target, bool useIngress, int32_t outBpf) const;
     void updatePlayedFrame(uint64_t decodedFrame, const FileFeederTarget& target, bool useIngress, int32_t outBpf);
     void waitForWake(int ms);
+    void waitForWriteSpaceOrUnpause(int ms);
 
     class LoopQuiesce {
       public:

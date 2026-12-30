@@ -11,6 +11,7 @@
 #include <CoreAudio/AudioHardware.h>
 #include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include "SerialQueueSources.hpp"
 
 #include <dispatch/dispatch.h>
@@ -19,7 +20,19 @@
 
 namespace {
 
-const os_log_t gSignpostLog = []() {
+bool readSignpostsOptIn() {
+    const char* env = std::getenv("QUANTAP_AUDIO_SIGNPOSTS");
+    return env != nullptr && env[0] == '1' && env[1] == '\0';
+}
+
+} // namespace
+
+const bool gQuantapAudioSignpostsOptIn = readSignpostsOptIn();
+
+namespace {
+
+const os_log_t gSignpostLog = []() -> os_log_t {
+    if (!gQuantapAudioSignpostsOptIn) return nullptr;
     os_log_t log = os_log_create("com.quantap.audio", OS_LOG_CATEGORY_POINTS_OF_INTEREST);
     // Warm up libsystem_trace's preference watcher off-RT so os_signpost_enabled never allocates on audio threads.
     (void)os_signpost_enabled(log);
@@ -28,11 +41,9 @@ const os_log_t gSignpostLog = []() {
 
 bool signpostEnabled() QUANTAP_RT {
 #if defined(QUANTAP_NATIVE_RTSAN_BUILD)
-    // OS_LOG_CATEGORY_POINTS_OF_INTEREST stays enabled without Instruments attached
-    // and invokes non-RT libsystem_trace internals that trip RTSan.
     return false;
 #else
-    return os_signpost_enabled(gSignpostLog);
+    return gQuantapAudioSignpostsOptIn && gSignpostLog != nullptr && os_signpost_enabled(gSignpostLog);
 #endif
 }
 
@@ -122,7 +133,8 @@ void QuantapTimingAcc::reset() QUANTAP_RT {
     seenSessReset = sessResetEpoch.load(std::memory_order_relaxed);
     zeroWindow();
     for (int i = 0; i < kTStCount; ++i) sessMaxNs[i] = 0;
-    seq.fetch_add(1, std::memory_order_relaxed);
+    const uint32_t s = seq.load(std::memory_order_relaxed);
+    seq.store(s + 1u, std::memory_order_relaxed);
     std::atomic_thread_fence(std::memory_order_release);
     pWinStartNs.store(0, std::memory_order_relaxed);
     pPeriodNs.store(0, std::memory_order_relaxed);
@@ -142,11 +154,13 @@ void QuantapTimingAcc::reset() QUANTAP_RT {
     pQMax.store(0, std::memory_order_relaxed);
     pStarveDelta.store(0, std::memory_order_relaxed);
     pXfeedPresent.store(0, std::memory_order_relaxed);
+    pLoudnessPresent.store(0, std::memory_order_relaxed);
+    pPEQLatMs.store(0.0, std::memory_order_relaxed);
     pBlockFrames.store(0, std::memory_order_relaxed);
     pHaveQ.store(0, std::memory_order_relaxed);
     pSessResetEpoch.store(seenSessReset, std::memory_order_relaxed);
     pLive.store(0, std::memory_order_relaxed);
-    seq.fetch_add(1, std::memory_order_release);
+    seq.store(s + 2u, std::memory_order_release);
 }
 
 void quantap_timing_reset_side(void) {
@@ -219,6 +233,10 @@ double quantap_timing_device_safety_ms(double dacHz) {
     const int safety = snap.deviceSafetyFrames;
     if (safety <= 0 || !(dacHz > 0.0)) return 0.0;
     return ((double)safety / dacHz) * 1000.0;
+}
+
+bool quantap_audio_signposts_enabled(void) QUANTAP_RT {
+    return signpostEnabled();
 }
 
 void quantap_signpost_tap_begin(void) QUANTAP_RT {

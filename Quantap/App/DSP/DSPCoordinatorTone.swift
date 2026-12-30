@@ -260,6 +260,29 @@ extension StreamSession {
         pushToneLive(debouncePersist: true)
     }
 
+    func setToneGraphicNode(_ index: Int, db: Double) {
+        setToneGraphicNodes([(index, db)], coalesceKey: "graphic:\(index)")
+    }
+
+    func setToneGraphicNodes(_ updates: [(Int, Double)], coalesceKey: String = "graphic-drag") {
+        guard dsp.dspTone.usesGraphicEQ, !updates.isEmpty else { return }
+        let previous = dsp.dspTone
+        var changed = false
+        for (index, rawDb) in updates where dsp.dspTone.graphicNodes.indices.contains(index) {
+            let clamped = min(max(rawDb, DSPToneBand.minGainDb), DSPToneBand.maxGainDb)
+            if abs(dsp.dspTone.graphicNodes[index].db - clamped) > 1e-6 {
+                dsp.dspTone.graphicNodes[index].db = clamped
+                changed = true
+            }
+        }
+        guard changed else { return }
+        let evicted = dsp.toneUndoStack.record(previous: previous, current: dsp.dspTone, coalesceKey: coalesceKey)
+        for id in evicted {
+            releaseConvolutionIfOrphaned(id: id, live: dsp.dspTone)
+        }
+        pushToneLive(debouncePersist: true)
+    }
+
     func flattenTone() {
         let next = dsp.dspTone.flattened()
         guard next != dsp.dspTone else { return }

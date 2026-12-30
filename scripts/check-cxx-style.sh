@@ -79,7 +79,7 @@ if [[ "${#CXX_FILES[@]}" -eq 0 ]]; then
 fi
 
 echo "clang-format $(clang-format --version 2>/dev/null | head -1)"
-if [[ -z "${CI:-}${GITHUB_ACTIONS:-}" ]]; then
+if [[ -z "${CI:-}${GITHUB_ACTIONS:-}" && "${QUANTAP_FORMAT_CHECK_ONLY:-0}" != "1" ]]; then
   ./scripts/format-sources.sh --cxx --require-clean
 fi
 # xargs: ARG_MAX-safe (161+ Native files)
