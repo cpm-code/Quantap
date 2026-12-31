@@ -53,7 +53,6 @@ typedef struct QuantapTapPayloadPresentation {
 
 QuantapTapPayloadPresentation quantap_tap_payload_presentation(int32_t bridgeCode);
 int32_t quantap_tap_payload_native_bit_depth(int32_t bridgeCode, int32_t fallback);
-int32_t quantap_tap_payload_from_badge(const char* _Nullable badge);
 
 typedef struct QuantapTapHopChromeFacts {
     int32_t huntActive;

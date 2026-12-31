@@ -34,7 +34,7 @@ struct CatalogAttributionHeader: View {
             Spacer()
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(accessibilityPrefix) catalog. \(blurb)")
+        .accessibilityLabel(loc("\(accessibilityPrefix) catalogue. \(blurb)"))
     }
 }
 
@@ -51,15 +51,15 @@ struct CatalogStatusRow: View {
         HStack(spacing: 8) {
             if isRefreshing || isLoadingCache {
                 ProgressView().controlSize(.small)
-                Text(isRefreshing ? "Updating catalog…" : "Loading catalog…")
+                Text(isRefreshing ? "Updating catalogue…" : "Loading catalogue…")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else if isOfflineUsingCache {
-                Text(isStale ? "Offline · catalog may be out of date" : "Offline · using last catalog")
+                Text(isStale ? "Offline · catalogue may be out of date" : "Offline · using last catalogue")
                     .font(.caption)
                     .foregroundStyle(.orange)
             } else if isStale {
-                Text("Catalog may be out of date")
+                Text("Catalogue may be out of date")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else if let countText {
@@ -203,8 +203,8 @@ struct OPRABrowserView: View {
                 hasSnapshot: store.snapshot != nil,
                 countText: store.snapshot.map { snap in
                     OPRASearchText.normalized(query).isEmpty
-                        ? "\(snap.headphones.count) headphones · \(snap.eqs.count) profiles"
-                        : "\(filteredRows.count) of \(snap.headphones.count) headphones"
+                        ? loc("\(snap.headphones.count) headphones · \(snap.eqs.count) profiles")
+                        : loc("\(filteredRows.count) of \(snap.headphones.count) headphones")
                 },
                 lastError: store.lastError
             )
@@ -306,7 +306,7 @@ struct OPRABrowserView: View {
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
-                                Text(String(format: "Trim %+.1f dB · %d bands · via OPRA", eq.gainDb, eq.bands.count))
+                                Text(loc("Trim \(String(format: "%+.1f", eq.gainDb)) dB · \(eq.bands.count) bands · via OPRA"))
                                     .font(.caption2.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }

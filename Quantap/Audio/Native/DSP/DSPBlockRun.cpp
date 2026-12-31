@@ -24,12 +24,17 @@ static void notePeak(std::atomic<float>& slot, float v) {
     }
 }
 
-/// Pre-PEQ TAP as float: the same scale and rounding as the tone buffer when PEQ is flat.
+/// Pre-PEQ TAP as float: 1-pass NEON lift matching tone-buffer scale and rounding when PEQ is flat.
 static void liftDryRT(const int32_t* words, float* out, int frames) QUANTAP_RT {
-    const auto n = (vDSP_Length)(frames * 2);
-    vDSP_vflt32(words, 1, out, 1, n);
+    const int n = frames * 2;
     const float inv = quantap::pcm::kInt32UnitF;
-    vDSP_vsmul(out, 1, &inv, out, 1, n);
+    int i = 0;
+    for (; i + 4 <= n; i += 4) {
+        vst1q_f32(out + i, vmulq_n_f32(vcvtq_f32_s32(vld1q_s32(words + i)), inv));
+    }
+    for (; i < n; ++i) {
+        out[i] = static_cast<float>(words[i]) * inv;
+    }
 }
 
 namespace {

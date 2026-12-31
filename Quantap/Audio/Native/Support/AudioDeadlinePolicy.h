@@ -95,7 +95,6 @@ int quantap_source_depth_held24(int playing, int atStart, int held24, int confir
 int quantap_source_depth_for_play(int playing, int atStart, int held24, int confirmBits);
 #endif
 
-const char* quantap_always24_help(void);
 const char* quantap_always24_help_for_dsp(int dspOn);
 const char* quantap_always32_help_for_dsp(int dspOn);
 

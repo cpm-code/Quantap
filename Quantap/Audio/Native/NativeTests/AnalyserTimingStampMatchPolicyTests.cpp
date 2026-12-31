@@ -541,6 +541,8 @@ void testPackedDepthAndHopCode() {
 }
 
 void testRemoteHTTPIdleChecksWireContentBits() {
+    QuantapHuntPackFormatFactsLive saved{};
+    const int had = quantap_hunt_pack_format_facts_copy(&saved);
     QuantapHuntPackFormatFactsLive facts{};
     facts.usesRemoteHTTP = 1;
     facts.remote.isUnknown = 0;
@@ -574,6 +576,8 @@ void testRemoteHTTPIdleChecksWireContentBits() {
     quantap_hunt_pack_remote_http_idle(&facts, &music192, &out);
     QUANTAP_NATIVE_EXPECT_EQ(out.acceptsPacked, 0);
     QUANTAP_NATIVE_EXPECT_EQ(out.packed.bitDepth, 24);
+
+    quantap_hunt_pack_format_facts_publish(had != 0 ? &saved : nullptr);
 }
 
 void testDACWirePickerPolicy() {

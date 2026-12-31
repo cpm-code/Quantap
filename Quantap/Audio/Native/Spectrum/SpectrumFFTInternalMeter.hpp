@@ -121,21 +121,6 @@ struct Biquad {
         return std::isfinite(y) ? y : 0.0;
     }
 
-    float64x2_t processStereo(Biquad& right, float64x2_t x) {
-        const float64x2_t vz1 = {z1, right.z1};
-        const float64x2_t vz2 = {z2, right.z2};
-        float64x2_t y = vfmaq_n_f64(vz1, x, b0);
-        const float64x2_t nz1 = vaddq_f64(vfmaq_n_f64(vmulq_n_f64(x, b1), y, -a1), vz2);
-        const float64x2_t nz2 = vfmaq_n_f64(vmulq_n_f64(x, b2), y, -a2);
-        z1 = vgetq_lane_f64(nz1, 0);
-        right.z1 = vgetq_lane_f64(nz1, 1);
-        z2 = vgetq_lane_f64(nz2, 0);
-        right.z2 = vgetq_lane_f64(nz2, 1);
-        if (!std::isfinite(vgetq_lane_f64(y, 0))) y = vsetq_lane_f64(0.0, y, 0);
-        if (!std::isfinite(vgetq_lane_f64(y, 1))) y = vsetq_lane_f64(0.0, y, 1);
-        return y;
-    }
-
     void reset() {
         z1 = 0;
         z2 = 0;

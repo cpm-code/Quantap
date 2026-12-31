@@ -12,16 +12,17 @@ enum SourceHuntSweepBadge {
         guard rateOrigin == nil, active, sweeps > 0 else { return nil }
         if musicSettingsClean, sweeps >= likelyAACThreshold {
             return (
-                badge: "Likely AAC · \(sweeps)×",
+                badge: loc("Likely AAC · \(sweeps)×"),
                 color: .orange,
-                help: "Music settings are bit-perfect, yet all sample rates missed the integer grid (\(sweeps) full sweeps). This track is likely playing as lossy AAC (cached, radio, or non-lossless stream) — still retrying."
+                help: loc("Music settings are bit-perfect, yet all sample rates missed the integer grid (\(sweeps) full sweeps). This track is likely playing as lossy AAC (cached, radio, or non-lossless stream) — still retrying.")
             )
         }
-        let plural = sweeps == 1 ? "" : "s"
         return (
-            badge: "All rates · \(sweeps)×",
+            badge: loc("All rates · \(sweeps)×"),
             color: .orange,
-            help: "Tried all sample rates (\(sweeps) full sweep\(plural)) without a bit-perfect lock — still cycling. Check Apple Music volume (100%), Sound Check (off), EQ (off), and Dolby Atmos (off)."
+            help: sweeps == 1
+                ? loc("Tried all sample rates (1 full sweep) without a bit-perfect lock — still cycling. Check Apple Music volume (100%), Sound Check (off), EQ (off), and Dolby Atmos (off).")
+                : loc("Tried all sample rates (\(sweeps) full sweeps) without a bit-perfect lock — still cycling. Check Apple Music volume (100%), Sound Check (off), EQ (off), and Dolby Atmos (off).")
         )
     }
 }
@@ -37,15 +38,15 @@ extension StageStatusView {
         case 24: PackedPipe.always24Help(dspOn: session.dsp.isUpsamplingEnabled)
         case 32: PackedPipe.always32Help(dspOn: session.dsp.isUpsamplingEnabled)
         default:
-            "Auto follows the track's native 16- or 24-bit depth (updating on Stop or sample-rate changes). Choosing 24 or 32 pads the output to that bit depth; 16 returns to native depth."
+            loc("Auto follows the track's native 16- or 24-bit depth (updating on Stop or sample-rate changes). Choosing 24 or 32 pads the output to that bit depth; 16 returns to native depth.")
         }
-        let title = "Always"
+        let title = loc("Always")
         return stageMetricRow(title: title, help: help) {
             WireBitSegments(
                 selection: selection,
                 followed: followed,
                 choices: choices,
-                label: { bits in bits == 0 ? "Auto" : String(bits) },
+                label: { bits in bits == 0 ? loc("Auto") : String(bits) },
                 isFollow: { $0 == 0 },
                 enabled: { bits in
                     switch bits {
@@ -106,9 +107,13 @@ extension StageStatusView {
         let info = library.currentTrack?.info
         let isDSDDecimated = info?.isDSD == true && !library.isDoPActive
         let status: String = if library.isPlaying {
-            library.isPaused ? "Paused" : (library.isDoPActive ? "Direct DoP" : (isDSDDecimated ? "DSD→PCM" : "Direct"))
+            library.isPaused
+                ? loc("Paused")
+                : (library.isDoPActive
+                    ? loc("Direct DoP")
+                    : (isDSDDecimated ? "DSD→PCM" : loc("Direct")))
         } else {
-            "Idle"
+            loc("Idle")
         }
         let statusColor: Color = if library.isPlaying {
             library.isPaused ? .orange : .green
@@ -128,19 +133,26 @@ extension StageStatusView {
         } else {
             "—"
         }
-        let trackText = library.currentTrack?.displayTitle ?? "No track loaded"
+        let trackText = library.currentTrack?.displayTitle ?? loc("No track loaded")
         return StageCard(
-            title: "Source",
+            title: loc("Source"),
             systemImage: DashboardSymbol.tap,
             status: status,
             statusColor: statusColor,
-            statusHelp: "Direct file decode into Quantap's DSP/DAC pipeline (bypasses Apple Music and loopback).",
+            statusHelp: loc("Direct file decode into Quantap's DSP/DAC pipeline (bypasses Apple Music and loopback)."),
             iconColor: statusColor,
             format: format,
             rows: [
-                ("Mode", library.isDoPActive ? "DoP (DSD over PCM)" : (isDSDDecimated ? "DSD → PCM (Kaiser-15 · \(session.dsp.dsdPCMLowPass.shortLabel) · \(session.dsp.dsdPCMFilterPhase.shortLabel) · \(session.dsp.dsdPCMGain.shortLabel))" : "Direct PCM")),
-                ("Codec", codecText),
-                ("Track", trackText),
+                (
+                    loc("Mode"),
+                    library.isDoPActive
+                        ? loc("DoP (DSD over PCM)")
+                        : (isDSDDecimated
+                            ? "DSD → PCM (Kaiser-15 · \(session.dsp.dsdPCMLowPass.shortLabel) · \(session.dsp.dsdPCMFilterPhase.shortLabel) · \(session.dsp.dsdPCMGain.shortLabel))"
+                            : loc("Direct PCM"))
+                ),
+                (loc("Codec"), codecText),
+                (loc("Track"), trackText),
             ],
             accessory: alwaysWidenPicker,
             meter: stageMeter(.tap),

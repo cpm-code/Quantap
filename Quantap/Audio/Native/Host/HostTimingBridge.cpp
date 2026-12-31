@@ -84,15 +84,18 @@ void quantap_capture_quality_tail_help(
     }
     buf[0] = '\0';
     if (silent != 0) {
-        quantap_capture_quality_silent_help(buf, cap);
+        presentationCopy(buf, std::size_t(cap), "Digital silence — Source floats are 0.");
         return;
     }
     if (musicPlaying == 0) {
-        quantap_capture_quality_music_paused(buf, cap);
+        presentationCopy(buf, std::size_t(cap), "Source paused — play Music");
         return;
     }
     if (slidingOff != 0) {
-        quantap_capture_quality_sliding_off_help(buf, cap);
+        presentationCopy(
+            buf,
+            std::size_t(cap),
+            "Samples are not aligned to a clean 16- or 24-bit integer grid (likely resampled or volume-scaled).");
         return;
     }
     if (slidingOn != 0 && mayPaintSliding != 0) {
@@ -112,83 +115,6 @@ void quantap_capture_quality_tail_help(
         return;
     }
     presentationCopy(buf, std::size_t(cap), "Verifying bit-perfect audio…");
-}
-
-void quantap_capture_status_line(
-    int32_t stateKind,
-    int32_t halPressure,
-    int32_t streaming,
-    int32_t tapAllowed,
-    char* buf,
-    int32_t cap) {
-    if (buf == nullptr || cap <= 0) {
-        return;
-    }
-    const char* line = "Failed";
-    switch (stateKind) {
-    case quantapCaptureStateIdle:
-        line = "Waiting for Music";
-        break;
-    case quantapCaptureStateRunning:
-        if (halPressure != 0) {
-            line = "Audio overload";
-        } else if (streaming != 0) {
-            line = "Ingest on";
-        } else if (tapAllowed != 0) {
-            line = "Monitoring";
-        } else {
-            line = "Idle";
-        }
-        break;
-    case quantapCaptureStateSwitching:
-        line = "Rebuilding";
-        break;
-    case quantapCaptureStateFailed:
-    default:
-        line = "Failed";
-        break;
-    }
-    presentationCopy(buf, std::size_t(cap), line);
-}
-
-int32_t quantap_capture_status_tone(
-    int32_t forcesYellow,
-    int32_t forcesOrange,
-    int32_t stateKind,
-    int32_t halPressure,
-    int32_t streaming,
-    int32_t tapAllowed,
-    int32_t pipeBitPerfect) {
-    if (forcesYellow != 0) {
-        return quantapCaptureToneYellow;
-    }
-    if (forcesOrange != 0) {
-        return quantapCaptureToneOrange;
-    }
-    switch (stateKind) {
-    case quantapCaptureStateIdle:
-        return quantapCaptureToneGray;
-    case quantapCaptureStateRunning:
-        if (halPressure != 0) {
-            return quantapCaptureToneOrange;
-        }
-        if (streaming == 0 && tapAllowed != 0) {
-            return quantapCaptureToneBlue;
-        }
-        if (streaming == 0) {
-            return quantapCaptureToneGray;
-        }
-        if (pipeBitPerfect != 0) {
-            return quantapCaptureToneGreen;
-        }
-        return quantapCaptureToneBlue;
-    case quantapCaptureStateSwitching:
-        return quantapCaptureToneOrange;
-    case quantapCaptureStateFailed:
-        return quantapCaptureToneRed;
-    default:
-        return quantapCaptureToneSecondary;
-    }
 }
 
 int32_t quantap_capture_rate_match(double musicHz, double tapHz, double minRate) {

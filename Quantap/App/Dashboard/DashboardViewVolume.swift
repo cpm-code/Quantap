@@ -237,7 +237,7 @@ struct LocalDACVolumeView: View {
         }
         // Recreate NSSlider on cap changes so AppKit does not emit a rescaled Binding.set when 0...sliderMax mutates.
         .id(session.volume.outputVolumeSafetyPercent)
-        .infoHover(peq.note.isEmpty ? volumeHelp : peq.note, title: "Volume")
+        .infoHover(peq.note.isEmpty ? volumeHelp : peq.note, title: loc("Volume"))
     }
 
     private var balanceRow: some View {
@@ -251,7 +251,7 @@ struct LocalDACVolumeView: View {
                 in: -50...50,
                 step: 1
             )
-            .infoHover(VolumeRowChrome.balanceHelp, title: "Balance")
+            .infoHover(VolumeRowChrome.balanceHelp, title: loc("Balance"))
             Text("R").font(.caption2).foregroundStyle(.secondary)
             Text(VolumeRowChrome.balanceCaption(hasStereoPan: true, balance: session.volume.outputBalance))
                 .font(.caption.monospaced())
@@ -277,13 +277,13 @@ struct LocalDACVolumeView: View {
         .disabled(!session.volume.hardwareVolumeAvailable || session.localLibrary.isDoPActive)
         .infoHover(
             session.localLibrary.isDoPActive
-                ? "Volume mode is locked while DoP is active to avoid parking hardware volume at 0 dB."
+                ? loc("Volume mode is locked while DoP is active to avoid parking hardware volume at 0 dB.")
                 : VolumeRowChrome.modePickerHelp(
                     hardwareAvailable: session.volume.hardwareVolumeAvailable,
                     deviceName: session.devices.monitorOutputName,
                     help: session.volume.outputVolumeModeHelp
                 ),
-            title: "Volume"
+            title: loc("Volume")
         )
     }
 
@@ -306,8 +306,8 @@ struct LocalDACVolumeView: View {
         .fixedSize(horizontal: true, vertical: false)
         .disabled(session.volume.isDoPSoftwareVolumeLocked)
         .infoHover(
-            "Stops the slider at this level. Does not change the audio itself.",
-            title: "Volume cap"
+            loc("Stops the slider at this level. Does not change the audio itself."),
+            title: loc("Volume cap")
         )
     }
 
@@ -548,7 +548,7 @@ struct SyncOffsetView: View {
                     session.output.setSyncOffsetMs(draft)
                 }
             }
-            .infoHover(LocalMonitorChrome.syncOffsetHelp(remoteMode: session.outputSinkFacts.remoteMode), title: "Sync offset")
+            .infoHover(LocalMonitorChrome.syncOffsetHelp(remoteMode: session.outputSinkFacts.remoteMode), title: loc("Sync offset"))
             Button("+") { session.output.setSyncOffsetMs(shown + 50) }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
@@ -562,7 +562,7 @@ struct SyncOffsetView: View {
             BitExactChrome.locksInteractiveSettings(session.diagnostics.bitExactDiagnosticActive)
                 ? BitExactChrome.lockHelp
                 : LocalMonitorChrome.syncOffsetHelp(remoteMode: session.outputSinkFacts.remoteMode),
-            title: "Sync"
+            title: loc("Sync")
         )
         .onAppear { draft = session.telemetry.syncOffsetMs }
         .onChange(of: draft) { _, newValue in

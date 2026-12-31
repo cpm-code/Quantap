@@ -12,31 +12,12 @@ extern "C" {
 #pragma clang assume_nonnull begin
 #endif
 
-typedef enum QuantapHTTPRearmReason : int32_t {
-    quantapHTTPRearmReasonIdleOutput __attribute__((swift_name("idleOutput"))) = 0,
-    quantapHTTPRearmReasonReadyOutput __attribute__((swift_name("readyOutput"))) = 1,
-    quantapHTTPRearmReasonAbortedReclock __attribute__((swift_name("abortedReclock"))) = 2
-} __attribute__((enum_extensibility(open))) QuantapHTTPRearmReason;
-
-void quantap_http_rearm_reason_success_line(int32_t code, char* _Nullable out, int cap);
-
 typedef struct QuantapHTTPMethod {
     int32_t kind;
     char otherBuf[48];
 } QuantapHTTPMethod;
 
-typedef enum QuantapHTTPHeaderDuplicate : int32_t {
-    quantapHTTPHeaderKeepFirst __attribute__((swift_name("keepFirst"))) = 0,
-    quantapHTTPHeaderKeepLast __attribute__((swift_name("keepLast"))) = 1
-} __attribute__((enum_extensibility(open))) QuantapHTTPHeaderDuplicate;
-
 void quantap_http_method_make(int32_t kind, const char* _Nullable other, QuantapHTTPMethod* _Nullable out);
-void quantap_http_method_parse(const char* _Nullable raw, QuantapHTTPMethod* _Nullable out);
-#if defined(__cplusplus) || !defined(__OBJC__)
-void quantap_http_method_token(int32_t kind, const char* _Nullable other, char* _Nullable out, int cap);
-#endif
-void quantap_http_method_token_presentation(QuantapHTTPMethod method, char* _Nullable out, int cap);
-int32_t quantap_http_method_is_safe_read(int32_t kind);
 #if defined(__cplusplus) || !defined(__OBJC__)
 int32_t quantap_http_status_code_parse(const char* _Nullable head);
 #endif
@@ -66,8 +47,6 @@ int32_t quantap_upnp_http_post_service(int32_t route);
 /// Returns bytes written excluding the NUL, or -1 when the buffer does not fit.
 int quantap_upnp_connection_info_soap(int directionInput, char* _Nullable out, int cap);
 #endif
-
-int32_t quantap_http_header_fields_should_write(int32_t duplicates, int32_t alreadyHasKey);
 
 #ifdef __clang__
 #pragma clang assume_nonnull end

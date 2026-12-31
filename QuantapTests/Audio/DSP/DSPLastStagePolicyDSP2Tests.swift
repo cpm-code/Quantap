@@ -3,7 +3,6 @@ import Testing
 
 extension DSPLastStagePolicyTests {
     @Test func dSPLoadQualityDiagnosticHoldIsFirstMatchAndEveryBranch() {
-        #expect(UInt64(quantap_dsp_diagnostic_hold_stride()) == 8)
         let blocks: [UInt64] = [0, 1, 7, 8, 9, 15, 16, 17, 24, UInt64.max]
         for leaving in [false, true] {
             for compare in [false, true] {
@@ -26,7 +25,7 @@ extension DSPLastStagePolicyTests {
                             } else if overflow {
                                 #expect(!may, "DSP-in overflow skips meter pack, block=\(block)")
                             } else {
-                                let onStride = block % UInt64(quantap_dsp_diagnostic_hold_stride()) == 0
+                                let onStride = block % 8 == 0
                                 #expect(may == onStride, "stride pack block=\(block)")
                             }
                         }
@@ -223,8 +222,6 @@ extension DSPLastStagePolicyTests {
     }
 
     @Test func dSPColdLaunchOneReconcileGates() {
-        #expect(!(quantap_dsp_cold_multiplier_before_reconcile() != 0))
-        #expect(!(quantap_dsp_cold_reconfigure_before_first_handshake() != 0))
         #expect(quantap_dsp_cold_should_reconfigure_after_reconcile(1, 1) != 0)
         #expect(!(quantap_dsp_cold_should_reconfigure_after_reconcile(0, 1) != 0))
         #expect(!(quantap_dsp_cold_should_reconfigure_after_reconcile(1, 0) != 0))

@@ -166,10 +166,6 @@ extension QuantapSpectrumLastStageView: SpectrumPaintableEnum, BridgedParseableE
         quantap_spectrum_last_stage_view_presentation(code, p, pn, l, ln, h, hn)
     }
 
-    var showsNoiseShaping: Bool {
-        quantap_spectrum_last_stage_view_shows_noise_shaping(Int32(rawValue)) != 0
-    }
-
     static func resolve(dspLive: Bool, multiplier: Int) -> SpectrumLastStageView {
         guard dspLive, multiplier >= 1 else { return .off }
         switch DSPLastStage.dither(multiplier: multiplier) {

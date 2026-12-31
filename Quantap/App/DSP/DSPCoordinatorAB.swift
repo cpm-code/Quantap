@@ -236,9 +236,7 @@ extension StreamSession {
                 ))
                 || (prev != nil && (intent.slot != prev?.slot || intent.presetID != prev?.presetID || intent.curve != prev?.curve))
             dspAB.applyReconciledCompareTone(intent: intent, bumpGen: shouldBumpGen)
-            if let stagingHz {
-                stageSourceToSinkCompareTone(rate: stagingHz)
-            }
+            stageSourceToSinkCompareTone()
         }
         if changed || forcePostSettings {
             postSourceToSinkControlSettingsIfOwned()
@@ -252,62 +250,38 @@ extension StreamSession {
         return hz >= StreamFormat.minRate ? hz : nil
     }
 
-    private func bypassToneDesign(sampleRate: Double) -> DSPToneDesign {
-        var design = DSPToneDesign.make(curve: .default, sampleRate: sampleRate)
-        design.bypass = true
-        design.kindLabel = "bypass"
-        return design
-    }
-
-    func stageSourceToSinkCompareTone(rate: Double? = nil) {
-        guard let hz = resolvedToneStagingRate(rate) else { return }
+    func stageSourceToSinkCompareTone() {
+        guard !isPreview else { return }
         guard dspAB.abArmed, dspAB.dspABPEQSlot != .live else {
-            output.stageSourceToSinkCompareTone(nil, rate: hz)
+            output.stageSourceToSinkCompareToneSpec(nil)
             return
         }
-        let design: DSPToneDesign
-        if dspAB.dspABPEQSlot == .preset,
-           let id = dspAB.dspABPEQPresetID,
-           let curve = peqConfig(id: id)?.curve {
-            design = DSPToneDesign.make(curve: applyingActiveReplayGain(to: curve), sampleRate: hz)
+        let curve: DSPToneCurve = if dspAB.dspABPEQSlot == .preset,
+                                     let id = dspAB.dspABPEQPresetID,
+                                     let preset = peqConfig(id: id)?.curve {
+            preset
         } else {
-            let bypassWithRG = applyingActiveReplayGain(to: .default)
-            design = bypassWithRG.on
-                ? DSPToneDesign.make(curve: bypassWithRG, sampleRate: hz)
-                : bypassToneDesign(sampleRate: hz)
+            DSPToneCurve(on: false, trimDb: 0, bands: [], graphicNodes: [], convolution: nil)
         }
-        design.withToneBlob { blob in
-            self.output.stageSourceToSinkCompareTone(blob, rate: hz)
-        }
+        output.stageSourceToSinkCompareToneSpec(curve)
     }
 
     /// Lane A always runs Live PEQ; System B's PEQ is staged via `stageSourceToSinkCompareTone`.
-    func stageSourceToSinkHearingTone(rate: Double? = nil) {
-        guard let hz = resolvedToneStagingRate(rate) else { return }
+    /// Base curves are staged without ReplayGain so C++ can apply and gaplessly promote track pre-gain.
+    func stageSourceToSinkHearingTone() {
+        guard !isPreview else { return }
         let planned = DSPSourceToSinkHearingTone.plan(
-            dspTone: liveToneCurveForDSP,
+            dspTone: dsp.dspTone,
             soloBand: dsp.toneSoloBandIndex,
             peqSlot: .live,
             peqPreset: nil,
             holdToneBypass: false,
             levelMatchDb: toneBypassLevelMatchDb
         )
-        let design = planned.switchedOff
-            ? bypassToneDesign(sampleRate: hz)
-            : DSPToneDesign.make(curve: planned.curve, sampleRate: hz)
-        design.withToneBlob { blob in
-            self.output.stageSourceToSinkTone(blob, rate: hz)
-        }
-    }
-
-    func restageSourceToSinkHearingToneIfStale() {
-        let engine = output.sourceToSinkToneRate()
-        if engine.stale, engine.hz >= StreamFormat.minRate {
-            stageSourceToSinkHearingTone(rate: engine.hz)
-            if dspAB.abArmed, dspAB.dspABPEQSlot != .live {
-                reconcileCompareTone(rate: engine.hz, forceRestage: true)
-            }
-        }
+        let curve = planned.switchedOff
+            ? DSPToneCurve(on: false, trimDb: 0, bands: [], graphicNodes: [], convolution: nil)
+            : planned.curve
+        output.stageSourceToSinkToneSpec(curve)
     }
 
     func dspConfig(id: UUID) -> DSPUserConfig? {

@@ -125,11 +125,27 @@ extension SessionOutputController {
         return (hz, stale != 0)
     }
 
-    func stageSourceToSinkTone(_ blob: UnsafePointer<QuantapToneBlob>, rate: Double) {
-        quantap_source_to_sink_stage_tone(blob, rate)
+    func stageSourceToSinkToneSpec(_ curve: DSPToneCurve) {
+        curve.withQuantapToneSpec { spec in
+            stageToneSpec(compareLane: 0, spec)
+        }
     }
 
-    func stageSourceToSinkCompareTone(_ blob: UnsafePointer<QuantapToneBlob>?, rate: Double) {
-        quantap_source_to_sink_stage_compare_tone(blob, rate)
+    func stageSourceToSinkCompareToneSpec(_ curve: DSPToneCurve?) {
+        guard let curve else {
+            stageToneSpec(compareLane: 1, nil)
+            return
+        }
+        curve.withQuantapToneSpec { spec in
+            stageToneSpec(compareLane: 1, spec)
+        }
+    }
+
+    func stageSourceToSinkTrackPreGain(activeDb: Double, hasNext: Bool, nextDb: Double) {
+        quantap_source_to_sink_stage_track_pre_gain(activeDb, hasNext ? 1 : 0, nextDb)
+    }
+
+    private func stageToneSpec(compareLane: Int32, _ spec: UnsafePointer<QuantapToneSpec>?) {
+        quantap_source_to_sink_stage_tone_spec(compareLane, spec)
     }
 }

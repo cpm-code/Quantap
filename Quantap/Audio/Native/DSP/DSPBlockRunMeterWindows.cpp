@@ -1,4 +1,5 @@
 #include "DSPBlockInternal.hpp"
+#include "QuantapStereoConvert.hpp"
 #include "MeterSyntheticBridge.h"
 
 #include <Accelerate/Accelerate.h>
@@ -41,15 +42,6 @@ float dspMeterPeakPlanarD(const double* data, int n) {
     if (std::isfinite(mag)) return mag > 0.0 ? static_cast<float>(mag) : 0.0f;
     float peak = 0.0f;
     for (int i = 0; i < n; ++i) peak = std::max(peak, dspMeterAbs(data[i]));
-    return peak;
-}
-
-float dspMeterPeakStridedF(const float* data, int n) {
-    float mag = 0.0f;
-    vDSP_maxmgv(data, 2, &mag, static_cast<vDSP_Length>(n));
-    if (std::isfinite(mag)) return mag > 0.0f ? mag : 0.0f;
-    float peak = 0.0f;
-    for (int i = 0; i < n; ++i) peak = std::max(peak, dspMeterAbs(data[i * 2]));
     return peak;
 }
 
@@ -100,10 +92,10 @@ void quantap_dsp_run_enqueue_meter_windows_interleaved(
     if (window <= 0) return;
     for (int at = 0; at < frames; at += window) {
         const int n = std::min(window, frames - at);
-        dspMeterPush(
-            run,
-            dspMeterPeakStridedF(interleaved + at * 2, n),
-            dspMeterPeakStridedF(interleaved + at * 2 + 1, n));
+        float peakL = 0.0f;
+        float peakR = 0.0f;
+        quantap::stereo::scanStereoPeakFloatFiniteNeon(interleaved + at * 2, n, peakL, peakR);
+        dspMeterPush(run, peakL, peakR);
     }
     run->meterWindowsLive.store(1, std::memory_order_release);
 }

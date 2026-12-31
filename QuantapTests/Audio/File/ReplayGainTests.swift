@@ -1,5 +1,6 @@
 import Foundation
 @testable import Quantap
+import Synchronization
 import Testing
 
 @Suite("ReplayGain")
@@ -263,5 +264,231 @@ struct ReplayGainTests {
         lib.queue = [sameA]
         lib.currentIndex = 0
         #expect(!lib.isTrackInAlbumSequence(at: 0))
+    }
+
+    @Test @MainActor
+    func preArmedNextTracksNextReplayGainWithoutRedundantSetNext() async throws {
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        session.playbackEngine.switchSource(to: .localFiles)
+        session.dsp.setIsUpsamplingEnabled(true)
+        session.setReplayGainMode(.track)
+        let lib = session.localLibrary
+        lib.persistsQueueState = false
+
+        let setNextCount = Mutex(0)
+        let status = LocalFilePlaybackStatus(
+            active: true, paused: false, formatSwitchPending: false, reachedEOF: false,
+            sampleRate: 44_100, currentFrame: 100, totalFrames: 44_100 * 10, transitionGen: 1
+        )
+        lib.fileBridge = FilePlaybackControlBridge(
+            start: { _, _, _, _, _, _, _, _, _, _, _, _ in true },
+            stop: {},
+            setPaused: { _ in },
+            seek: { _ in true },
+            reconfigure: { _, _, _, _, _ in true },
+            advanceFormatSwitch: { _, _, _ in true },
+            setNext: { _, _, _, _ in
+                setNextCount.withLock { $0 += 1 }
+                return true
+            },
+            status: { status }
+        )
+
+        func makeItem(path: String, album: String, rg: ReplayGainTags) -> LocalQueueItem {
+            let meta = LocalAudioTrackMetadata(
+                title: "Track", artist: "Artist", album: album, albumArtist: "Artist",
+                year: "2025", genre: "", trackNumber: 1, trackTotal: 2, discNumber: 1,
+                coverData: nil, coverMime: "", replayGain: rg
+            )
+            let info = LocalAudioFileInfo(sampleRate: 44_100, bitsPerSample: 16, channels: 2, totalFrames: 44_100 * 10, codec: "FLAC")
+            return LocalQueueItem(url: URL(fileURLWithPath: path), info: info, metadata: meta)
+        }
+
+        let rgA = ReplayGainTags(trackGainDb: -6.0, albumGainDb: -4.0, trackPeak: 0.9, albumPeak: 0.95)
+        let rgB = ReplayGainTags(trackGainDb: 3.0, albumGainDb: -2.0, trackPeak: 0.9, albumPeak: 0.95)
+        lib.queue = [
+            makeItem(path: "/a.flac", album: "Same", rg: rgA),
+            makeItem(path: "/b.flac", album: "Same", rg: rgB),
+        ]
+        lib.currentIndex = 0
+        let activeCfg = lib.currentPlaybackConfig(forSampleRate: 44_100, codec: "FLAC")
+        lib.setPlaybackActive(playing: true, paused: false, config: activeCfg)
+        lib.syncPreArmedNext()
+        // Clip-safe positive track gain on B is capped to -20 * log10(0.9).
+        let expectedCapped = -20.0 * log10(0.9)
+        #expect(try abs(#require(lib.preArmedNext?.preGainDb) - expectedCapped) < 1e-6)
+        await Task.yield()
+        try? await Task.sleep(for: .milliseconds(30))
+        let countAfterArm = setNextCount.withLock { $0 }
+        #expect(countAfterArm == 1)
+
+        // Switching ReplayGain mode updates preArmedNext.preGainDb without re-invoking setNext.
+        session.setReplayGainMode(.album)
+        #expect(lib.isPlaying)
+        #expect(try abs(#require(lib.preArmedNext?.preGainDb) - -2.0) < 1e-6)
+        session.setReplayGainPreventClipping(false)
+        session.setReplayGainMode(.track)
+        #expect(try abs(#require(lib.preArmedNext?.preGainDb) - 3.0) < 1e-6)
+        session.setReplayGainMode(.off)
+        #expect(lib.preArmedNext?.preGainDb == nil)
+        #expect(lib.isPlaying)
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(setNextCount.withLock { $0 } == countAfterArm)
+    }
+
+    @Test @MainActor
+    func mainNudgeImmediatelyTriggersFormatSwitchAndGaplessTransitionWithoutDisplayTimer() async {
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        let prevNudge = SessionExecutionControl.active.onMainNudge
+        defer {
+            session.displayTimer?.invalidate()
+            session.displayTimer = nil
+            SessionExecutionControl.active.onMainNudge = prevNudge
+        }
+        session.analyser.startDisplayTimer()
+        session.displayTimer?.invalidate()
+        session.displayTimer = nil
+
+        session.playbackEngine.switchSource(to: .localFiles)
+        let lib = session.localLibrary
+        lib.persistsQueueState = false
+
+        let state = Mutex<(status: LocalFilePlaybackStatus, advanceCalls: Int)>((
+            LocalFilePlaybackStatus(
+                active: true, paused: false, formatSwitchPending: false, reachedEOF: false,
+                sampleRate: 44_100, currentFrame: 100, totalFrames: 44_100 * 10, transitionGen: 1
+            ),
+            0
+        ))
+        lib.fileBridge = FilePlaybackControlBridge(
+            start: { _, _, _, _, _, _, _, _, _, _, _, _ in true },
+            stop: {},
+            setPaused: { _ in },
+            seek: { _ in true },
+            reconfigure: { _, _, _, _, _ in true },
+            advanceFormatSwitch: { _, _, _ in
+                state.withLock { s in
+                    s.advanceCalls += 1
+                    s.status = LocalFilePlaybackStatus(
+                        active: true, paused: false, formatSwitchPending: false, reachedEOF: false,
+                        sampleRate: 96_000, currentFrame: 0, totalFrames: 96_000 * 10, transitionGen: 2
+                    )
+                }
+                return true
+            },
+            setNext: { _, _, _, _ in true },
+            status: { state.withLock(\.status) }
+        )
+
+        let info44 = LocalAudioFileInfo(sampleRate: 44_100, bitsPerSample: 16, channels: 2, totalFrames: 44_100 * 10, codec: "FLAC")
+        let info96 = LocalAudioFileInfo(sampleRate: 96_000, bitsPerSample: 24, channels: 2, totalFrames: 96_000 * 10, codec: "FLAC")
+        lib.queue = [
+            LocalQueueItem(url: URL(fileURLWithPath: "/a44.flac"), info: info44, metadata: nil),
+            LocalQueueItem(url: URL(fileURLWithPath: "/b44.flac"), info: info44, metadata: nil),
+            LocalQueueItem(url: URL(fileURLWithPath: "/c96.flac"), info: info96, metadata: nil),
+        ]
+        lib.currentIndex = 0
+        lib.setLastObservedTransitionGen(1)
+        lib.setPlaybackActive(playing: true, paused: false, config: nil)
+
+        // 1. Gapless transition nudges MainActor directly -> advances currentIndex immediately.
+        state.withLock {
+            $0.status = LocalFilePlaybackStatus(
+                active: true, paused: false, formatSwitchPending: false, reachedEOF: false,
+                sampleRate: 44_100, currentFrame: 12, totalFrames: 44_100 * 10, transitionGen: 2
+            )
+        }
+        SessionExecutionControl.active.onMainNudge?()
+        #expect(lib.currentIndex == 1)
+
+        // 2. Format-switch pending nudges MainActor directly -> triggers advanceFormatSwitch without displayTimer.
+        state.withLock {
+            $0.status = LocalFilePlaybackStatus(
+                active: true, paused: false, formatSwitchPending: true, reachedEOF: false,
+                sampleRate: 44_100, currentFrame: 44_100 * 10, totalFrames: 44_100 * 10, transitionGen: 2
+            )
+        }
+        SessionExecutionControl.active.onMainNudge?()
+        for _ in 0..<50 {
+            if lib.currentIndex == 2 { break }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(state.withLock(\.advanceCalls) == 1)
+        #expect(lib.currentIndex == 2)
+    }
+
+    @Test @MainActor
+    func repeatOneGaplessTransitionReArmsSetNextAndPreGain() async throws {
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        let prevNudge = SessionExecutionControl.active.onMainNudge
+        defer {
+            session.displayTimer?.invalidate()
+            session.displayTimer = nil
+            SessionExecutionControl.active.onMainNudge = prevNudge
+        }
+        session.analyser.startDisplayTimer()
+        session.displayTimer?.invalidate()
+        session.displayTimer = nil
+
+        session.playbackEngine.switchSource(to: .localFiles)
+        session.dsp.setIsUpsamplingEnabled(true)
+        session.setReplayGainMode(.track)
+        let lib = session.localLibrary
+        lib.persistsQueueState = false
+        lib.repeatMode = .one
+
+        let state = Mutex<(status: LocalFilePlaybackStatus, setNextPaths: [String?])>((
+            LocalFilePlaybackStatus(
+                active: true, paused: false, formatSwitchPending: false, reachedEOF: false,
+                sampleRate: 44_100, currentFrame: 100, totalFrames: 44_100 * 10, transitionGen: 1
+            ),
+            []
+        ))
+        lib.fileBridge = FilePlaybackControlBridge(
+            start: { _, _, _, _, _, _, _, _, _, _, _, _ in true },
+            stop: {},
+            setPaused: { _ in },
+            seek: { _ in true },
+            reconfigure: { _, _, _, _, _ in true },
+            advanceFormatSwitch: { _, _, _ in true },
+            setNext: { path, _, _, _ in
+                state.withLock { $0.setNextPaths.append(path) }
+                return true
+            },
+            status: { state.withLock(\.status) }
+        )
+
+        let rgA = ReplayGainTags(trackGainDb: -6.0, albumGainDb: -6.0, trackPeak: 0.8, albumPeak: 0.8)
+        let meta = LocalAudioTrackMetadata(
+            title: "Loop", artist: "Artist", album: "Single", albumArtist: "Artist",
+            year: "2025", genre: "", trackNumber: 1, trackTotal: 1, discNumber: 1,
+            coverData: nil, coverMime: "", replayGain: rgA
+        )
+        let info = LocalAudioFileInfo(sampleRate: 44_100, bitsPerSample: 16, channels: 2, totalFrames: 44_100 * 10, codec: "FLAC")
+        lib.queue = [LocalQueueItem(url: URL(fileURLWithPath: "/loop.flac"), info: info, metadata: meta)]
+        lib.currentIndex = 0
+        lib.setLastObservedTransitionGen(1)
+        let activeCfg = lib.currentPlaybackConfig(forSampleRate: 44_100, codec: "FLAC")
+        lib.setPlaybackActive(playing: true, paused: false, config: activeCfg)
+        session.syncReplayGainForActiveTrack()
+        lib.syncPreArmedNext()
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(lib.isPlaying)
+        #expect(state.withLock(\.setNextPaths) == ["/loop.flac"])
+        #expect(try abs(#require(lib.preArmedNext?.preGainDb) - -6.0) < 1e-6)
+
+        // After C++ gapless transition consumes mNext, MainActor must re-arm /loop.flac for the next repeat.
+        state.withLock {
+            $0.status = LocalFilePlaybackStatus(
+                active: true, paused: false, formatSwitchPending: false, reachedEOF: false,
+                sampleRate: 44_100, currentFrame: 8, totalFrames: 44_100 * 10, transitionGen: 2
+            )
+        }
+        SessionExecutionControl.active.onMainNudge?()
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(lib.isPlaying)
+        #expect(lib.currentIndex == 0)
+        #expect(state.withLock(\.setNextPaths) == ["/loop.flac", "/loop.flac"])
+        #expect(try abs(#require(lib.preArmedNext?.preGainDb) - -6.0) < 1e-6)
     }
 }

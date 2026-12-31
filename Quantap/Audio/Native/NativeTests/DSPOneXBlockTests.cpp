@@ -7,13 +7,6 @@
 #include "DSPToneEQ.h"
 #include "LivePipelineBridge.h"
 
-#include "DSPBlock.h"
-#include "DSPBlockInternal.hpp"
-#include "DSPKernelBridge.h"
-#include "DSPToneEQ.h"
-#include "LivePipelineBridge.h"
-#include "NativeTestAssert.hpp"
-
 #include <cstdint>
 #include <vector>
 
@@ -85,9 +78,7 @@ QuantapToneEQ* loadTone(double rate, int kind, double hz, double db, double trim
 } // namespace DSPOneXBlockTestsSupport
 
 #include <cmath>
-#include <cstdint>
 #include <cstring>
-#include <vector>
 int runDSPOneXBlockTestsMore();
 
 QUANTAP_NATIVE_TEST(DSPOneXBlockTests) {

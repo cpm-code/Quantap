@@ -219,6 +219,7 @@ void testPCMFrameCarryEdges() {
 void testIdleRearmFacts() {
     QuantapHuntPackFormatFactsLive saved{};
     const int had = quantap_hunt_pack_format_facts_copy(&saved);
+    quantap_hunt_pack_format_facts_publish(nullptr);
     quantap_http_idle_rearm_reset_facts();
     QUANTAP_NATIVE_EXPECT(std::fabs(quantap_http_idle_rearm_pcm_cushion_seconds() - 0.08) < 1e-12);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_http_idle_rearm_http_out_now(), 0);

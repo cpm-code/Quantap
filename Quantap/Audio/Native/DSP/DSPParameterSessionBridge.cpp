@@ -419,16 +419,9 @@ extern "C" void quantap_dsp_persisted_settings_restore(
 
 extern "C" {
 
-int quantap_dsp_off_restamp_pipe_ready_off_play_usb_sets(void) { return 1; }
-
 int quantap_dsp_off_restamp_rebuild_usb_sets(int mixLiveAtTarget, int afterOffProgram) {
     if (afterOffProgram != 0) return 0;
     return mixLiveAtTarget != 0 ? 0 : 1;
-}
-
-int quantap_dsp_off_restamp_usb_sets_per_off_toggle(int mixLiveAfterPipeReadyOff) {
-    return quantap_dsp_off_restamp_pipe_ready_off_play_usb_sets() +
-           quantap_dsp_off_restamp_rebuild_usb_sets(mixLiveAfterPipeReadyOff, 1);
 }
 
 int quantap_remote_profile_dsp_intent_resolve(
@@ -457,12 +450,6 @@ int quantap_dsp_intent_persisted_want_on(
 int quantap_dsp_intent_uid_needs_heal(
     int userChoseOff, int globalOff, int hasUID, int uidEnabled) {
     return ((userChoseOff != 0 || globalOff != 0) && hasUID != 0 && uidEnabled != 0) ? 1 : 0;
-}
-
-int quantap_dsp_intent_ready_mirrors_match(
-    int sessionOn, int pipeModeReady, int pipeModeDSPOnReady) {
-    if (pipeModeReady == 0) return 1;
-    return ((sessionOn != 0) == (pipeModeDSPOnReady != 0)) ? 1 : 0;
 }
 
 } // extern "C"

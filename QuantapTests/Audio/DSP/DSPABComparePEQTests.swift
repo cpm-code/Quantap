@@ -37,46 +37,6 @@ extension DSPABCompareTests {
         )))
     }
 
-    @Test func tapPadAlignsShorterGroupDelay() {
-        #expect(DSPABCompare.tapPadFrames(groupDelayA: 10, groupDelayB: 40).padA == 30)
-        #expect(DSPABCompare.tapPadFrames(groupDelayA: 10, groupDelayB: 40).padB == 0)
-        #expect(DSPABCompare.tapPadFrames(groupDelayA: 40, groupDelayB: 10).padA == 0)
-        #expect(DSPABCompare.tapPadFrames(groupDelayA: 40, groupDelayB: 10).padB == 30)
-        #expect(DSPABCompare.tapPadFrames(groupDelayA: 12, groupDelayB: 12).padA == 0)
-        #expect(DSPABCompare.tapPadFrames(groupDelayA: 12, groupDelayB: 12).padB == 0)
-        #expect(DSPABCompare.livePadB(groupDelayA: 10, groupDelayB: 40) == 0)
-        #expect(DSPABCompare.livePadB(groupDelayA: 40, groupDelayB: 10) == 30)
-        #expect(DSPABCompare.livePadB(groupDelayA: 12, groupDelayB: 12) == 0)
-        #expect(DSPABCompare.groupDelayTapFrames(peakIndex: 400, multiplier: 4, limiterTapFrames: 3) == 103)
-        #expect(!(DSPABCompare.fillReady(tapFrames: 50, needTapFrames: 103)))
-        #expect(DSPABCompare.fillReady(tapFrames: 103, needTapFrames: 103))
-        #expect(DSPABCompare.fillReady(tapFrames: 0, needTapFrames: 0))
-        #expect(DSPABCompare.fillReady(tapFrames: -1, needTapFrames: -8))
-        #expect(!(DSPABCompare.fillReady(tapFrames: -1, needTapFrames: 1)))
-    }
-
-    @Test func alignPlanDoesNotDelayLiveA() {
-        let longerB = DSPABAlignPlan(groupDelayA: 10, groupDelayB: 40)
-        #expect(longerB.padB == 0)
-        #expect(longerB.needTapFrames == 40)
-
-        let shorterB = DSPABAlignPlan(groupDelayA: 40, groupDelayB: 10)
-        #expect(shorterB.padB == 30)
-        #expect(shorterB.needTapFrames == 40)
-    }
-
-    @Test func minPhaseVsLinearArmDoesNotPadA() {
-        let n = DSPSincKernel.TapLength.default
-        let minp = DSPSincKernel.delayVisual(length: n, multiplier: 4, phase: .minimum)
-        let lin = DSPSincKernel.delayVisual(length: n, multiplier: 4, phase: .linear)
-        let gdA = DSPABCompare.groupDelayTapFrames(peakIndex: minp.peakIndex, multiplier: 4, limiterTapFrames: 3)
-        let gdB = DSPABCompare.groupDelayTapFrames(peakIndex: lin.peakIndex, multiplier: 4, limiterTapFrames: 3)
-        #expect(DSPABCompare.tapPadFrames(groupDelayA: gdA, groupDelayB: gdB).padA > 1_000)
-        let plan = DSPABAlignPlan(groupDelayA: gdA, groupDelayB: gdB)
-        #expect(plan.padB == 0)
-        #expect(plan.needTapFrames == gdB)
-    }
-
     @Test func modeCopyNamesHearingAndTarget() {
         #expect(DSPABCopy.modeRow(
             interpLabel: "Live",
@@ -228,8 +188,60 @@ extension DSPABCompareTests {
             peqLabel: "Live",
             cheapCurveOff: true,
             peqOn: true,
-            toneBadge: "GEQ"
+            toneBadge: "GEQ",
+            toneActiveBadge: "GEQ · Linear"
         ) == "GEQ Bypass")
+        #expect(DSPABCopy.cardBadge(
+            output: Int32(quantapDSPABOutputLiveFIR),
+            interpLabel: "Live",
+            peqLabel: "Live",
+            cheapCurveOff: false,
+            peqOn: true,
+            toneBadge: "GEQ",
+            toneActiveBadge: "GEQ · Linear"
+        ) == "GEQ · Linear")
+        let geqLinear = DSPToneCurve(
+            on: true,
+            trimDb: 0,
+            bands: [],
+            graphicNodes: [
+                DSPToneGraphicNode(hz: 100, db: 0),
+                DSPToneGraphicNode(hz: 1_000, db: 0),
+            ],
+            convolution: nil,
+            linearPhase: true
+        )
+        var geqMin = geqLinear
+        geqMin.linearPhase = false
+        let peqLinear = DSPToneCurve(on: true, trimDb: 0, bands: [], graphicNodes: [], convolution: nil, linearPhase: true)
+        var peqMin = peqLinear
+        peqMin.linearPhase = false
+        let irCurve = DSPToneCurve(
+            on: true,
+            trimDb: 0,
+            bands: [],
+            graphicNodes: [],
+            convolution: DSPToneConvolution(
+                id: UUID(),
+                name: "Test",
+                fileName: "test.wav",
+                fileSampleRate: 48_000,
+                channelCount: 1,
+                tapCountAtFileRate: 1_024
+            )
+        )
+        #expect(geqLinear.cardActiveBadge == "GEQ · Linear")
+        #expect(geqMin.cardActiveBadge == "GEQ · Min")
+        #expect(peqLinear.cardActiveBadge == "PEQ · Linear")
+        #expect(peqMin.cardActiveBadge == "PEQ · Min")
+        #expect(irCurve.cardActiveBadge == "IR")
+        var health = DSPLoopHealth()
+        health.tapHz = 48_000
+        health.peqDelaySamples = 4_800
+        health.limitDelaySamples = 480
+        #expect(abs(health.eqDelaySeconds(fallbackRate: 44_100) - 0.1) < 1e-9)
+        #expect(abs(health.limiterDelaySeconds(fallbackRate: 44_100) - 0.01) < 1e-9)
+        #expect(abs(health.totalDelaySeconds(interpolatorSeconds: 0.02, fallbackRate: 44_100) - 0.13) < 1e-9)
         #expect(DSPABCopy.cardBadge(
             output: Int32(quantapDSPABOutputLiveFIR),
             interpLabel: "Live",

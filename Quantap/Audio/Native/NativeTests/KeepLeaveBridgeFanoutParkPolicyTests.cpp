@@ -153,15 +153,6 @@ void testLeftoverHuntParkDecide() {
         quantap_grid_hunt_park_from_tap_rearm_hz(0.0), quantap_grid_hunt_order_first_hz());
 }
 
-void testFanoutFlushBarrierPolicy() {
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_fanout_live_pack_wipe_requires_barrier(), 1);
-    QUANTAP_NATIVE_EXPECT(
-        std::strcmp(
-            quantap_fanout_live_pack_wipe_barrier_check_script(),
-            "scripts/check-fanout-live-pack-wipe-barrier.py") == 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_fanout_off_tail_barrier_before_stop(), 1);
-}
-
 void testKeepProvePlanLeaveTick() {
     QuantapKeepProveLeaveTickPlan plan{};
     quantap_keep_prove_plan_leave_tick(
@@ -239,7 +230,6 @@ void testParkFromTapAndStartSkip() {
 QUANTAP_NATIVE_TEST_VOID(KeepLeaveBridgeFanoutParkPolicyTests) {
     testFanoutEmptyPollAndFillCeiling();
     testLeftoverHuntParkDecide();
-    testFanoutFlushBarrierPolicy();
     testKeepProvePlanLeaveTick();
     testParkFromTapAndStartSkip();
 }

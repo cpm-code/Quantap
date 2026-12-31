@@ -40,28 +40,6 @@ int quantap_music_player_make_track_key(
     int cap);
 #endif
 
-int quantap_music_player_info_track_key(
-    const char* _Nullable packed,
-    int bytes,
-    char* _Nullable out,
-    int cap);
-
-int quantap_music_player_info_album(
-    const char* _Nullable packed,
-    int bytes,
-    char* _Nullable out,
-    int cap);
-
-int quantap_music_player_info_persistent_id(
-    const char* _Nullable packed,
-    int bytes,
-    char* _Nullable out,
-    int cap);
-
-int quantap_music_player_info_playing(
-    const char* _Nullable packed,
-    int bytes);
-
 int quantap_music_player_info_playback_position(
     const char* _Nullable packed,
     int bytes,

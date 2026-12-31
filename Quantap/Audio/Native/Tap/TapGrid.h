@@ -77,6 +77,7 @@ void quantap_tap_convert_int16(const float* _Nullable src, int stride, int count
 void quantap_tap_convert_int24(const float* _Nullable src, int stride, int count, float* _Nullable scratch, int32_t* _Nullable dest);
 void quantap_tap_pack_int32_shift(const int32_t* _Nullable left, const int32_t* _Nullable right, int frames, int mono, uint8_t* _Nullable out);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 QuantapDACFillPeaks quantap_tap_pack_generic(
     const QuantapTapSourceFormat* format,
     const void* _Nullable left,
@@ -89,5 +90,6 @@ QuantapDACFillPeaks quantap_tap_pack_generic(
     double* _Nullable ditherPrevL,
     double* _Nullable ditherPrevR,
     uint8_t* _Nullable out);
+#endif
 
 QUANTAP_C_BRIDGE_END

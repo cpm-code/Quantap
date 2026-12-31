@@ -355,35 +355,6 @@ int quantap_http_pcm_frame_carry_write(
 
 namespace {
 
-struct HTTPMethodRow {
-    int32_t code{};
-    const char* persist{};
-};
-
-constexpr auto kRearmLine = std::to_array<HTTPMethodRow>({
-    {quantapHTTPRearmReasonIdleOutput, "HTTP GET re-armed (HTTP\u2192 was idle)"},
-    {quantapHTTPRearmReasonAbortedReclock, "HTTP GET re-armed after aborted reclock"},
-});
-
-constexpr auto kMethodToken = std::to_array<HTTPMethodRow>({
-    {quantapHTTPMethodGet, "GET"},
-    {quantapHTTPMethodHead, "HEAD"},
-    {quantapHTTPMethodPost, "POST"},
-});
-
-void trimUpper(char* dst, int cap, const char* src) {
-    if (dst == nullptr || cap <= 0) return;
-    dst[0] = '\0';
-    if (src == nullptr) return;
-    const std::string_view t = quantap::textOps::trim(std::string_view(src), quantap::textOps::isAsciiWs);
-    int i = 0;
-    for (unsigned char c : t) {
-        if (i + 1 >= cap) break;
-        dst[i++] = static_cast<char>(std::toupper(c));
-    }
-    dst[i] = '\0';
-}
-
 bool endsWith(const char* path, const char* suffix) {
     return std::string_view(path).ends_with(std::string_view(suffix));
 }
@@ -396,48 +367,11 @@ bool contains(const char* path, const char* needle) {
 
 extern "C" {
 
-void quantap_http_rearm_reason_success_line(int32_t code, char* out, int cap) {
-    const char* line = "";
-    if (const HTTPMethodRow* row = presentationFindByCode(std::span{kRearmLine}, code)) line = row->persist;
-    copyCStrSigned(out, cap, line);
-}
-
 void quantap_http_method_make(int32_t kind, const char* other, QuantapHTTPMethod* out) {
     if (out == nullptr) return;
     presentationClear(out);
     out->kind = kind;
     presentationCopy(out->otherBuf, sizeof out->otherBuf, other);
-}
-
-void quantap_http_method_parse(const char* raw, QuantapHTTPMethod* out) {
-    if (out == nullptr) return;
-    presentationClear(out);
-    char token[48];
-    trimUpper(token, int(sizeof(token)), raw);
-    if (const int32_t code = presentationParse(token, std::span{kMethodToken}); code >= 0) {
-        out->kind = code;
-        return;
-    }
-    out->kind = quantapHTTPMethodOther;
-    if (token[0] == '\0' && raw != nullptr) {
-        presentationCopy(out->otherBuf, sizeof out->otherBuf, raw);
-        return;
-    }
-    presentationCopy(out->otherBuf, sizeof out->otherBuf, token);
-}
-
-void quantap_http_method_token_presentation(QuantapHTTPMethod method, char* out, int cap) {
-    quantap_http_method_token(method.kind, method.otherBuf, out, cap);
-}
-
-void quantap_http_method_token(int32_t kind, const char* other, char* out, int cap) {
-    const char* token = other;
-    if (const HTTPMethodRow* row = presentationFindByCode(std::span{kMethodToken}, kind)) token = row->persist;
-    copyCStrSigned(out, cap, token);
-}
-
-int32_t quantap_http_method_is_safe_read(int32_t kind) {
-    return (kind == quantapHTTPMethodGet || kind == quantapHTTPMethodHead) ? 1 : 0;
 }
 
 int32_t quantap_http_status_code_parse(const char* head) {
@@ -511,11 +445,6 @@ int quantap_upnp_connection_info_soap(int directionInput, char* out, int cap) {
         return -1;
     }
     return n;
-}
-
-int32_t quantap_http_header_fields_should_write(int32_t duplicates, int32_t alreadyHasKey) {
-    if (duplicates == quantapHTTPHeaderKeepFirst && alreadyHasKey != 0) return 0;
-    return 1;
 }
 
 int quantap_http_lpcm_content_type_parse(

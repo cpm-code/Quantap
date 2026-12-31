@@ -157,7 +157,7 @@ struct DashboardHeader: View {
                         NSWorkspace.shared.open(update.pageURL)
                     } label: {
                         DashboardCapsuleBadge(
-                            text: "Update \(update.version)",
+                            text: loc("Update \(update.version)"),
                             color: .blue,
                             weight: .semibold,
                             font: .caption,
@@ -168,10 +168,10 @@ struct DashboardHeader: View {
                     }
                     .buttonStyle(.plain)
                     .infoHover(
-                        "Quantap \(update.version) is available on GitHub Releases. Click to open the release page.",
-                        title: "Update available"
+                        loc("Quantap \(update.version) is available on GitHub Releases. Click to open the release page."),
+                        title: loc("Update available")
                     )
-                    .accessibilityLabel("Update \(update.version) available")
+                    .accessibilityLabel(loc("Update \(update.version) available"))
                 }
                 SetupHeaderButton(session: session, openWindow: openWindow)
                 Button {
@@ -181,7 +181,10 @@ struct DashboardHeader: View {
                         .labelStyle(.iconOnly)
                 }
                 .controlSize(DashboardChrome.headerControlSize)
-                .infoHover("Refresh speakers, DACs, and loopback devices (⌘R).", title: "Refresh devices")
+                .infoHover(
+                    loc("Refresh speakers, DACs, and loopback devices (⌘R)."),
+                    title: loc("Refresh devices")
+                )
                 .accessibilityLabel("Refresh audio devices")
             }
             if let line = DashboardStatusLine.dashboardRoutineLine(
@@ -263,7 +266,10 @@ struct DashboardHeader: View {
                 }
             }
             .fixedSize(horizontal: true, vertical: false)
-            .infoHover("Switch between Apple Music and local files (FLAC, ALAC, WAV, AIFF, DSD). Opens Library (⌘L).", title: "Input source")
+            .infoHover(
+                loc("Switch between Apple Music and local files (FLAC, ALAC, WAV, AIFF, DSD). Opens Library (⌘L)."),
+                title: loc("Input source")
+            )
 
             if session.inputSource == .appleMusic {
                 Picker("Loopback", selection: .mainActor(
@@ -294,7 +300,7 @@ struct DashboardHeader: View {
                 .disabled(!loopbackPickerEnabled)
                 .infoHover(
                     LoopbackPickerChrome.help(enabled: loopbackPickerEnabled, routeCaption: sourceCaption),
-                    title: "Loopback"
+                    title: loc("Loopback")
                 )
                 .accessibilityLabel("Loopback")
                 ListenHeaderButton(session: session)
@@ -312,7 +318,7 @@ struct DashboardHeader: View {
 
     private var sourceCaption: String {
         if session.devices.loopbackDevices.isEmpty {
-            return "Install a 2-channel loopback driver. Music must play into that device as System Default."
+            return loc("Install a 2-channel loopback driver. Music must play into that device as System Default.")
         }
         if !session.devices.systemOutputIsLoopback {
             return OutputSinkChrome.loopbackRouteCaption(loopbackName: session.devices.loopbackDeviceName)
@@ -336,7 +342,7 @@ struct DashboardHeader: View {
             verticalPadding: 5,
             fillOpacity: 0.18
         )
-        .infoHover(text, title: "Status")
+        .infoHover(text, title: loc("Status"))
         .accessibilityLabel(text)
     }
 
@@ -358,7 +364,7 @@ struct DashboardHeader: View {
                     .strokeBorder(.separator, lineWidth: 1)
             )
             .textSelection(.enabled)
-            .infoHover(text, title: "Status")
+            .infoHover(text, title: loc("Status"))
             .accessibilityLabel("Status: \(text)")
     }
 }
@@ -398,16 +404,16 @@ private struct SetupHeaderButton: View {
             title: QuantapSetupWindow.title
         )
         .accessibilityLabel(
-            firstRunBadge ? "Setup, First Listen incomplete" : QuantapSetupWindow.title
+            firstRunBadge ? loc("Setup, First Listen incomplete") : QuantapSetupWindow.title
         )
     }
 
     private func setupButtonHover(firstRunBadge: Bool) -> String {
         if firstRunBadge {
             return FirstRunChecklist.summaryLine(session.firstRunFacts)
-                ?? "Open Setup (⌘,) — First Listen still open."
+                ?? loc("Open Setup (⌘,) — First Listen still open.")
         }
-        return "Open Setup (⌘,) — settings overview and live values."
+        return loc("Open Setup (⌘,) — settings overview and live values.")
     }
 }
 

@@ -57,9 +57,6 @@ struct CaptureChrome: Equatable, Sendable {
     var holdCause: LocalDACHoldCause
     var stateKind: StateKind
     var streaming: Bool
-    var reclockPhase: ReclockPhase
-    var halPressure: Bool
-    var tapAllowed: Bool
     var musicSource: Bool
     var musicPlaying: Bool
     var musicTrackKnown: Bool
@@ -128,9 +125,6 @@ struct CaptureChrome: Equatable, Sendable {
         holdCause: .none,
         stateKind: .idle,
         streaming: false,
-        reclockPhase: .matching,
-        halPressure: false,
-        tapAllowed: false,
         musicSource: true,
         musicPlaying: false,
         musicTrackKnown: false,

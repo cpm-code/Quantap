@@ -246,7 +246,7 @@ extension StreamSession {
     }
 
     func applyPackedPipeRebuildHostEffect(_ effect: QuantapHostEffect? = nil) {
-        let duties = Int((effect ?? currentHostEffect())?.duties ?? 0)
+        let duties = Int((effect ?? Self.currentHostEffect())?.duties ?? 0)
         let scratch = hostPipeCommitScratch.rebuild
         if (duties & quantapPackedPipeRebuildDutyAssignFormat) != 0 {
             format = scratch.target

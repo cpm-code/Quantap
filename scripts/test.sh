@@ -34,11 +34,16 @@ export PYTHONDONTWRITEBYTECODE=1
 cd "$(dirname "$0")/.." || exit 1
 # shellcheck source=test-load-schedule.sh
 source "$(dirname "$0")/test-load-schedule.sh"
+# shellcheck source=lib/ci-progress.sh
+source "$(dirname "$0")/lib/ci-progress.sh"
+ci_progress_claim_fd
 
 _BG_PIDS=()
 _BG_FILES=()
 _BG_DIRS=()
 _LAST_XCODE_STATUS=0
+_LAST_XCODE_ELAPSED=0
+_LAST_XCODE_DETAIL=""
 kill_bg_tree() {
   local pid="$1"
   pkill -P "$pid" 2>/dev/null || true
@@ -117,9 +122,12 @@ stage_verbose() {
   [[ "${QUANTAP_TEST_VERBOSE:-0}" == "1" ]]
 }
 
-run_stage() {
-  local name="$1"
-  shift
+run_progress_stage() {
+  local weight="$1"
+  local label="$2"
+  local name="$3"
+  shift 3
+  ci_progress_start "$weight" "$label"
   local t0 t1 log st
   log="$(mktemp "${TMPDIR:-/tmp}/quantap-stage.XXXXXX")"
   t0="$(date +%s)"
@@ -139,10 +147,12 @@ run_stage() {
     STAGE_RESULTS+=("$name: FAILED (exit $st, ${elapsed}s)")
     echo "---- $name: FAILED (exit $st, ${elapsed}s) ----" >&2
     cat "$log" >&2
+    ci_progress_done "$weight" "FAIL" "$elapsed" "$label" "exit ${st}"
   else
     STAGE_RESULTS+=("$name: ok (${elapsed}s)")
     grep -E '^test-load:' "$log" || true
     echo "---- $name: ok (${elapsed}s) ----"
+    ci_progress_done "$weight" "PASS" "$elapsed" "$label"
   fi
   rm -f "$log"
   fail_fast_exit
@@ -199,7 +209,26 @@ if [[ "${QUANTAP_TEST_XCTEST_ONLY:-0}" == "1" ]]; then
   _stages=()
 fi
 
+if ! ci_progress_is_managed; then
+  if [[ "$XCTEST_ONLY" -eq 1 ]]; then
+    ci_progress_init 1 100
+  elif [[ "$SKIP_XCTEST" -eq 1 ]]; then
+    ci_progress_init 7 100
+  elif [[ "$OVERLAP_CXX" -eq 1 ]]; then
+    ci_progress_init 8 89
+  else
+    ci_progress_init 8 100
+  fi
+fi
+
 if [[ "${#_stages[@]}" -gt 0 ]]; then
+  _prelude_weight=5
+  if [[ "$SKIP_XCTEST" -eq 1 ]]; then
+    _prelude_weight=8
+  fi
+  ci_progress_start "$_prelude_weight" "Prelude checks & native modules (${#_stages[@]} checks)"
+  _prelude_t0="$(date +%s)"
+  _prelude_failed_names=()
   _p_dir="$(mktemp -d "${TMPDIR:-/tmp}/quantap-prelude.XXXXXX")"
   _BG_DIRS+=("$_p_dir")
   _p_pids=()
@@ -219,7 +248,7 @@ if [[ "${#_stages[@]}" -gt 0 ]]; then
       _st=$?
       _t1="$(date +%s)"
       printf '%d %d\n' "$_st" "$((_t1 - _t0))" >"$_pmeta"
-    ) &
+    ) 3>&- &
     _p_pids+=("$!")
     _BG_PIDS+=("$!")
     _p_idx=$((_p_idx + 1))
@@ -239,6 +268,7 @@ if [[ "${#_stages[@]}" -gt 0 ]]; then
     fi
     if [[ "$_st" -ne 0 ]]; then
       STAGE_FAILED=1
+      _prelude_failed_names+=("$_name")
       STAGE_RESULTS+=("$_name: FAILED (exit $_st, ${_elapsed}s)")
       echo "---- $_name: FAILED (exit $_st, ${_elapsed}s) ----" >&2
       cat "$_plog" >&2
@@ -251,6 +281,12 @@ if [[ "${#_stages[@]}" -gt 0 ]]; then
     fi
   done
   rm -rf "$_p_dir"
+  _prelude_elapsed=$(($(date +%s) - _prelude_t0))
+  if [[ "${#_prelude_failed_names[@]}" -gt 0 ]]; then
+    ci_progress_done "$_prelude_weight" "FAIL" "$_prelude_elapsed" "Prelude checks & native modules" "failed: ${_prelude_failed_names[*]}"
+  else
+    ci_progress_done "$_prelude_weight" "PASS" "$_prelude_elapsed" "Prelude checks & native modules" "${#_stages[@]} checks"
+  fi
   fail_fast_exit
 fi
 
@@ -350,6 +386,8 @@ run_xcodebuild_action() {
   fi
 
   _LAST_XCODE_STATUS="$status"
+  _LAST_XCODE_ELAPSED="$elapsed"
+  _LAST_XCODE_DETAIL=""
   if [[ "$status" -ne 0 ]]; then
     STAGE_FAILED=1
     STAGE_RESULTS+=("$name: FAILED (exit $status, ${elapsed}s)")
@@ -371,8 +409,14 @@ run_xcodebuild_action() {
     STAGE_RESULTS+=("$name: ok (${elapsed}s)")
     echo "---- $name: ok (${elapsed}s) ----"
     if [[ -f "$log" ]]; then
-      local passed
+      local passed st_count
       passed="$(grep -E 'Executed [0-9]+ tests, with 0 failures' "$log" | tail -1 || true)"
+      st_count="$(awk '/Test run with [0-9]+ tests.* passed/ { for (i = 1; i <= NF; i++) if ($i == "with" && $(i+1) ~ /^[0-9]+$/) s += $(i+1) } END { print s + 0 }' "$log" 2>/dev/null || echo 0)"
+      if [[ "$st_count" -gt 0 ]]; then
+        _LAST_XCODE_DETAIL="${st_count} tests passed"
+      elif [[ -n "$passed" && "$passed" != *"Executed 0 tests"* ]]; then
+        _LAST_XCODE_DETAIL="${passed#"${passed%%[![:space:]]*}"}"
+      fi
       if [[ -n "$passed" ]]; then
         echo "  ${passed#"${passed%%[![:space:]]*}"}"
       fi
@@ -405,6 +449,8 @@ cap_overlap_jobs() {
 }
 
 native_fail_fast_if_done() {
+  local weight="${1:-7}"
+  local label="${2:-Native C++ tests}"
   if [[ ! -f "${_native_meta:-}" ]]; then
     return 0
   fi
@@ -417,6 +463,7 @@ native_fail_fast_if_done() {
   STAGE_FAILED=1
   STAGE_RESULTS+=("run-native-cpp-tests: FAILED (exit ${_native_status}, ${_native_elapsed}s)")
   echo "---- run-native-cpp-tests: FAILED (exit ${_native_status}, ${_native_elapsed}s) ----" >&2
+  ci_progress_done "$weight" "FAIL" "${_native_elapsed}" "$label" "exit ${_native_status}"
   rm -f "$_native_log" "$_native_meta"
   fail_fast_exit
 }
@@ -439,34 +486,53 @@ require_homebrew_llvm() {
   STAGE_FAILED=1
   STAGE_RESULTS+=("$stage: FAILED (Homebrew llvm not installed)")
   echo "---- $stage: FAILED (Homebrew llvm not installed) ----" >&2
-  fail_fast_exit
   return 1
 }
 
 run_rtsan_stage() {
+  local weight="${1:-11}"
   if require_homebrew_llvm run-native-cpp-rtsan-tests; then
-    run_stage run-native-cpp-rtsan-tests env QUANTAP_NATIVE_RTSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip ./scripts/run-native-cpp-tests.sh
+    run_progress_stage "$weight" "Native C++ RTSan" run-native-cpp-rtsan-tests \
+      env QUANTAP_NATIVE_RTSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip ./scripts/run-native-cpp-tests.sh
+  else
+    ci_progress_start "$weight" "Native C++ RTSan"
+    ci_progress_done "$weight" "FAIL" 0 "Native C++ RTSan" "Homebrew llvm missing"
+    fail_fast_exit
   fi
 }
 
 run_fuzz_parsers_stage() {
+  local weight="${1:-5}"
   if require_homebrew_llvm fuzz-parsers-smoke; then
-    run_stage fuzz-parsers-smoke ./scripts/fuzz-parsers.sh "${QUANTAP_FUZZ_SECONDS:-5}"
+    run_progress_stage "$weight" "Parser fuzz smoke" fuzz-parsers-smoke \
+      ./scripts/fuzz-parsers.sh "${QUANTAP_FUZZ_SECONDS:-5}"
+  else
+    ci_progress_start "$weight" "Parser fuzz smoke"
+    ci_progress_done "$weight" "FAIL" 0 "Parser fuzz smoke" "Homebrew llvm missing"
+    fail_fast_exit
   fi
 }
 
 if [[ "$XCTEST_ONLY" -eq 1 ]]; then
-  run_xcodebuild_action test "xcodebuild test"
+  ci_progress_start 100 "Xcode XCTest suite"
+  run_xcodebuild_action test "xcodebuild test" || true
+  if [[ "$_LAST_XCODE_STATUS" -eq 0 ]]; then
+    ci_progress_done 100 "PASS" "$_LAST_XCODE_ELAPSED" "Xcode XCTest suite" "$_LAST_XCODE_DETAIL"
+  else
+    ci_progress_done 100 "FAIL" "$_LAST_XCODE_ELAPSED" "Xcode XCTest suite" "exit ${_LAST_XCODE_STATUS}"
+  fi
 elif [[ "$SKIP_XCTEST" -eq 1 ]]; then
-  run_stage run-native-cpp-tests ./scripts/run-native-cpp-tests.sh
-  run_stage run-native-cpp-asan-tests env QUANTAP_NATIVE_ASAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip ./scripts/run-native-cpp-tests.sh
-  run_stage run-native-cpp-tsan-tests env QUANTAP_NATIVE_TSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip QUANTAP_NATIVE_TEST_EXCLUDE="$QUANTAP_NATIVE_TSAN_EXCLUDE" ./scripts/run-native-cpp-tests.sh
-  run_rtsan_stage
-  run_fuzz_parsers_stage
-  run_stage check-cxx-style ./scripts/check-cxx-style.sh
+  run_progress_stage 18 "Native C++ tests" run-native-cpp-tests ./scripts/run-native-cpp-tests.sh
+  run_progress_stage 18 "Native C++ ASan" run-native-cpp-asan-tests env QUANTAP_NATIVE_ASAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip ./scripts/run-native-cpp-tests.sh
+  run_progress_stage 20 "Native C++ TSan" run-native-cpp-tsan-tests env QUANTAP_NATIVE_TSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip QUANTAP_NATIVE_TEST_EXCLUDE="$QUANTAP_NATIVE_TSAN_EXCLUDE" ./scripts/run-native-cpp-tests.sh
+  run_rtsan_stage 15
+  run_fuzz_parsers_stage 6
+  run_progress_stage 15 "C++ style (clang-format, clang-tidy, cppcheck)" check-cxx-style ./scripts/check-cxx-style.sh
 elif [[ "$OVERLAP_CXX" -eq 1 ]]; then
-  run_stage build-native-cpp-tests env QUANTAP_NATIVE_BUILD_ONLY=1 ./scripts/run-native-cpp-tests.sh
+  run_progress_stage 5 "Native C++ test build" build-native-cpp-tests env QUANTAP_NATIVE_BUILD_ONLY=1 ./scripts/run-native-cpp-tests.sh
   # Overlap ASan and RTSan (both non-deadline) on half the sanitizer budget each.
+  ci_progress_start 14 "Native C++ ASan + RTSan"
+  _san_pair_t0="$(date +%s)"
   _san_total="$(quantap_sanitizer_run_width 8)"
   _san_pair=$((_san_total / 2))
   if [[ "$_san_pair" -lt 1 ]]; then
@@ -496,7 +562,7 @@ elif [[ "$OVERLAP_CXX" -eq 1 ]]; then
     _ast=$?
     _at1="$(date +%s)"
     printf '%d %d\n' "$_ast" "$((_at1 - _at0))" >"$_asan_meta"
-  ) &
+  ) 3>&- &
   _asan_pid=$!
   _BG_PIDS+=("$_asan_pid")
   _BG_FILES+=("$_asan_log" "$_asan_meta")
@@ -509,7 +575,7 @@ elif [[ "$OVERLAP_CXX" -eq 1 ]]; then
       _rst=$?
       _rt1="$(date +%s)"
       printf '%d %d\n' "$_rst" "$((_rt1 - _rt0))" >"$_rtsan_meta"
-    ) &
+    ) 3>&- &
     _rtsan_pid=$!
     _BG_PIDS+=("$_rtsan_pid")
     _BG_FILES+=("$_rtsan_log" "$_rtsan_meta")
@@ -557,13 +623,24 @@ elif [[ "$OVERLAP_CXX" -eq 1 ]]; then
       echo "---- run-native-cpp-rtsan-tests: ok (${_rtsan_el}s) ----"
     fi
     rm -f "$_rtsan_log" "$_rtsan_meta"
+  else
+    _rtsan_st=1
+  fi
+  _san_pair_el=$(($(date +%s) - _san_pair_t0))
+  if [[ "$_asan_st" -ne 0 || "$_rtsan_st" -ne 0 ]]; then
+    ci_progress_done 14 "FAIL" "$_san_pair_el" "Native C++ ASan + RTSan" "ASan=${_asan_st} RTSan=${_rtsan_st}"
+  else
+    ci_progress_done 14 "PASS" "$_san_pair_el" "Native C++ ASan + RTSan"
   fi
   fail_fast_exit
-  run_stage run-native-cpp-tsan-tests env QUANTAP_NATIVE_TSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip QUANTAP_NATIVE_TEST_EXCLUDE="$QUANTAP_NATIVE_TSAN_EXCLUDE" ./scripts/run-native-cpp-tests.sh
+  run_progress_stage 11 "Native C++ TSan" run-native-cpp-tsan-tests env QUANTAP_NATIVE_TSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip QUANTAP_NATIVE_TEST_EXCLUDE="$QUANTAP_NATIVE_TSAN_EXCLUDE" ./scripts/run-native-cpp-tests.sh
   # Overlap fuzz smoke with native tests / build-for-testing / cxx-style.
+  ci_progress_start 16 "Xcode build-for-testing (+ native tests, C++ style, fuzz)"
+  _bft_stage_t0="$(date +%s)"
   _fuzz_log="${TMPDIR:-/tmp}/quantap-fuzz-$$.log"
   _fuzz_meta="${TMPDIR:-/tmp}/quantap-fuzz-meta-$$.txt"
   _fuzz_pid=""
+  _fuzz_missing_llvm=0
   if require_homebrew_llvm fuzz-parsers-smoke; then
     set +e
     (
@@ -572,11 +649,13 @@ elif [[ "$OVERLAP_CXX" -eq 1 ]]; then
       _fst=$?
       _ft1="$(date +%s)"
       printf '%d %d\n' "$_fst" "$((_ft1 - _ft0))" >"$_fuzz_meta"
-    ) &
+    ) 3>&- &
     _fuzz_pid=$!
     _BG_PIDS+=("$_fuzz_pid")
     _BG_FILES+=("$_fuzz_log" "$_fuzz_meta")
     set -u
+  else
+    _fuzz_missing_llvm=1
   fi
   _native_status=1
   _native_elapsed=0
@@ -609,7 +688,7 @@ elif [[ "$OVERLAP_CXX" -eq 1 ]]; then
     _nst=$?
     _nt1="$(date +%s)"
     printf '%d %d\n' "$_nst" "$((_nt1 - _nt0))" >"$_native_meta"
-  ) &
+  ) 3>&- &
   _native_pid=$!
   _BG_PIDS+=("$_native_pid")
   _BG_FILES+=("$_native_log" "$_native_meta")
@@ -639,15 +718,20 @@ elif [[ "$OVERLAP_CXX" -eq 1 ]]; then
     _cst=$?
     _ct1="$(date +%s)"
     printf '%d %d\n' "$_cst" "$((_ct1 - _ct0))" >"$_cxx_meta"
-  ) &
+  ) 3>&- &
   _cxx_pid=$!
   _BG_PIDS+=("$_cxx_pid")
   _BG_FILES+=("$_cxx_log" "$_cxx_meta")
   set -u
   _bft_st=0
   if [[ "$_xcode_jobs" -gt 0 ]]; then
-    QUANTAP_XCODEBUILD_JOBS="$_xcode_jobs" run_xcodebuild_action build-for-testing "xcodebuild build-for-testing"
+    QUANTAP_XCODEBUILD_JOBS="$_xcode_jobs" run_xcodebuild_action build-for-testing "xcodebuild build-for-testing" || true
     _bft_st="$_LAST_XCODE_STATUS"
+    if [[ "$_bft_st" -ne 0 ]]; then
+      ci_progress_done 16 "FAIL" "$(($(date +%s) - _bft_stage_t0))" "Xcode build-for-testing" "exit ${_bft_st}"
+    else
+      ci_progress_done 16 "PASS" "$(($(date +%s) - _bft_stage_t0))" "Xcode build-for-testing"
+    fi
     if [[ "$_bft_st" -ne 0 && "$FAIL_FAST" -eq 1 ]]; then
       kill_bg_tree "$_native_pid"
       kill_bg_tree "$_cxx_pid"
@@ -666,9 +750,14 @@ elif [[ "$OVERLAP_CXX" -eq 1 ]]; then
   else
     wait "$_native_pid" 2>/dev/null || true
     untrack_bg_pid "$_native_pid"
-    native_fail_fast_if_done
-    run_xcodebuild_action build-for-testing "xcodebuild build-for-testing"
+    native_fail_fast_if_done 16 "Xcode build-for-testing (+ native tests)"
+    run_xcodebuild_action build-for-testing "xcodebuild build-for-testing" || true
     _bft_st="$_LAST_XCODE_STATUS"
+    if [[ "$_bft_st" -ne 0 ]]; then
+      ci_progress_done 16 "FAIL" "$(($(date +%s) - _bft_stage_t0))" "Xcode build-for-testing" "exit ${_bft_st}"
+    else
+      ci_progress_done 16 "PASS" "$(($(date +%s) - _bft_stage_t0))" "Xcode build-for-testing"
+    fi
     if [[ "$_bft_st" -ne 0 && "$FAIL_FAST" -eq 1 ]]; then
       kill_bg_tree "$_cxx_pid"
       if [[ -n "${_fuzz_pid:-}" ]]; then kill_bg_tree "$_fuzz_pid"; fi
@@ -682,9 +771,12 @@ elif [[ "$OVERLAP_CXX" -eq 1 ]]; then
       fail_fast_exit
     fi
   fi
+  ci_progress_start 7 "Native C++ tests + C++ style + fuzz"
+  _join_t0="$(date +%s)"
+  _fuzz_st="$_fuzz_missing_llvm"
   wait "$_native_pid" 2>/dev/null || true
   untrack_bg_pid "$_native_pid"
-  native_fail_fast_if_done
+  native_fail_fast_if_done 7 "Native C++ tests + C++ style + fuzz"
   wait "$_cxx_pid" 2>/dev/null || true
   untrack_bg_pid "$_cxx_pid"
   if [[ -f "$_cxx_meta" ]]; then
@@ -740,18 +832,33 @@ elif [[ "$OVERLAP_CXX" -eq 1 ]]; then
     STAGE_RESULTS+=("run-native-cpp-tests: ok (${_native_elapsed}s)")
     echo "---- run-native-cpp-tests: ok (${_native_elapsed}s) ----"
   fi
+  _join_el=$(($(date +%s) - _join_t0))
+  if [[ "$_native_status" -ne 0 || "$_cxx_status" -ne 0 || "$_fuzz_st" -ne 0 ]]; then
+    ci_progress_done 7 "FAIL" "$_join_el" "Native C++ tests + C++ style + fuzz" "native=${_native_status} style=${_cxx_status} fuzz=${_fuzz_st}"
+  else
+    ci_progress_done 7 "PASS" "$_join_el" "Native C++ tests + C++ style + fuzz"
+  fi
   fail_fast_exit
   set -u
   if [[ "$_bft_st" -eq 0 ]]; then
+    ci_progress_start 25 "Xcode XCTest suite"
     quantap_wait_for_stage 1 "xcodebuild test" || true
     _xcode_test_jobs="$(quantap_jobs_for "$QUANTAP_XCODE_MB_PER_JOB")"
     if [[ "$_xcode_test_jobs" -lt 1 ]]; then
       _xcode_test_jobs=1
     fi
     quantap_report_width "xcodebuild test" "${_xcode_test_jobs} jobs (cxx-style already finished; no overlap reserve)"
-    QUANTAP_XCODEBUILD_JOBS="$_xcode_test_jobs" run_xcodebuild_action test-without-building "xcodebuild test"
+    QUANTAP_XCODEBUILD_JOBS="$_xcode_test_jobs" run_xcodebuild_action test-without-building "xcodebuild test" || true
+    if [[ "$_LAST_XCODE_STATUS" -eq 0 ]]; then
+      ci_progress_done 25 "PASS" "$_LAST_XCODE_ELAPSED" "Xcode XCTest suite" "$_LAST_XCODE_DETAIL"
+    else
+      ci_progress_done 25 "FAIL" "$_LAST_XCODE_ELAPSED" "Xcode XCTest suite" "exit ${_LAST_XCODE_STATUS}"
+    fi
     fail_fast_exit
+  else
+    ci_progress_done 25 "SKIPPED" 0 "Xcode XCTest suite" "build-for-testing failed"
   fi
+  ci_progress_start 6 "Native C++ deadline tests"
   echo "---- run-native-deadline-tests: after the other stages ----"
   _dt0="$(date +%s)"
   set +e
@@ -759,22 +866,31 @@ elif [[ "$OVERLAP_CXX" -eq 1 ]]; then
   _dst=$?
   set -u
   _dt1="$(date +%s)"
+  _dt_el=$((_dt1 - _dt0))
   if [[ "$_dst" -ne 0 ]]; then
     STAGE_FAILED=1
-    STAGE_RESULTS+=("run-native-deadline-tests: FAILED (exit ${_dst}, $((_dt1 - _dt0))s)")
-    echo "---- run-native-deadline-tests: FAILED (exit ${_dst}, $((_dt1 - _dt0))s) ----" >&2
+    STAGE_RESULTS+=("run-native-deadline-tests: FAILED (exit ${_dst}, ${_dt_el}s)")
+    echo "---- run-native-deadline-tests: FAILED (exit ${_dst}, ${_dt_el}s) ----" >&2
+    ci_progress_done 6 "FAIL" "$_dt_el" "Native C++ deadline tests" "exit ${_dst}"
   else
-    STAGE_RESULTS+=("run-native-deadline-tests: ok ($((_dt1 - _dt0))s)")
-    echo "---- run-native-deadline-tests: ok ($((_dt1 - _dt0))s) ----"
+    STAGE_RESULTS+=("run-native-deadline-tests: ok (${_dt_el}s)")
+    echo "---- run-native-deadline-tests: ok (${_dt_el}s) ----"
+    ci_progress_done 6 "PASS" "$_dt_el" "Native C++ deadline tests"
   fi
 else
-  run_stage check-cxx-style ./scripts/check-cxx-style.sh
-  run_stage run-native-cpp-tests ./scripts/run-native-cpp-tests.sh
-  run_stage run-native-cpp-asan-tests env QUANTAP_NATIVE_ASAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip ./scripts/run-native-cpp-tests.sh
-  run_stage run-native-cpp-tsan-tests env QUANTAP_NATIVE_TSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip QUANTAP_NATIVE_TEST_EXCLUDE="$QUANTAP_NATIVE_TSAN_EXCLUDE" ./scripts/run-native-cpp-tests.sh
-  run_rtsan_stage
-  run_fuzz_parsers_stage
-  run_xcodebuild_action test "xcodebuild test"
+  run_progress_stage 10 "C++ style (clang-format, clang-tidy, cppcheck)" check-cxx-style ./scripts/check-cxx-style.sh
+  run_progress_stage 12 "Native C++ tests" run-native-cpp-tests ./scripts/run-native-cpp-tests.sh
+  run_progress_stage 13 "Native C++ ASan" run-native-cpp-asan-tests env QUANTAP_NATIVE_ASAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip ./scripts/run-native-cpp-tests.sh
+  run_progress_stage 15 "Native C++ TSan" run-native-cpp-tsan-tests env QUANTAP_NATIVE_TSAN=1 QUANTAP_NATIVE_DEADLINE_PHASE=skip QUANTAP_NATIVE_TEST_EXCLUDE="$QUANTAP_NATIVE_TSAN_EXCLUDE" ./scripts/run-native-cpp-tests.sh
+  run_rtsan_stage 11
+  run_fuzz_parsers_stage 5
+  ci_progress_start 29 "Xcode XCTest suite"
+  run_xcodebuild_action test "xcodebuild test" || true
+  if [[ "$_LAST_XCODE_STATUS" -eq 0 ]]; then
+    ci_progress_done 29 "PASS" "$_LAST_XCODE_ELAPSED" "Xcode XCTest suite" "$_LAST_XCODE_DETAIL"
+  else
+    ci_progress_done 29 "FAIL" "$_LAST_XCODE_ELAPSED" "Xcode XCTest suite" "exit ${_LAST_XCODE_STATUS}"
+  fi
   fail_fast_exit
 fi
 

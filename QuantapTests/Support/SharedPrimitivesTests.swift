@@ -129,30 +129,6 @@ struct SharedPrimitivesTests {
         #expect(status != noErr)
     }
 
-    @Test func hTTPHeaderDuplicatePolicyAllCases() {
-        #expect((0...1).compactMap { HTTPHeaderFields.Duplicate(rawValue: $0) } == [.keepFirst, .keepLast])
-        let lines = ["NT: first", "NT: second", "HOST: box"]
-        let first = HTTPHeaderFields.parse(lines: lines, duplicates: .keepFirst)
-        #expect(first["nt"] == "first")
-        #expect(first["host"] == "box")
-        let last = HTTPHeaderFields.parse(lines: lines, duplicates: .keepLast)
-        #expect(last["nt"] == "second")
-        #expect(last["host"] == "box")
-    }
-
-    @Test func hTTPHeaderParseSkipsNoColonTrimsAndSplitsOnFirstColon() {
-        let text = "NOTIFY * HTTP/1.1\nHOST:  239.255.255.250:1900  \nno-colon\nNT:  upnp:rootdevice \n: empty-key\n"
-        let map = HTTPHeaderFields.parse(text, duplicates: .keepFirst)
-        #expect(map["host"] == "239.255.255.250:1900")
-        #expect(map["nt"] == "upnp:rootdevice")
-        #expect(map[""] == "empty-key", "a leading colon still records an empty key")
-        #expect(map["no-colon"] == nil)
-        #expect(HTTPHeaderFields.parse("", duplicates: .keepFirst).isEmpty)
-        #expect(HTTPHeaderFields.parse("no-colon-only", duplicates: .keepLast).isEmpty)
-        let emptyValue = HTTPHeaderFields.parse(lines: ["X-Empty:"], duplicates: .keepLast)
-        #expect(emptyValue["x-empty"] == "")
-    }
-
     @Test func ditherLCGUniformMatchesHPTPDFStateBag() {
         #expect(quantap_dither_lcg_mul() == 1_664_525)
         #expect(quantap_dither_lcg_inc() == 1_013_904_223)
@@ -258,31 +234,5 @@ struct SharedPrimitivesTests {
                 #expect(!(resolved.drawOrder.isEmpty))
             }
         }
-    }
-}
-
-/// Test-only header parse view; production parses headers in the HTTP bridges.
-enum HTTPHeaderFields {
-    typealias Duplicate = QuantapHTTPHeaderDuplicate
-
-    static func parse(
-        lines: some Sequence<some StringProtocol>,
-        duplicates: Duplicate
-    ) -> [String: String] {
-        var map: [String: String] = [:]
-        for line in lines {
-            guard let colon = line.firstIndex(of: ":") else { continue }
-            let key = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
-            let already = map[key] != nil
-            guard quantap_http_header_fields_should_write(Int32(duplicates.rawValue), already ? 1 : 0) != 0 else {
-                continue
-            }
-            map[key] = String(line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces))
-        }
-        return map
-    }
-
-    static func parse(_ text: String, duplicates: Duplicate) -> [String: String] {
-        parse(lines: text.split(whereSeparator: \.isNewline), duplicates: duplicates)
     }
 }

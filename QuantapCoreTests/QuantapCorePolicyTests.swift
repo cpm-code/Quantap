@@ -2,13 +2,12 @@ import Foundation
 @testable import QuantapCore
 import Testing
 
-@Suite
 struct QuantapCorePolicyTests {
-    @Test func testHostlessBundleRunsWithoutAppHost() {
+    @Test func hostlessBundleRunsWithoutAppHost() {
         #expect(Bundle.main.object(forInfoDictionaryKey: "NSPrincipalClass") == nil)
     }
 
-    @Test func testPanelOrderResolveMoveAndDrop() {
+    @Test func panelOrderResolveMoveAndDrop() {
         let known = ["outputs", "dsp", "analyser", "diagnostics"]
         #expect(QuantapCorePanelOrder.resolve(nil, known: known) == known)
         #expect(QuantapCorePanelOrder.resolve([], known: known) == known)

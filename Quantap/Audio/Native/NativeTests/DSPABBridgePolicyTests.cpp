@@ -22,7 +22,7 @@
 namespace sub_0 {
 namespace {
 
-void testSlotCycleAndOutput() {
+void testSlotCycleAndResolvedL() {
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_dspab_slot_cycle(quantapDSPABSlotLive, 1), quantapDSPABSlotPreset);
     QUANTAP_NATIVE_EXPECT_EQ(
@@ -36,73 +36,6 @@ void testSlotCycleAndOutput() {
         quantap_dspab_cycle_action_resolve(1), quantapDSPABCycleCycle);
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_dspab_cycle_action_resolve(0), quantapDSPABCycleNeedsDSP);
-
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dspab_output_resolve(quantapDSPABSlotBypass, quantapDSPABSlotLive),
-        quantapDSPABOutputHold);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dspab_output_resolve(quantapDSPABSlotLive, quantapDSPABSlotLive),
-        quantapDSPABOutputLiveFIR);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dspab_output_resolve(quantapDSPABSlotLive, quantapDSPABSlotBypass),
-        quantapDSPABOutputDual);
-
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dspab_output_needs_dual(quantapDSPABSlotLive, quantapDSPABSlotBypass, 0), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dspab_output_needs_dual(quantapDSPABSlotLive, quantapDSPABSlotBypass, 1), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dspab_output_effective(
-            quantapDSPABSlotLive, quantapDSPABSlotBypass, 0),
-        quantapDSPABOutputLiveFIR);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dspab_output_effective(
-            quantapDSPABSlotLive, quantapDSPABSlotBypass, 1),
-        quantapDSPABOutputDual);
-}
-
-void testKindGateKickPadResolved() {
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dspab_kind_resolve(quantapDSPABSlotLive, quantapDSPABSlotLive), quantapDSPABKindNone);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dspab_kind_resolve(quantapDSPABSlotPreset, quantapDSPABSlotLive), quantapDSPABKindDSP);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dspab_kind_resolve(quantapDSPABSlotLive, quantapDSPABSlotBypass),
-        quantapDSPABKindPEQOff);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dspab_kind_resolve(quantapDSPABSlotLive, quantapDSPABSlotPreset),
-        quantapDSPABKindPEQCurve);
-
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dspab_target_needs_dual_interpolator(quantapDSPABTargetHold), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dspab_target_needs_dual_interpolator(quantapDSPABTargetDSP), 1);
-
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dspab_gate_on(quantapDSPABSlotLive, quantapDSPABSlotLive), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dspab_gate_on(quantapDSPABSlotBypass, quantapDSPABSlotLive), 1);
-
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dspab_gate_action_resolve(0, 1, quantapDSPABSlotLive, quantapDSPABSlotLive),
-        quantapDSPABGateNeedsDSP);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dspab_gate_action_resolve(1, 1, quantapDSPABSlotBypass, quantapDSPABSlotLive),
-        quantapDSPABGateAlreadyOn);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dspab_gate_action_resolve(1, 1, quantapDSPABSlotLive, quantapDSPABSlotLive),
-        quantapDSPABGateHold);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dspab_gate_action_resolve(1, 0, quantapDSPABSlotLive, quantapDSPABSlotLive),
-        quantapDSPABGateLive);
-
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dspab_should_kick_second_interpolator(1, quantapDSPABKindDSP), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_dspab_should_kick_second_interpolator(1, quantapDSPABKindNone), 0);
-
-    const QuantapDSPABTapPad pad = quantap_dspab_tap_pad_frames(10, 40);
-    QUANTAP_NATIVE_EXPECT_EQ(pad.padA, 30);
-    QUANTAP_NATIVE_EXPECT_EQ(pad.padB, 0);
-    const QuantapDSPABTapPad padB = quantap_dspab_tap_pad_frames(40, 10);
-    QUANTAP_NATIVE_EXPECT_EQ(padB.padA, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(padB.padB, 30);
 
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dspab_resolved_l_matches(4, 4, 4, 8), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dspab_resolved_l_matches(4, 4, 8, 4), 1);
@@ -212,8 +145,7 @@ void testSymmetricEgressAlignmentAndToneDelay() {
 } // namespace
 
 QUANTAP_NATIVE_TEST_VOID(DSPABBridgePolicyTests) {
-    testSlotCycleAndOutput();
-    testKindGateKickPadResolved();
+    testSlotCycleAndResolvedL();
     testVerdict();
     testSymmetricEgressAlignmentAndToneDelay();
 }

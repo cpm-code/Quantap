@@ -12,23 +12,11 @@ extern "C" {
 #pragma clang assume_nonnull begin
 #endif
 
-/// Integer codes match Swift CaseIterable declaration order. `quantap_egress_session_step` owns `requestEgress` order.
+/// Integer codes match Swift CaseIterable declaration order.
 enum {
     quantapDACIOPhaseReady = 0,
     quantapDACIOPhaseReopening = 1,
     quantapDACIOPhaseSettling = 2
-};
-
-enum {
-    quantapDACDownstreamAbsent = 0,
-    quantapDACDownstreamPresent = 1
-};
-
-enum {
-    quantapDACClockSkipReadyMatched = 0,
-    quantapDACClockSkipSettlingSame = 1,
-    quantapDACClockSkipMixPendingFinal = 2,
-    quantapDACClockProgram = 3
 };
 
 enum {
@@ -67,49 +55,7 @@ void quantap_egress_resolve_ready(
 int quantap_egress_ready_output_action(
     int isLocalDACMode, int ioLive, int isExclusive);
 
-int quantap_egress_want_already_matches_resolve(
-    double wantHz,
-    double mixHz,
-    int dspOn,
-    int multiplier,
-    int followed,
-    double gatedRate,
-    int gatedBlocked,
-    int clockDecision);
-
-/// Forbid coldStart once huntPlay programmed Mix/Mix×L for the lock.
-int quantap_egress_must_forbid_cold_start(
-    int ownsLockRate, double finalEgressHz, double playHz);
-
-int quantap_dacio_rates_match(double a, double b);
-
-int quantap_dacio_already_settled(double targetHz, double wantHz, int downstream);
-
-int quantap_dacio_should_park_silent_keep_auhal(
-    int phase, double targetHz, int downstream, int hasUnit);
-
-int quantap_dacio_should_skip_mix_pending_final(
-    double wantHz, double mixHz, double finalHz);
-
-int quantap_dacio_clock_decision(
-    int phase,
-    double targetHz,
-    double wantHz,
-    int alreadyMatched,
-    int downstream,
-    double mixHz,
-    double finalHz);
-
-int quantap_dacio_may_restart_auhal(
-    int phase,
-    double targetHz,
-    double wantHz,
-    int clientRateMatched,
-    int clockMatched,
-    int downstream,
-    double mixHz,
-    double finalHz);
-
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_dacio_after_mute_stop(void);
 
 void quantap_dacio_after_clock_program_began(
@@ -124,23 +70,9 @@ void quantap_dacio_after_physical_settle(
 
 void quantap_dacio_after_downstream_lost(int* outPhase, double* outTargetHz);
 
-int quantap_dacio_should_mute_fade_on_pipe_adopt(
-    int rateOwned, int digitallySilent);
-
 int quantap_dacio_should_fade_out_before_silent_hold(
     int egressAccepting, float gain);
 
-int quantap_dacio_may_program_egress(
-    int phase,
-    double targetHz,
-    double wantHz,
-    int clockMatched,
-    int clientRateMatched,
-    int downstream,
-    double mixHz,
-    double finalHz);
-
-#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_egress_snap_is_coalesce(double wroteHz, double wantHz);
 #endif
 
@@ -160,66 +92,11 @@ void quantap_egress_format_commit_line(
 #endif
 
 enum {
-    quantapEgressSessionPlay = 0,
-    quantapEgressSessionCoalesce = 1
-};
-
-enum {
-    quantapEgressCoalesceOwnedR = 0,
-    quantapEgressCoalescePendingOS = 1
-};
-
-enum {
     quantapEgressForceReasonNone = 0,
     quantapEgressForceReasonClient = 1,
     quantapEgressForceReasonRendering = 2,
     quantapEgressForceReasonPhysical = 3
 };
-
-#if defined(__cplusplus) || !defined(__OBJC__)
-int quantap_egress_forces_program_when_ring_miss(int ringAtWant);
-
-/// Want is Mix while `finalHz` is armed Mix×L — session may coalesce Mix USB.
-int quantap_egress_pending_os_final(double wantHz, double mixHz, double finalHz);
-
-int quantap_egress_may_program_egress_session(
-    int ringAtWant,
-    int phase,
-    double targetHz,
-    double wantHz,
-    int clockMatched,
-    int clientRateMatched,
-    int downstream,
-    double mixHz,
-    double finalHz);
-
-int quantap_egress_session_play_when_may_program_denied(
-    double wantHz,
-    double mixHz,
-    double finalHz,
-    int clientOk,
-    int renderingOk,
-    int physicalOk,
-    int* outCoalesceKind,
-    int* outForceReason);
-#endif
-
-void quantap_egress_session_play_or_coalesce(
-    int ringAtWant,
-    int phase,
-    double targetHz,
-    double wantHz,
-    int clockMatched,
-    int clientRateMatched,
-    int downstream,
-    double mixHz,
-    double finalHz,
-    int clientOk,
-    int renderingOk,
-    int physicalOk,
-    int* outShouldPlay,
-    int* outCoalescePendingOS,
-    int* outForceReason);
 
 enum {
     quantapEgressLogSnap = 1,

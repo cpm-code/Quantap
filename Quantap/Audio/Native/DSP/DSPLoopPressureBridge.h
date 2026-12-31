@@ -31,23 +31,10 @@ int quantap_dsp_loop_pressure_is_pressed(
     double inputSeconds,
     double inputCapSeconds);
 
-double quantap_dsp_loop_load_warn_fire_at(void);
-#if defined(__cplusplus) || !defined(__OBJC__)
-double quantap_dsp_loop_load_warn_clear_at(void);
-uint64_t quantap_dsp_loop_load_warn_min_blocks(void);
-#endif
-
 double quantap_dsp_loop_load_warn_live_usage(
     uint64_t totalNs,
     uint64_t holdNs,
     double budgetNs);
-
-void quantap_dsp_loop_load_warn_next_state(
-    double usageEMA,
-    uint64_t blocks,
-    int warned,
-    int* out_fire,
-    int* out_warned);
 
 #if defined(__cplusplus) || !defined(__OBJC__)
 double quantap_dsp_loop_starve_budget_slack(void);

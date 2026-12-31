@@ -239,12 +239,6 @@ struct DACIntegerFillTests {
         #expect(DACDeviceGrid.of(layout(4, bits: 24, high: false)) == DACDeviceGrid(bits: 24, placementShift: 0))
         #expect(DACDeviceGrid.of(layout(4, bits: 32, high: true)) == DACDeviceGrid(bits: 32, placementShift: 0))
         #expect(DACDeviceGrid.of(layout(4, bits: 32, high: true, planar: true)) == DACDeviceGrid(bits: 32, placementShift: 0))
-        #expect(DACDeviceGrid(bits: 16, placementShift: 0).maxValue == 32_767)
-        #expect(DACDeviceGrid(bits: 16, placementShift: 0).minValue == -32_768)
-        #expect(DACDeviceGrid(bits: 24, placementShift: 0).maxValue == 8_388_607)
-        #expect(DACDeviceGrid(bits: 24, placementShift: 0).minValue == -8_388_608)
-        #expect(DACDeviceGrid(bits: 32, placementShift: 0).maxValue == 2_147_483_647)
-        #expect(DACDeviceGrid(bits: 32, placementShift: 0).minValue == -2_147_483_648)
     }
 
     // The C fill and the C volume word are the only rounding. The renderer calls that fill once per slice.

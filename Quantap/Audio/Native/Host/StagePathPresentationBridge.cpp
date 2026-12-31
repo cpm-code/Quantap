@@ -198,10 +198,6 @@ int32_t quantap_tap_payload_native_bit_depth(int32_t bridgeCode, int32_t fallbac
     return int32_t(quantap_tap_width(int(fallback)));
 }
 
-int32_t quantap_tap_payload_from_badge(const char* badge) {
-    return presentationParse(badge, std::span{kPayload});
-}
-
 void quantap_tap_hop_chrome_presentation(
     const QuantapTapHopChromeFacts* facts,
     const char* cleanWord,

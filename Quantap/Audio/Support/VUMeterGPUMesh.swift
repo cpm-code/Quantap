@@ -16,16 +16,8 @@ enum VUMeterGPUMesh {
 }
 
 extension VUMeterGPUMesh {
-    static var meterMaxFrameHertz: Double {
-        quantap_live_meter_max_frame_hertz()
-    }
-
     static var meterSilence: Float {
         quantap_live_meter_silence()
-    }
-
-    static var meterPaintQuantum: Float {
-        quantap_live_meter_presentation_quantum()
     }
 
     static func preferredMeterFrameHertz(screenMaximum: Int, choice: DisplayPaintRate = .auto) -> Float {
@@ -129,12 +121,6 @@ extension QuantapDMRTransportState: Equatable, Hashable {
 
     var isPlaying: Bool {
         quantap_dmr_transport_state_is_playing(kind) != 0
-    }
-
-    static func parse(_ raw: String) -> QuantapDMRTransportState {
-        let code = raw.withCString { quantap_dmr_transport_state_parse($0) }
-        if code == Int32(quantapDMRStateOther) { return .other(raw) }
-        return make(code)
     }
 
     func chromeSOAPRow() -> String {

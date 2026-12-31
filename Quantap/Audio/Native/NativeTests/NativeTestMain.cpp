@@ -10,6 +10,7 @@
 #include "SourceToSinkClockTest.h"
 #include "AlbumBadgeHuntHintBridge.h"
 #include "HostPipeCommitCallbacks.h"
+#include "HuntPackFormat.h"
 
 namespace {
 
@@ -26,6 +27,7 @@ void resetProcessState() {
     quantap_grid_hunt_set_album_badge_hint(quantapAlbumBadgeHintNone);
     quantap_host_pipe_commit_callbacks_register(nullptr);
     quantap_host_pipe_drain_pending_performs();
+    quantap_hunt_pack_format_facts_publish(nullptr);
 }
 
 bool parseShard(const char* arg, size_t* outIndex, size_t* outCount) {
@@ -85,9 +87,6 @@ bool matchesFilter(const char* beltName, const char* filter) {
 } // namespace
 
 namespace quantap::native_test {
-
-size_t currentShardIndex() { return gShardIndex; }
-size_t currentShardCount() { return gShardCount; }
 
 bool claimSelfShardCase() {
     const size_t ord = gSelfShardOrdinal++;

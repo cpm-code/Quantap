@@ -29,7 +29,7 @@ extension StreamSession {
     }
 
     func applyPipeCommitHostEffect(_ effect: QuantapHostEffect? = nil) {
-        guard let active = effect ?? currentHostEffect() else { return }
+        guard let active = effect ?? Self.currentHostEffect() else { return }
         let duties = Int(active.duties)
         if (duties & quantapPipeCommitDutyAdoptMix) != 0 {
             adoptMixPipeAfterDSPOffPrepare(mixHz: active.mixHz)

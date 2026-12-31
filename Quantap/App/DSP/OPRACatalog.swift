@@ -10,7 +10,7 @@ enum OPRASearchText {
 }
 
 enum OPRABrowserChrome {
-    static let noMatches = "No headphones match."
+    static let noMatches = loc("No headphones match.")
 
     static func keptSelection(selectedID: String?, visibleIDs: [String]) -> String? {
         guard let selectedID, visibleIDs.contains(selectedID) else { return nil }
@@ -21,7 +21,7 @@ enum OPRABrowserChrome {
 enum OPRACatalog {
     static let defaultDatabaseURL = URL(string: "https://raw.githubusercontent.com/opra-project/OPRA/main/dist/database_v1.jsonl")!
     static let repoURL = URL(string: "https://github.com/opra-project/OPRA")!
-    static let blurb = "OPRA is an open, community-maintained directory of headphone EQ compensation curves (CC BY-SA 4.0)."
+    static let blurb = loc("OPRA is an open, community-maintained directory of headphone EQ compensation curves (CC BY-SA 4.0).")
 
     static var refreshInterval: TimeInterval {
         TimeInterval(quantap_opra_refresh_interval_seconds())

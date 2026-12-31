@@ -399,23 +399,61 @@ int32_t gridPackWord(
 extern "C" void quantap_tap_convert_int16(
     const float* src, int stride, int count, float* scratch, int16_t* dest) {
     if (src == nullptr || scratch == nullptr || dest == nullptr || count <= 0 || stride <= 0) return;
-    float scale = quantap::pcm::kInt16FullScaleF;
-    float lo = quantap::pcm::kInt16MinF;
-    float hi = quantap::pcm::kInt16MaxF;
-    vDSP_vsmul(src, stride, &scale, scratch, 1, (vDSP_Length)count);
-    vDSP_vclip(scratch, 1, &lo, &hi, scratch, 1, (vDSP_Length)count);
-    vDSP_vfixr16(scratch, 1, dest, 1, (vDSP_Length)count);
+    const float32x4_t vScale = vdupq_n_f32(quantap::pcm::kInt16FullScaleF);
+    const float32x4_t vLo = vdupq_n_f32(quantap::pcm::kInt16MinF);
+    const float32x4_t vHi = vdupq_n_f32(quantap::pcm::kInt16MaxF);
+    const float32x4_t vZero = vdupq_n_f32(0.0f);
+    int i = 0;
+    if (stride == 1) {
+        for (; i + 4 <= count; i += 4) {
+            const float32x4_t sc = vmulq_f32(vld1q_f32(src + i), vScale);
+            const float32x4_t s = vbslq_f32(vceqq_f32(sc, sc), vminq_f32(vHi, vmaxq_f32(vLo, sc)), vZero);
+            vst1_s16(dest + i, vmovn_s32(vcvtnq_s32_f32(s)));
+        }
+    } else if (stride == 2) {
+        for (; i + 4 <= count; i += 4) {
+            const float32x4_t x = vld2q_f32(src + static_cast<size_t>(i) * 2).val[0];
+            const float32x4_t sc = vmulq_f32(x, vScale);
+            const float32x4_t s = vbslq_f32(vceqq_f32(sc, sc), vminq_f32(vHi, vmaxq_f32(vLo, sc)), vZero);
+            vst1_s16(dest + i, vmovn_s32(vcvtnq_s32_f32(s)));
+        }
+    }
+    for (; i < count; ++i) {
+        const float sc = src[static_cast<size_t>(i) * static_cast<size_t>(stride)] * quantap::pcm::kInt16FullScaleF;
+        dest[i] = std::isnan(sc)
+                      ? int16_t{0}
+                      : static_cast<int16_t>(std::nearbyintf(std::fmin(std::fmax(sc, quantap::pcm::kInt16MinF), quantap::pcm::kInt16MaxF)));
+    }
 }
 
 extern "C" void quantap_tap_convert_int24(
     const float* src, int stride, int count, float* scratch, int32_t* dest) {
     if (src == nullptr || scratch == nullptr || dest == nullptr || count <= 0 || stride <= 0) return;
-    float scale = quantap::pcm::kInt24FullScaleF;
-    float lo = quantap::pcm::kInt24MinF;
-    float hi = quantap::pcm::kInt24MaxF;
-    vDSP_vsmul(src, stride, &scale, scratch, 1, (vDSP_Length)count);
-    vDSP_vclip(scratch, 1, &lo, &hi, scratch, 1, (vDSP_Length)count);
-    vDSP_vfixr32(scratch, 1, dest, 1, (vDSP_Length)count);
+    const float32x4_t vScale = vdupq_n_f32(quantap::pcm::kInt24FullScaleF);
+    const float32x4_t vLo = vdupq_n_f32(quantap::pcm::kInt24MinF);
+    const float32x4_t vHi = vdupq_n_f32(quantap::pcm::kInt24MaxF);
+    const float32x4_t vZero = vdupq_n_f32(0.0f);
+    int i = 0;
+    if (stride == 1) {
+        for (; i + 4 <= count; i += 4) {
+            const float32x4_t sc = vmulq_f32(vld1q_f32(src + i), vScale);
+            const float32x4_t s = vbslq_f32(vceqq_f32(sc, sc), vminq_f32(vHi, vmaxq_f32(vLo, sc)), vZero);
+            vst1q_s32(dest + i, vcvtnq_s32_f32(s));
+        }
+    } else if (stride == 2) {
+        for (; i + 4 <= count; i += 4) {
+            const float32x4_t x = vld2q_f32(src + static_cast<size_t>(i) * 2).val[0];
+            const float32x4_t sc = vmulq_f32(x, vScale);
+            const float32x4_t s = vbslq_f32(vceqq_f32(sc, sc), vminq_f32(vHi, vmaxq_f32(vLo, sc)), vZero);
+            vst1q_s32(dest + i, vcvtnq_s32_f32(s));
+        }
+    }
+    for (; i < count; ++i) {
+        const float sc = src[static_cast<size_t>(i) * static_cast<size_t>(stride)] * quantap::pcm::kInt24FullScaleF;
+        dest[i] = std::isnan(sc)
+                      ? int32_t{0}
+                      : static_cast<int32_t>(std::nearbyintf(std::fmin(std::fmax(sc, quantap::pcm::kInt24MinF), quantap::pcm::kInt24MaxF)));
+    }
 }
 
 /// Peak of one int16 sample on a full scale of 1 (INT16_MIN → 1).

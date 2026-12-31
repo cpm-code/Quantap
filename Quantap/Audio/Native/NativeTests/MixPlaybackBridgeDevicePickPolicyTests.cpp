@@ -198,30 +198,6 @@ void testCancelledWaitStepDecide() {
     QUANTAP_NATIVE_EXPECT(quantap_cancelled_wait_step(1) == quantapCancelledWaitStop);
 }
 
-void testMixCadenceWaitMissWhy() {
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_mix_cadence_wait_miss_why(kPCMRate44100, kPCMRate44100, kPCMRate44100, 0, 0, 0.0),
-        quantapMixCadenceMissIONotArmed);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_mix_cadence_wait_miss_why(kPCMRate44100, kPCMRate44100, kPCMRate44100, 1, 1, 0.0),
-        quantapMixCadenceMissCadenceLost);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_mix_cadence_wait_miss_why(kPCMRate44100, kPCMRate44100, 0.0, 0, 1, 0.0),
-        quantapMixCadenceMissCadenceUnset);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_mix_cadence_wait_miss_why(kPCMRate44100, kPCMRate48000, kPCMRate44100, 0, 1, 0.0),
-        quantapMixCadenceMissMixNotAtWant);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_mix_cadence_wait_miss_why(kPCMRate48000, kPCMRate48000, kPCMRate44100, 0, 1, 0.0),
-        quantapMixCadenceMissTapBehind);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_mix_cadence_wait_miss_why(kPCMRate44100, kPCMRate44100, kPCMRate48000, 0, 1, 0.0),
-        quantapMixCadenceMissTapAhead);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_mix_cadence_wait_miss_why(kPCMRate48000, kPCMRate48000, kPCMRate48000, 0, 1, kPCMRate44100),
-        quantapMixCadenceMissTapBehind);
-}
-
 void testLocalDACIsRenderingRate() {
     QUANTAP_NATIVE_EXPECT(quantap_local_dac_is_rendering_rate(0, kPCMRate44100, kPCMRate44100) == 0);
     QUANTAP_NATIVE_EXPECT(quantap_local_dac_is_rendering_rate(1, kPCMRate44100, kPCMRate44100) == 1);
@@ -268,7 +244,6 @@ QUANTAP_NATIVE_TEST(MixPlaybackBridgeDevicePickPolicyTests) {
     testMixCadenceWaitPollDecide();
     testCancelledWaitStepDecide();
     testLocalDACIsRenderingRate();
-    testMixCadenceWaitMissWhy();
     testMixCadenceWaitBudgetPolls();
     if (sub_MixPlaybackBridgeDevicePickPolicyTestsMore::runMixPlaybackBridgeDevicePickPolicyTestsMore() != 0) return 1;
     return quantap::native_test::failureCount() - start;

@@ -38,7 +38,10 @@ struct MenuBarPopoverView: View {
                     Image(systemName: DashboardSymbol.refreshDevices)
                 }
                 .buttonStyle(.bordered)
-                .infoHover("Refresh speakers, DACs, and loopback devices (⌘R).", title: "Refresh devices")
+                .infoHover(
+                    loc("Refresh speakers, DACs, and loopback devices (⌘R)."),
+                    title: loc("Refresh devices")
+                )
                 .accessibilityLabel("Refresh audio devices")
                 if session.playbackEngine.usesDirectPlaybackToggle {
                     let control = session.playbackEngine.primaryTransportControl

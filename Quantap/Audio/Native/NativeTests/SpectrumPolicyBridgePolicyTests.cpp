@@ -308,10 +308,6 @@ void testFanoutAndDisplayBinning() {
 }
 
 void testBitFloorRecordingFloorPeel() {
-    QUANTAP_NATIVE_EXPECT_DBL(quantap_spectrum_bit_floor_exact_level_db(16), (-(20.0 * std::log10(std::pow(2.0, 16.0)))));
-    QUANTAP_NATIVE_EXPECT_DBL(quantap_spectrum_bit_floor_exact_level_db(24), (-(20.0 * std::log10(std::pow(2.0, 24.0)))));
-    QUANTAP_NATIVE_EXPECT_DBL(quantap_spectrum_bit_floor_exact_level_db(15), quantap_spectrum_bit_floor_exact_level_db(16));
-    QUANTAP_NATIVE_EXPECT_DBL(quantap_spectrum_bit_floor_exact_level_db(17), quantap_spectrum_bit_floor_exact_level_db(24));
     QUANTAP_NATIVE_EXPECT(!std::isfinite(quantap_spectrum_lufs_from_ms(0.0, -0.691)));
     QUANTAP_NATIVE_EXPECT(!std::isfinite(quantap_spectrum_lufs_from_ms(std::nan(""), -0.691)));
     const double lufs = quantap_spectrum_lufs_from_ms(0.1, -0.691);
@@ -372,63 +368,9 @@ void testBitFloorRecordingFloorPeel() {
         quantap_spectrum_recording_floor_rounded_level_db(16),
         std::round(quantap_spectrum_recording_floor_exact_level_db(16) * 100.0) / 100.0);
 
-    QUANTAP_NATIVE_EXPECT_DBL(quantap_spectrum_bit_floor_db_per_bit(), 20.0 * std::log10(2.0));
-    QUANTAP_NATIVE_EXPECT_DBL(quantap_spectrum_bit_floor_legend_level_db(20), -(20.0 * std::log10(std::pow(2.0, 20.0))));
-    QUANTAP_NATIVE_EXPECT_DBL(quantap_spectrum_bit_floor_legend_level_db(0), quantap_spectrum_bit_floor_legend_level_db(1));
-    QUANTAP_NATIVE_EXPECT(
-        quantap_spectrum_bit_floor_legend_level_db(20) != quantap_spectrum_bit_floor_exact_level_db(20));
-
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_bit_floor_shows(std::nan(""), -110.0, 0.0), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_bit_floor_shows(-96.33, -30.0, 0.0), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_bit_floor_shows_in_range(-96.33, -30.0, 0.0), 0);
     QUANTAP_NATIVE_EXPECT_DBL(quantap_spectrum_bit_floor_card_level_db(16), -96.33);
-    QUANTAP_NATIVE_EXPECT_DBL(
-        quantap_spectrum_bit_floor_card_level_db(16),
-        std::round(quantap_spectrum_bit_floor_exact_level_db(16) * 100.0) / 100.0);
-    QUANTAP_NATIVE_EXPECT_DBL(
-        quantap_spectrum_bit_floor_card_level_db(24),
-        std::round(quantap_spectrum_bit_floor_exact_level_db(24) * 100.0) / 100.0);
     QUANTAP_NATIVE_EXPECT_DBL(quantap_spectrum_bit_floor_card_level_db(0), -96.33);
     QUANTAP_NATIVE_EXPECT_DBL(quantap_spectrum_bit_floor_card_level_db(20), -144.49);
-    char label[16] = {};
-    quantap_spectrum_bit_floor_card_label(0, -110.0, 0.0, label, sizeof(label));
-    QUANTAP_NATIVE_EXPECT(std::strcmp(label, "16-bit") == 0);
-    quantap_spectrum_bit_floor_card_label(24, -110.0, 0.0, label, sizeof(label));
-    QUANTAP_NATIVE_EXPECT(std::strcmp(label, "24-bit") == 0);
-    quantap_spectrum_bit_floor_card_label(0, -110.0, 0.0, nullptr, 16);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_bit_floor_is_gutter_bit_major(-96.33, -110.0, 0.0), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_bit_floor_is_gutter_bit_major(-90.0, -110.0, 0.0), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_bit_floor_is_gutter_bit_major(-144.49, -110.0, 0.0), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_bit_floor_is_gutter_bit_major(std::nan(""), -110.0, 0.0), 0);
-    int visible[3] = {};
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_bit_floor_visible_scale_bits(-110.0, 0.0, visible, 3), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(visible[0], 16);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_bit_floor_visible_scale_bits(-144.49, 0.0, visible, 3), 3);
-    QUANTAP_NATIVE_EXPECT_EQ(visible[0], 16);
-    QUANTAP_NATIVE_EXPECT_EQ(visible[1], 20);
-    QUANTAP_NATIVE_EXPECT_EQ(visible[2], 24);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_bit_floor_visible_scale_bits(-96.33, 0.0, nullptr, 0), 1);
-    QUANTAP_NATIVE_EXPECT_DBL(quantap_spectrum_bit_floor_mark_db(16, -110.0, 0.0), -96.33);
-    QUANTAP_NATIVE_EXPECT_DBL(quantap_spectrum_bit_floor_mark_db(0, -110.0, 0.0), -96.33);
-    QUANTAP_NATIVE_EXPECT_DBL(quantap_spectrum_bit_floor_mark_db(0, -144.49, 0.0), -144.49);
-    double paint = 0.0;
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_bit_floor_paint_db(-96.33, -30.0, 0.0, &paint), 1);
-    QUANTAP_NATIVE_EXPECT_DBL(paint, -30.0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_bit_floor_paint_db(std::nan(""), -110.0, 0.0, &paint), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_bit_floor_replaces_grid_line(-99.0, -96.33, -110.0, 0.0), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_bit_floor_replaces_grid_line(-99.0, -96.33, -30.0, 0.0), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_spectrum_bit_floor_replaces_grid_line_for_scale_marks(-120.41, -144.49, 0.0), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_bit_floor_replaces_grid_line_for_card(-120.0, 24, -144.49, 0.0), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_bit_floor_paints_separate_reference_16(24, -144.49, 0.0), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_bit_floor_paints_separate_reference_16(16, -110.0, 0.0), 0);
-    QUANTAP_NATIVE_EXPECT_DBL(quantap_spectrum_bit_floor_gutter_axis_step_db(-15.0, 0.0, 200.0), 1.0);
-    QUANTAP_NATIVE_EXPECT_DBL(quantap_spectrum_bit_floor_gutter_axis_step_db(-144.49, 0.0, 200.0), 2.0);
-    QUANTAP_NATIVE_EXPECT_DBL(quantap_spectrum_bit_floor_gutter_axis_step_db(std::nan(""), 0.0, 200.0), 2.0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_bit_floor_caption_toward_ceiling(100.0, 10.0, 11.0), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_bit_floor_caption_toward_ceiling(100.0, 10.0, 0.0), 0);
-    QUANTAP_NATIVE_EXPECT_DBL(
-        quantap_spectrum_bit_floor_caption_origin_y(100.0, 10.0, 11.0, 1.0), 89.0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_recording_floor_shows(-96.33, -110.0, 0.0), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_recording_floor_shows(-96.33, -30.0, 0.0), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_recording_floor_shows(std::nan(""), -110.0, 0.0), 0);

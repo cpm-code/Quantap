@@ -1,5 +1,6 @@
 #include "SpectrumFFTInternal.hpp"
 #include "SpectrumFFTInternal.h"
+#include "QuantapStereoConvert.hpp"
 #include <memory>
 #include "SpectrumSharedBufferBridge.h"
 
@@ -98,8 +99,7 @@ void quantap_spectrum_fft_kernel_load(QuantapSpectrumFFTKernel* kernel, const fl
         return;
     }
     const int n = kernel->fftN;
-    vDSP_vspdp(interleaved, 2, kernel->left.data(), 1, static_cast<vDSP_Length>(n));
-    vDSP_vspdp(interleaved + 1, 2, kernel->right.data(), 1, static_cast<vDSP_Length>(n));
+    quantap::stereo::deinterleaveFloatToPlanarDoubleNeon(interleaved, kernel->left.data(), kernel->right.data(), n);
     kernel->planarLoaded = true;
 }
 
@@ -136,27 +136,60 @@ void quantap_spectrum_fft_kernel_forward_loaded(
         channel = quantapSpectrumFFTChannelSum;
     }
     const int n = kernel->fftN;
-    double* realBuf = kernel->realWork.data();
+    const int half = n / 2;
+    const double* lPtr = kernel->left.data();
+    const double* rPtr = kernel->right.data();
+    const double* wPtr = kernel->window.data();
     double* rp = kernel->fftRe.data();
     double* ip = kernel->fftIm.data();
-    switch (channel) {
-    case quantapSpectrumFFTChannelLeft:
-        vDSP_vmulD(kernel->left.data(), 1, kernel->window.data(), 1, realBuf, 1, static_cast<vDSP_Length>(n));
-        break;
-    case quantapSpectrumFFTChannelRight:
-        vDSP_vmulD(kernel->right.data(), 1, kernel->window.data(), 1, realBuf, 1, static_cast<vDSP_Length>(n));
-        break;
-    case quantapSpectrumFFTChannelDifference:
-        vDSP_vsubD(kernel->right.data(), 1, kernel->left.data(), 1, realBuf, 1, static_cast<vDSP_Length>(n));
-        vDSP_vmulD(realBuf, 1, kernel->window.data(), 1, realBuf, 1, static_cast<vDSP_Length>(n));
-        break;
-    default:
-        vDSP_vaddD(kernel->left.data(), 1, kernel->right.data(), 1, realBuf, 1, static_cast<vDSP_Length>(n));
-        vDSP_vmulD(realBuf, 1, kernel->window.data(), 1, realBuf, 1, static_cast<vDSP_Length>(n));
-        break;
+    // Keep fused NEON M/S mix+window+ctozD in registers instead of 3-4 separate vDSP passes.
+    int i = 0;
+    if (channel == quantapSpectrumFFTChannelLeft) {
+        for (; i + 4 <= n; i += 4) {
+            const float64x2_t a = vmulq_f64(vld1q_f64(lPtr + i), vld1q_f64(wPtr + i));
+            const float64x2_t b = vmulq_f64(vld1q_f64(lPtr + i + 2), vld1q_f64(wPtr + i + 2));
+            vst1q_f64(rp + (i >> 1), vuzp1q_f64(a, b));
+            vst1q_f64(ip + (i >> 1), vuzp2q_f64(a, b));
+        }
+        for (; i < n; ++i) {
+            const double v = lPtr[i] * wPtr[i];
+            ((i & 1) == 0 ? rp : ip)[i >> 1] = v;
+        }
+    } else if (channel == quantapSpectrumFFTChannelRight) {
+        for (; i + 4 <= n; i += 4) {
+            const float64x2_t a = vmulq_f64(vld1q_f64(rPtr + i), vld1q_f64(wPtr + i));
+            const float64x2_t b = vmulq_f64(vld1q_f64(rPtr + i + 2), vld1q_f64(wPtr + i + 2));
+            vst1q_f64(rp + (i >> 1), vuzp1q_f64(a, b));
+            vst1q_f64(ip + (i >> 1), vuzp2q_f64(a, b));
+        }
+        for (; i < n; ++i) {
+            const double v = rPtr[i] * wPtr[i];
+            ((i & 1) == 0 ? rp : ip)[i >> 1] = v;
+        }
+    } else if (channel == quantapSpectrumFFTChannelDifference) {
+        for (; i + 4 <= n; i += 4) {
+            const float64x2_t a = vmulq_f64(vsubq_f64(vld1q_f64(lPtr + i), vld1q_f64(rPtr + i)), vld1q_f64(wPtr + i));
+            const float64x2_t b = vmulq_f64(vsubq_f64(vld1q_f64(lPtr + i + 2), vld1q_f64(rPtr + i + 2)), vld1q_f64(wPtr + i + 2));
+            vst1q_f64(rp + (i >> 1), vuzp1q_f64(a, b));
+            vst1q_f64(ip + (i >> 1), vuzp2q_f64(a, b));
+        }
+        for (; i < n; ++i) {
+            const double v = (lPtr[i] - rPtr[i]) * wPtr[i];
+            ((i & 1) == 0 ? rp : ip)[i >> 1] = v;
+        }
+    } else {
+        for (; i + 4 <= n; i += 4) {
+            const float64x2_t a = vmulq_f64(vaddq_f64(vld1q_f64(lPtr + i), vld1q_f64(rPtr + i)), vld1q_f64(wPtr + i));
+            const float64x2_t b = vmulq_f64(vaddq_f64(vld1q_f64(lPtr + i + 2), vld1q_f64(rPtr + i + 2)), vld1q_f64(wPtr + i + 2));
+            vst1q_f64(rp + (i >> 1), vuzp1q_f64(a, b));
+            vst1q_f64(ip + (i >> 1), vuzp2q_f64(a, b));
+        }
+        for (; i < n; ++i) {
+            const double v = (lPtr[i] + rPtr[i]) * wPtr[i];
+            ((i & 1) == 0 ? rp : ip)[i >> 1] = v;
+        }
     }
     DSPDoubleSplitComplex split{rp, ip};
-    vDSP_ctozD(reinterpret_cast<const DSPDoubleComplex*>(realBuf), 2, &split, 1, static_cast<vDSP_Length>(n / 2));
     vDSP_fft_zripD(kernel->setup, &split, 1, static_cast<vDSP_Length>(kernel->log2n), FFT_FORWARD);
     const double cg = std::max(coherentGain(kernel->windowKind), 1e-12);
     const double chScale = (channel == quantapSpectrumFFTChannelLeft || channel == quantapSpectrumFFTChannelRight) ? 1.0 : 0.5;
@@ -164,13 +197,21 @@ void quantap_spectrum_fft_kernel_forward_loaded(
     const double dcScale = 0.5 * chScale / (static_cast<double>(n) * cg);
     const double scale = chScale / (static_cast<double>(n) * cg);
     mag[0] = std::fabs(rp[0]) * dcScale;
-    mag[n / 2] = std::fabs(ip[0]) * dcScale;
-    const int bins = n / 2 - 1;
+    mag[half] = std::fabs(ip[0]) * dcScale;
+    const int bins = half - 1;
     if (bins > 0) {
-        DSPDoubleSplitComplex ac{rp + 1, ip + 1};
-        vDSP_zvabsD(&ac, 1, mag + 1, 1, static_cast<vDSP_Length>(bins));
-        double s = scale;
-        vDSP_vsmulD(mag + 1, 1, &s, mag + 1, 1, static_cast<vDSP_Length>(bins));
+        // Keep fused NEON hypot+scale instead of vDSP_zvabsD followed by vDSP_vsmulD.
+        const float64x2_t vScale = vdupq_n_f64(scale);
+        int k = 1;
+        for (; k + 2 <= half; k += 2) {
+            const float64x2_t re = vld1q_f64(rp + k);
+            const float64x2_t im = vld1q_f64(ip + k);
+            const float64x2_t m = vmulq_f64(vsqrtq_f64(vfmaq_f64(vmulq_f64(re, re), im, im)), vScale);
+            vst1q_f64(mag + k, m);
+        }
+        for (; k < half; ++k) {
+            mag[k] = std::hypot(rp[k], ip[k]) * scale;
+        }
     }
 }
 

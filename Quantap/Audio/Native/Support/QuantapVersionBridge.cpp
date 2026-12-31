@@ -111,36 +111,8 @@ void quantap_version_make(
     }
 }
 
-int32_t quantap_version_component(const char* raw) { return int32_t(parseComponent(raw)); }
-
 int32_t quantap_version_parse_built(const char* raw, char* out, int cap) {
     return int32_t(parseBuiltInto(raw, out, cap));
-}
-
-int32_t quantap_version_semver_metadata(const char* built, char* out, int cap) {
-    if (out == nullptr || cap <= 0) return 0;
-    char parsed[40];
-    if (parseBuiltInto(built, parsed, int(sizeof(parsed))) == 0) return 0;
-    if (std::strlen(parsed) <= 19) return 0;
-    char compact[24];
-    int j = 0;
-    for (int i = 0; i < 19 && parsed[i] != '\0' && j + 1 < int(sizeof(compact)); ++i) {
-        if (std::isdigit(static_cast<unsigned char>(parsed[i])) || parsed[i] == 'T') compact[j++] = parsed[i];
-    }
-    compact[j] = '\0';
-    const char* offset = parsed + 19;
-    char tail[8];
-    if (std::strcmp(offset, "Z") == 0) {
-        copyCStrSigned(tail, int(sizeof(tail)), "Z");
-    } else if (offset[0] == '+') {
-        (void)formatInto(tail, "p{}", offset + 1);
-    } else if (offset[0] == '-') {
-        (void)formatInto(tail, "m{}", offset + 1);
-    } else {
-        return 0;
-    }
-    (void)formatInto(std::span<char>(out, size_t(cap)), "{}.{}", compact, tail);
-    return 1;
 }
 
 int32_t quantap_version_parse(
@@ -223,12 +195,6 @@ void quantap_version_git_commit(QuantapVersion version, char* out, int cap) {
 }
 void quantap_version_short(QuantapVersion version, char* out, int cap) { shortVersion(version, out, cap); }
 
-void quantap_version_build_number(QuantapVersion version, char* out, int cap) {
-    if (out != nullptr && cap > 0) {
-        (void)formatInto(std::span<char>(out, size_t(cap)), "{}", version.revision);
-    }
-}
-
 void quantap_version_marked(QuantapVersion version, char* out, int cap) {
     if (out == nullptr || cap <= 0) return;
     char shortBuf[48];
@@ -246,25 +212,6 @@ void quantap_version_display(QuantapVersion version, char* out, int cap) {
         return;
     }
     (void)formatInto(std::span<char>(out, size_t(cap)), "{} \u00B7 {}", marked, version.builtBuf);
-}
-
-void quantap_version_git_tag(QuantapVersion version, char* out, int cap) {
-    if (out == nullptr || cap <= 0) return;
-    char shortBuf[48];
-    shortVersion(version, shortBuf, int(sizeof(shortBuf)));
-    (void)formatInto(std::span<char>(out, size_t(cap)), "v{}", shortBuf);
-}
-
-void quantap_version_semver(QuantapVersion version, char* out, int cap) {
-    if (out == nullptr || cap <= 0) return;
-    char shortBuf[48];
-    shortVersion(version, shortBuf, int(sizeof(shortBuf)));
-    char meta[40];
-    if (version.hasBuilt == 0 || quantap_version_semver_metadata(version.builtBuf, meta, int(sizeof(meta))) == 0) {
-        copyCStrSigned(out, cap, shortBuf);
-        return;
-    }
-    (void)formatInto(std::span<char>(out, size_t(cap)), "{}+{}", shortBuf, meta);
 }
 
 void quantap_version_about_commit_line(const char* raw, char* out, int cap) {

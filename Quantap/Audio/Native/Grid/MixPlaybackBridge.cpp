@@ -38,21 +38,6 @@ constexpr auto kEgressReason = std::to_array<EgressReasonRow>({
     {quantapEgressReasonColdStart, 1, 0},
 });
 
-constexpr auto kLocalDACStopAction = std::to_array<int32_t>({
-    quantapLocalDACStopIOKeepHog,
-    quantapLocalDACStopIOKeepHog,
-    quantapLocalDACStopReleaseAndDispose,
-    quantapLocalDACStopReleaseAndDispose,
-    quantapLocalDACStopReleaseAndDispose,
-});
-
-constexpr auto kMixClockLocalDACFact = std::to_array<int32_t>({
-    quantapMixClockLocalDACFactKeep,
-    quantapMixClockLocalDACFactLevel,
-    quantapMixClockLocalDACFactRestamp,
-    quantapMixClockLocalDACFactHold,
-});
-
 int egressFlag(int reason, uint8_t EgressReasonRow::* field) {
     if (const EgressReasonRow* row = presentationFindByCode(std::span{kEgressReason}, reason)) {
         return row->*field;
@@ -63,40 +48,6 @@ int egressFlag(int reason, uint8_t EgressReasonRow::* field) {
 } // namespace
 
 extern "C" {
-
-int quantap_mix_switch_playback_action(
-    int mayUnmute,
-    int packMatches,
-    int outputLive,
-    int pipeMatches,
-    int clockMatches,
-    int dacRendering,
-    int digitallySilent) {
-    if (mayUnmute == 0) return quantapMixSwitchHoldMuted;
-    // Hold muted until packed pipe Hz and bit depth match the locked candidate.
-    if (packMatches == 0) return quantapMixSwitchHoldMuted;
-    if (outputLive == 0 || pipeMatches == 0 || clockMatches == 0) {
-        return quantapMixSwitchRestampOutput;
-    }
-    if (dacRendering != 0 && digitallySilent == 0) return quantapMixSwitchKeepPlaying;
-    if (dacRendering != 0) return quantapMixSwitchRestoreLevel;
-    return quantapMixSwitchRestampOutput;
-}
-
-int quantap_local_dac_stop_action(int reason) {
-    if (reason >= 0 && static_cast<std::size_t>(reason) < kLocalDACStopAction.size()) {
-        return kLocalDACStopAction[static_cast<std::size_t>(reason)];
-    }
-    return quantapLocalDACStopReleaseAndDispose;
-}
-
-int quantap_mix_clock_local_dac_fact(int action, int skipped) {
-    if (skipped != 0) return quantapMixClockLocalDACFactSkip;
-    if (action >= 0 && static_cast<std::size_t>(action) < kMixClockLocalDACFact.size()) {
-        return kMixClockLocalDACFact[static_cast<std::size_t>(action)];
-    }
-    return quantapMixClockLocalDACFactHold;
-}
 
 int quantap_dsp_endpoint_reconcile_action(
     int sessionOn,

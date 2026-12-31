@@ -23,8 +23,6 @@ void testHandoffGates() {
 
     QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mode_may_configure_on(0), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mode_may_configure_on(1), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mode_may_configure_without_source(0), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mode_may_configure_without_source(1), 0);
 
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_pipe_mode_arms_session_before_source_confirm(0, 1, 0), 1);
@@ -40,23 +38,6 @@ void testHandoffGates() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mode_may_open(1, 1), 1);
 }
 
-void testMayPerform() {
-    uint32_t done = 0;
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mode_may_perform(quantapPipeModeStepWaitSourceRate, done, 0, 0), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mode_may_perform(quantapPipeModeStepConfigure, done, 1, 0), 0);
-
-    done |= (1u << quantapPipeModeStepWaitSourceRate);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mode_may_perform(quantapPipeModeStepConfigure, done, 0, 0), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mode_may_perform(quantapPipeModeStepConfigure, done, 1, 0), 1);
-
-    done |= (1u << quantapPipeModeStepConfigure);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mode_may_perform(quantapPipeModeStepWaitDACReadyHeld, done, 0, 0), 1);
-
-    done |= (1u << quantapPipeModeStepWaitDACReadyHeld);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mode_may_perform(quantapPipeModeStepPlayZeroWipeOpen, done, 0, 0), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mode_may_perform(quantapPipeModeStepPlayZeroWipeOpen, done, 0, 1), 1);
-}
-
 void testEgress() {
     QUANTAP_NATIVE_EXPECT_NEAR(
         quantap_pipe_mode_egress_rate(kPCMRate44100, 4, 0), kPCMRate44100);
@@ -66,9 +47,6 @@ void testEgress() {
         quantap_pipe_mode_egress_rate(kPCMRate44100, 1, 1), kPCMRate44100);
     QUANTAP_NATIVE_EXPECT_NEAR(
         quantap_pipe_mode_egress_rate(0.0, 4, 1), 0.0);
-
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mode_rates_match(kPCMRate48000, 48000.999), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mode_rates_match(kPCMRate48000, 48001.0), 0);
 
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_pipe_mode_all_match(kPCMRate44100, kPCMRate44100, kPCMRate44100, kPCMRate44100), 1);
@@ -81,20 +59,6 @@ void testEgress() {
         quantap_pipe_mode_should_assert_ready_quad(kPCMRate44100, 0), 1);
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_pipe_mode_should_assert_ready_quad(0, kPCMRate44100), 1);
-
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_mode_programmed_triple_matches(kPCMRate44100, kPCMRate44100, kPCMRate44100), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_mode_programmed_triple_matches(0.0, kPCMRate44100, kPCMRate44100), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_mode_programmed_triple_matches(kPCMRate44100, kPCMRate48000, kPCMRate44100), 0);
-
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_mode_may_request_confirm_adopt_egress(1, 0), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_mode_may_request_confirm_adopt_egress(1, 1), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_pipe_mode_may_request_confirm_adopt_egress(0, 0), 0);
 
     QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mode_may_program_pipe_ready_usb(0), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_pipe_mode_may_program_pipe_ready_usb(1), 0);
@@ -125,13 +89,10 @@ void testEgress() {
 } // namespace
 
 void testDSPOffRestampBudget() {
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_off_restamp_pipe_ready_off_play_usb_sets(), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_off_restamp_rebuild_usb_sets(1, 1), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_off_restamp_rebuild_usb_sets(0, 1), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_off_restamp_rebuild_usb_sets(1, 0), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_off_restamp_rebuild_usb_sets(0, 0), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_off_restamp_usb_sets_per_off_toggle(1), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_off_restamp_usb_sets_per_off_toggle(0), 1);
 }
 
 void testRemoteProfileDSPIntentAndTruth() {
@@ -151,9 +112,6 @@ void testRemoteProfileDSPIntentAndTruth() {
 
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_intent_uid_needs_heal(1, 0, 1, 1), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_intent_uid_needs_heal(0, 0, 1, 1), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_intent_ready_mirrors_match(1, 0, 0), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_intent_ready_mirrors_match(1, 1, 0), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_intent_ready_mirrors_match(1, 1, 1), 1);
 
     QUANTAP_NATIVE_EXPECT_EQ(quantap_cold_start_dac_usb_should_defer(0, 0, 0, 1, 0), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_cold_start_dac_usb_should_defer(1, 0, 0, 1, 0), 0);
@@ -245,7 +203,6 @@ int runPipeModeBridgePolicyTestsMore();
 QUANTAP_NATIVE_TEST(PipeModeBridgePolicyTests) {
     const int start = quantap::native_test::failureCount();
     testHandoffGates();
-    testMayPerform();
     testEgress();
     testDSPOffRestampBudget();
     testRemoteProfileDSPIntentAndTruth();

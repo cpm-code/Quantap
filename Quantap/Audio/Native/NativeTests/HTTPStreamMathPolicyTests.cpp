@@ -219,11 +219,10 @@ void testFormatCoordinatorBridge() {
     quantap_format_coordinator_destroy(c);
 
     const char packed[] = {'P', 'e', 'r', 's', 'i', 's', 't', 'e', 'n', 't', 'I', 'D', 0, '4', '2', 0, 0};
-    char buf[128] = {};
-    const int n = quantap_music_player_info_persistent_id(
-        packed, static_cast<int>(sizeof(packed)), buf, 128);
-    QUANTAP_NATIVE_EXPECT(n > 0);
-    QUANTAP_NATIVE_EXPECT(std::strcmp(buf, "42") == 0);
+    QuantapMusicPlayerInfo info{};
+    quantap_music_player_info_fill_from_packed(packed, static_cast<int>(sizeof(packed)), &info);
+    QUANTAP_NATIVE_EXPECT_EQ(info.hasPersistentID, 1);
+    QUANTAP_NATIVE_EXPECT(std::strcmp(info.persistentIDBuf, "42") == 0);
 }
 
 void testUPnPRouteReadsWholePath() {

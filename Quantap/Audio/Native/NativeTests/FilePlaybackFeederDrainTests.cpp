@@ -457,4 +457,123 @@ QUANTAP_NATIVE_TEST_VOID(testReconfigureRacingGaplessTransitionPublishesTrackBAn
     QUANTAP_NATIVE_EXPECT_EQ(st.currentFrame, 0u);
 }
 
+class EventCallbackDecoder final : public AudioDecoder {
+  public:
+    EventCallbackDecoder(uint32_t sampleRate, uint64_t totalFrames) {
+        mInfo.sampleRate = sampleRate;
+        mInfo.bitsPerSample = 24;
+        mInfo.channels = 2;
+        mInfo.totalFrames = totalFrames;
+        std::strncpy(mInfo.codec, "EVT", sizeof(mInfo.codec) - 1);
+    }
+
+    const AudioFileInfo& info() const override { return mInfo; }
+    const AudioFileMetadata& metadata() const override { return mMeta; }
+    uint64_t currentFrame() const override { return mPos; }
+
+    uint64_t readFramesS32(int32_t* outInterleaved, uint64_t frames) override {
+        if (mPos >= mInfo.totalFrames) return 0;
+        const uint64_t take = std::min(frames, mInfo.totalFrames - mPos);
+        std::memset(outInterleaved, 0, static_cast<size_t>(take * 2) * sizeof(int32_t));
+        mPos += take;
+        return take;
+    }
+
+    bool seekToFrame(uint64_t frame) override {
+        mPos = std::min(frame, mInfo.totalFrames);
+        return true;
+    }
+
+  private:
+    AudioFileInfo mInfo{};
+    AudioFileMetadata mMeta{};
+    uint64_t mPos = 0;
+};
+
+bool supportsEventExt(const char* ext) {
+    return ext != nullptr && std::strcmp(ext, "qpcm_evt") == 0;
+}
+
+std::unique_ptr<AudioDecoder> openEventPath(const char* path, bool, bool) {
+    const uint32_t rate = (path != nullptr && std::strstr(path, "96k") != nullptr) ? 96000u : 48000u;
+    return std::make_unique<EventCallbackDecoder>(rate, 256u);
+}
+
+void ensureEventBackendRegistered() {
+    static bool registered = false;
+    if (!registered) {
+        registered = true;
+        AudioDecoderBackend backend{};
+        backend.name = "event-callback-test";
+        backend.supportsExtension = supportsEventExt;
+        backend.open = openEventPath;
+        AudioDecoderRegistry::registerBackend(backend);
+    }
+}
+
+QUANTAP_NATIVE_TEST_VOID(testFilePlaybackFeederFiresImmediateTransitionFormatSwitchAndEOFCallbacks) {
+    ensureEventBackendRegistered();
+
+    // 1. Same-rate gapless transition fires onGaplessTransition immediately, then onReachedEOF at end.
+    {
+        LockFreePCMRingBuffer egress(65536);
+        std::atomic<int> gaplessCount{0};
+        std::atomic<int> formatSwitchCount{0};
+        std::atomic<int> eofCount{0};
+
+        FileFeederTarget target{};
+        target.egressRing = &egress;
+        target.outBytesPerSample = 4;
+        target.waitForDrainBeforeEOF = false;
+        target.onGaplessTransition = [&] { gaplessCount.fetch_add(1, std::memory_order_release); };
+        target.onFormatSwitchPending = [&] { formatSwitchCount.fetch_add(1, std::memory_order_release); };
+        target.onReachedEOF = [&] { eofCount.fetch_add(1, std::memory_order_release); };
+
+        FilePlaybackFeeder feeder;
+        QUANTAP_NATIVE_EXPECT_EQ(feeder.start("a_48k.qpcm_evt", "b_48k.qpcm_evt", target, nullptr), true);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(1000);
+        while (std::chrono::steady_clock::now() < deadline && eofCount.load(std::memory_order_acquire) == 0) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        feeder.stop();
+        QUANTAP_NATIVE_EXPECT_EQ(gaplessCount.load(std::memory_order_acquire), 1);
+        QUANTAP_NATIVE_EXPECT_EQ(formatSwitchCount.load(std::memory_order_acquire), 0);
+        QUANTAP_NATIVE_EXPECT_EQ(eofCount.load(std::memory_order_acquire), 1);
+    }
+
+    // 2. Rate-changing boundary fires onFormatSwitchPending immediately without polling, both with and without drain.
+    for (bool waitDrain : {false, true}) {
+        LockFreePCMRingBuffer egress(65536);
+        std::atomic<int> gaplessCount{0};
+        std::atomic<int> formatSwitchCount{0};
+        std::atomic<int> eofCount{0};
+
+        FileFeederTarget target{};
+        target.egressRing = &egress;
+        target.outBytesPerSample = 4;
+        target.waitForDrainBeforeEOF = waitDrain;
+        target.onGaplessTransition = [&] { gaplessCount.fetch_add(1, std::memory_order_release); };
+        target.onFormatSwitchPending = [&] { formatSwitchCount.fetch_add(1, std::memory_order_release); };
+        target.onReachedEOF = [&] { eofCount.fetch_add(1, std::memory_order_release); };
+
+        FilePlaybackFeeder feeder;
+        QUANTAP_NATIVE_EXPECT_EQ(feeder.start("a_48k.qpcm_evt", "b_96k.qpcm_evt", target, nullptr), true);
+        std::vector<uint8_t> sink(4096);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(1000);
+        while (std::chrono::steady_clock::now() < deadline && formatSwitchCount.load(std::memory_order_acquire) == 0) {
+            if (waitDrain) {
+                (void)egress.read(sink.data(), sink.size());
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        FileFeederStatus st{};
+        feeder.copyStatus(&st);
+        feeder.stop();
+        QUANTAP_NATIVE_EXPECT_EQ(gaplessCount.load(std::memory_order_acquire), 0);
+        QUANTAP_NATIVE_EXPECT_EQ(formatSwitchCount.load(std::memory_order_acquire), 1);
+        QUANTAP_NATIVE_EXPECT_EQ(st.formatSwitchPending, true);
+        QUANTAP_NATIVE_EXPECT_EQ(eofCount.load(std::memory_order_acquire), 0);
+    }
+}
+
 } // namespace

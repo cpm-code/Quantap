@@ -67,10 +67,49 @@ quantap_load_sample_read() {
   echo "$avg $n"
 }
 
+# Instantaneous busy cores outside the process tree rooted at $1, from
+# `ps -axo pid=,ppid=,pcpu=` (~20 ms). Unlike macOS's 1-minute vm.loadavg,
+# exited build/lint processes drop out immediately instead of throttling shards.
+quantap_ps_busy_cores_text() {
+  local root="$1" ps_text="$2"
+  printf '%s\n' "$ps_text" | LC_ALL=C awk -v root="$root" '
+    NF >= 3 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ {
+      n++; pid[n] = $1; parent[$1] = $2; cpu[n] = $3 + 0
+    }
+    function ours(p,   d) {
+      if (root <= 0) { return 0 }
+      for (d = 0; d < 64 && p > 1; d++) {
+        if (p == root) { return 1 }
+        p = parent[p]
+      }
+      return p == root
+    }
+    END {
+      if (n == 0) { exit 1 }
+      total = 0
+      for (i = 1; i <= n; i++) {
+        if (!ours(pid[i])) { total += cpu[i] }
+      }
+      printf "%.2f\n", total / 100
+    }'
+}
+
+quantap_ps_busy_cores() {
+  local root="${1:-${QUANTAP_LOAD_ROOT_PID:-$$}}"
+  local ps_out
+  command -v ps >/dev/null 2>&1 || return 1
+  ps_out="$(LC_ALL=C ps -axo pid=,ppid=,pcpu= 2>/dev/null)" || return 1
+  quantap_ps_busy_cores_text "$root" "$ps_out"
+}
+
 quantap_load_raw() {
-  local raw="" sampled
+  local raw="" sampled instant
   if sampled="$(quantap_load_sample_read)"; then
     echo "${sampled%% *}"
+    return 0
+  fi
+  if [[ "${QUANTAP_TEST_USE_LOADAVG:-0}" != "1" ]] && instant="$(quantap_ps_busy_cores)"; then
+    echo "$instant"
     return 0
   fi
   if command -v sysctl >/dev/null 2>&1; then
@@ -87,9 +126,11 @@ quantap_load_raw() {
 }
 
 quantap_load_describe() {
-  local sampled
+  local sampled instant
   if sampled="$(quantap_load_sample_read)"; then
     echo "${sampled%% *} cores busy outside this run (${QUANTAP_TEST_LOAD_WINDOW_SEC}s window, ${sampled##* } samples)"
+  elif [[ "${QUANTAP_TEST_USE_LOADAVG:-0}" != "1" ]] && instant="$(quantap_ps_busy_cores)"; then
+    echo "${instant} cores busy outside this run (instant ps)"
   else
     echo "load average $(quantap_load_ceil) (1 min)"
   fi
@@ -149,6 +190,7 @@ quantap_load_sampler_step() {
 # (default: this shell). Needs a call in the shell that owns cleanup.
 quantap_load_sampler_start() {
   local root="${1:-$$}"
+  export QUANTAP_LOAD_ROOT_PID="$root"
   [[ "$(uname -s)" == "Darwin" ]] || return 0
   command -v top >/dev/null 2>&1 || return 0
   QUANTAP_LOAD_FILE="$(mktemp "${TMPDIR:-/tmp}/quantap-load.XXXXXX")"
@@ -158,7 +200,7 @@ quantap_load_sampler_start() {
       quantap_load_sampler_step "$root" "$QUANTAP_LOAD_FILE"
       sleep "$QUANTAP_TEST_LOAD_SAMPLE_GAP_SEC"
     done
-  ) &
+  ) 3>&- &
   # shellcheck disable=SC2034
   QUANTAP_LOAD_SAMPLER_PID=$!
 }
@@ -479,6 +521,15 @@ quantap_schedule_self_test() {
   _top_fix=$'PID PPID %CPU\n11 10 5.0\n\nPID PPID %CPU\n12 11 300.0\n13 11 50.0\n21 20 120.0\n30 1 80.0\n'
   _tl_expect 2.00 quantap_external_busy 10 "$_ps_fix" "$_top_fix"
   _tl_expect 0.00 quantap_external_busy 99999 "" ""
+
+  _ps_cpu_fix=$'  1 0 0.0\n 10 1 5.0\n 11 10 250.0\n 12 11 100.0\n 20 1 0.0\n 21 20 120.0\n 30 1 80.0\n'
+  _tl_expect 2.00 quantap_ps_busy_cores_text 10 "$_ps_cpu_fix"
+  _tl_expect 5.55 quantap_ps_busy_cores_text 0 "$_ps_cpu_fix"
+  _tl_expect 0.15 quantap_ps_busy_cores_text 10 $' 10 1 400.0\n 42 1 15.0\n'
+  if quantap_ps_busy_cores_text 10 "" >/dev/null 2>&1; then
+    echo "test-load: empty ps output should fail so loadavg fallback runs" >&2
+    fail=1
+  fi
 
   _tl_file="$(mktemp "${TMPDIR:-/tmp}/quantap-load-test.XXXXXX")"
   QUANTAP_LOAD_FILE="$_tl_file"

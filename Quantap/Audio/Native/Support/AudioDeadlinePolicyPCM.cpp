@@ -123,8 +123,6 @@ int quantap_source_depth_for_play(int playing, int atStart, int held24, int conf
     return 0;
 }
 
-const char* quantap_always24_help(void) { return kAlways24Help; }
-
 const char* quantap_always24_help_for_dsp(int dspOn) {
     return dspOn ? kAlways24HelpDSP : kAlways24Help;
 }

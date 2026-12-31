@@ -5,7 +5,6 @@ struct DSPABCompareTests {
     @Test func holdAllowedWhenDSPOn() {
         let v = DSPABCompare.verdictShort(.hold)
         #expect(v == .allow)
-        #expect(!(DSPABCompareTarget.hold.needsDualInterpolator))
     }
 
     @Test func holdBlockedWhenDSPOff() {
@@ -16,40 +15,12 @@ struct DSPABCompareTests {
     @Test func pEQOffNeedsShaping() {
         #expect(DSPABCompare.verdictShort(.peqOff) == .block(Int32(quantapDSPABBlockPEQNeedsShaping), liveL: 4, wantL: 4))
         #expect(DSPABCompare.verdictShort(.peqOff, shaping: true) == .allow)
-        #expect(DSPABCompareTarget.peqOff.needsDualInterpolator)
         #expect(DSPABCompareTarget.peqOff.isPEQCompare)
-        #expect(quantap_dspab_cost_resolve(Int32(quantapDSPABOutputDual)) == Int32(quantapDSPABCostSecondInterpolator))
-        #expect(quantap_dspab_cost_resolve(Int32(quantapDSPABOutputHold)) == Int32(quantapDSPABCostHoldPack))
-        #expect(quantap_dspab_cost_resolve(Int32(quantapDSPABOutputLiveFIR)) == Int32(quantapDSPABCostLiveOnly))
     }
 
     @Test func dSPPresetDoesNotNeedASimpleAlignMode() throws {
         let linear = try #require(DSPUserConfig.factory.first { $0.phase == .linear })
         #expect(DSPABCompare.verdictShort(.dsp(linear.id), shaping: true, dspPreset: linear, presetL: 4) == .allow)
-        #expect(DSPABCompareTarget.dsp(linear.id).needsDualInterpolator)
-        #expect(quantap_dspab_cost_resolve(Int32(quantapDSPABOutputDual)) == Int32(quantapDSPABCostSecondInterpolator))
-    }
-
-    @Test func secondInterpolatorLiveNeedsDualRunning() {
-        for output in [
-            Int32(quantapDSPABOutputLiveFIR),
-            Int32(quantapDSPABOutputHold),
-            Int32(quantapDSPABOutputDual),
-        ] {
-            for running in [false, true] {
-                #expect(DSPABCompare.secondInterpolatorLive(output: output, running: running) == (output == Int32(quantapDSPABOutputDual) && running), "out=\(output) run=\(running)")
-                #expect(DSPABCompare.keepDualPipeline(output: output) == (output == Int32(quantapDSPABOutputDual)), "keep \(output)")
-            }
-        }
-        for kind in [
-            Int32(quantapDSPABKindNone),
-            Int32(quantapDSPABKindPEQOff),
-            Int32(quantapDSPABKindPEQCurve),
-            Int32(quantapDSPABKindDSP),
-        ] {
-            #expect(!(DSPABCompare.shouldKickSecondInterpolator(hasPipeline: false, kind: kind)), "\(kind)")
-            #expect(DSPABCompare.shouldKickSecondInterpolator(hasPipeline: true, kind: kind) == (kind != Int32(quantapDSPABKindNone)), "\(kind)")
-        }
     }
 
     @Test func slotCycleAndLiveNameReplacement() {
@@ -104,10 +75,6 @@ struct DSPABCompareTests {
         #expect(DSPABSlot.radioLabel(slot: .preset, liveName: "Linear-phase", presetName: "Preset 2") == "Preset 2")
         for dspOn in [false, true] {
             #expect(DSPABCycleAction.resolve(dspOn: dspOn) == (dspOn ? .cycle : .needsDSP))
-            #expect(DSPABCompare.radiosEnabled(dspOn: dspOn) == dspOn)
-            for ready in [false, true] {
-                #expect(DSPABCompare.presetRadioEnabled(dspOn: dspOn, presetReady: ready) == (dspOn && ready), "dsp=\(dspOn) ready=\(ready)")
-            }
         }
         for action in DSPABCycleAction.allCases {
             #expect(!(action.rawValue.isEmpty), "\(action)")
@@ -115,47 +82,8 @@ struct DSPABCompareTests {
         for bank in DSPABBank.allCases {
             #expect(!(bank.rawValue.isEmpty), "\(bank)")
         }
-        #expect([quantapDSPABGateNeedsDSP, quantapDSPABGateAlreadyOn, quantapDSPABGateHold, quantapDSPABGateLive].count == 4)
-    }
-
-    @Test func gateOnEverySlotPair() {
         #expect(DSPABCopy.gateLabel == "A|B")
         #expect(DSPABCopy.outlineTitle == DSPABCopy.gateLabel)
-
-        for interp in DSPABSlot.allCases {
-            for peq in DSPABSlot.allCases {
-                let on = DSPABCompare.gateOn(interp: interp, peq: peq)
-                #expect(on == (interp != .live || peq != .live), "gateOn \(interp.rawValue) \(peq.rawValue)")
-            }
-        }
-        #expect(!(DSPABCompare.gateOn(interp: .live, peq: .live)))
-        #expect(DSPABCompare.gateOn(interp: .bypass, peq: .live))
-        #expect(DSPABCompare.gateOn(interp: .live, peq: .preset))
-    }
-
-    @Test func gateActionEveryDSPWantAndSlot() {
-        for interp in DSPABSlot.allCases {
-            for peq in DSPABSlot.allCases {
-                let gateOn = DSPABCompare.gateOn(interp: interp, peq: peq)
-                for dspOn in [false, true] {
-                    for wantOn in [false, true] {
-                        let action = DSPABCompare.gateAction(dspOn: dspOn, wantOn: wantOn, interp: interp, peq: peq)
-                        let want: Int32 = if !dspOn {
-                            Int32(quantapDSPABGateNeedsDSP)
-                        } else if wantOn {
-                            gateOn ? Int32(quantapDSPABGateAlreadyOn) : Int32(quantapDSPABGateHold)
-                        } else {
-                            Int32(quantapDSPABGateLive)
-                        }
-                        #expect(action == want, "dsp=\(dspOn) want=\(wantOn) \(interp.rawValue) \(peq.rawValue)")
-                    }
-                }
-            }
-        }
-        #expect(DSPABCompare.gateAction(dspOn: true, wantOn: true, interp: .live, peq: .live) == Int32(quantapDSPABGateHold))
-        #expect(DSPABCompare.gateAction(dspOn: true, wantOn: true, interp: .bypass, peq: .live) == Int32(quantapDSPABGateAlreadyOn))
-        #expect(DSPABCompare.gateAction(dspOn: true, wantOn: false, interp: .bypass, peq: .preset) == Int32(quantapDSPABGateLive))
-        #expect(DSPABCompare.gateAction(dspOn: false, wantOn: true, interp: .live, peq: .live) == Int32(quantapDSPABGateNeedsDSP))
     }
 
     /// Parallel `xcodebuild` omits the #expect line. Keep messages ASCII-only

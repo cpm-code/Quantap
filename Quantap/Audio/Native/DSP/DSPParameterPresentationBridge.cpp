@@ -192,32 +192,6 @@ void quantap_dsp_multiplier_picker_row_label(
     (void)formatInto(std::span<char>(out, std::size_t(cap)), "{} \u2192 {:d}\u00d7", self, int(landsOn));
 }
 
-int32_t quantap_dsp_remote_renderer_menu_parse(
-    const char* tag, QuantapDSPRemoteRendererMenu* out) {
-    if (out == nullptr) return 0;
-    *out = QuantapDSPRemoteRendererMenu{};
-    if (tag == nullptr) return 0;
-    if (std::strcmp(tag, "off") == 0) {
-        out->isOff = 1;
-        return 1;
-    }
-    char* end = nullptr;
-    const long n = std::strtol(tag, &end, 10);
-    if (end == tag || end == nullptr || *end != '\0' || n > quantap::pcm::kInt32Max) return 0;
-    out->modeCode = isMode(int32_t(n)) ? int32_t(n) : 0;
-    return 1;
-}
-
-void quantap_dsp_remote_renderer_menu_tag(
-    int32_t isOff, int32_t mode, char* out, int cap) {
-    if (out == nullptr || cap <= 0) return;
-    if (isOff != 0) {
-        presentationCopy(out, std::size_t(cap), "off");
-        return;
-    }
-    (void)formatInto(std::span<char>(out, std::size_t(cap)), "{}", int(mode));
-}
-
 QUANTAP_PRESENTATION_PARSE_TABLE_BRIDGE(quantap_dsp_prototype, QuantapDSPParameterPresentation, kPrototype)
 QUANTAP_PRESENTATION_PARSE_TABLE_BRIDGE(quantap_dsp_phase_math, QuantapDSPParameterPresentation, kPhaseMath)
 QUANTAP_PRESENTATION_PARSE_TABLE_BRIDGE(quantap_dsp_hybrid_split, QuantapDSPParameterPresentation, kHybridSplit)

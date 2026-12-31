@@ -11,10 +11,10 @@ from pathlib import Path
 from types import ModuleType
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE_TOPS = ("Quantap", "QuantapTests")
+SOURCE_TOPS = ("Quantap", "QuantapCore", "QuantapTests", "QuantapCoreTests")
 SOURCE_EXTS = frozenset({".swift", ".c", ".cpp", ".h", ".hpp", ".m", ".mm"})
 SKIP_REPO_DIR_NAMES = frozenset({".git", "DerivedData", "build", ".build", "xcuserdata"})
-PROD_SWIFT_SKIP_MARKERS = ("/QuantapTests/", "/NativeTests/")
+PROD_SWIFT_SKIP_MARKERS = ("/QuantapTests/", "/QuantapCoreTests/", "/NativeTests/")
 def rel_posix(path: Path, *, base: Path = ROOT) -> str:
     return path.relative_to(base).as_posix()
 def has_dot_path_component(path: Path, *, base: Path = ROOT) -> bool:

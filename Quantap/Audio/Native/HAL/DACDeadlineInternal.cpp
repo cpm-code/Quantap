@@ -333,16 +333,6 @@ double quantap_dither_hptpdf(uint32_t* state, double* prevL, double* prevR, int 
     return t;
 }
 
-double quantap_dac_device_grid_max_value(int32_t bits) {
-    if (bits <= 0 || bits >= 63) return 0;
-    return double((int64_t(1) << (bits - 1)) - 1);
-}
-
-double quantap_dac_device_grid_min_value(int32_t bits) {
-    if (bits <= 0 || bits >= 63) return 0;
-    return -double(int64_t(1) << (bits - 1));
-}
-
 } // extern "C"
 
 extern "C" {

@@ -319,30 +319,6 @@ void testMixClockFollowState() {
     quantap_dac_deadline_release(nullptr);
 }
 
-void testMixNominalWritePlan() {
-    QuantapMixNominalWritePlan plan{};
-    const double rates[] = {kPCMRate44100, kPCMRate48000, kPCMRate96000};
-    quantap_mix_nominal_write_plan(1, kPCMRate44100, kPCMRate44100, rates, 3, &plan);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.kind, quantapMixNominalWriteAlreadyMatches);
-    quantap_mix_nominal_write_plan(1, kPCMRate44100, kPCMRate48000, rates, 3, &plan);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.kind, quantapMixNominalWriteWrite);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.target, kPCMRate48000);
-    quantap_mix_nominal_write_plan(0, 0.0, 192000.0, rates, 3, &plan);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.kind, quantapMixNominalWriteRefusedUnavailable);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.target, 96000.0);
-    quantap_mix_nominal_write_plan(0, 0.0, kPCMRate48000, nullptr, 0, &plan);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.kind, quantapMixNominalWriteWrite);
-}
-
-void testMixClockWriteExecutionPlan() {
-    QuantapMixClockWriteExecutionPlan plan{};
-    quantap_write_mix_clock_execution_plan(quantapMixAuthorityGridHunt, &plan);
-    // Source→Sink records no mix-clock case: the plan is the write alone.
-    QUANTAP_NATIVE_EXPECT_EQ(plan.count, 1);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.ops[0], quantapMixClockWriteOpWriteMixClock);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.shouldOpenCase, 0);
-}
-
 void testGridHuntApplyWakePlan() {
     QuantapGridHuntApplyWakePlan plan{};
     quantap_grid_hunt_apply_wake_plan(1, 1, &plan);
@@ -383,8 +359,6 @@ QUANTAP_NATIVE_TEST_VOID(DesignAExecutionPeelPolicyTests) {
     testGridProveApplyArmKeepPlan();
     testMixClockLogDue();
     testMixClockFollowState();
-    testMixNominalWritePlan();
-    testMixClockWriteExecutionPlan();
     testGridHuntApplyWakePlan();
     testSessionExecutionRunGridProveApplyNoCrash();
     testHardLeaveCommitApplyNullBindings();

@@ -142,20 +142,9 @@ int quantap_mix_dump_is_device(
     return 0;
 }
 
-int quantap_mix_dump_nominal_may_set(int isMusicMixDump, int processTapCapture, int authority) {
-    if (isMusicMixDump && processTapCapture) return quantap_mix_clock_authority_may_set(authority);
-    return 1;
-}
-
 int quantap_tap_io_start_gate_may_arm(int ioStartArmed) {
     if (ioStartArmed) return 0;
     return 1;
-}
-
-int quantap_tap_teardown_admits(int caller, int onHALWorker) {
-    if (caller == quantapTapTeardownCallerTerminate) return 1;
-    if (caller == quantapTapTeardownCallerWorker && onHALWorker) return 1;
-    return 0;
 }
 
 int quantap_tap_io_buffer_may_set(int ioStartArmed) {
@@ -215,10 +204,6 @@ int quantap_same_clock_join_should_idle(
     int alreadyLive) {
     if (kind == quantapNativeKindRateChanged || !tapIOArmed || !packedMatches) return 0;
     return on(mixMatchesNative || alreadyLive);
-}
-
-int quantap_mix_hunt_ready_may_unmute(int tapCadenceMatches, int cadenceLost, double measuredHz) {
-    return mayUnmute(tapCadenceMatches, cadenceLost, measuredHz);
 }
 
 int quantap_mix_hunt_hold_should_drain(int digitallySilent) { return on(!digitallySilent); }

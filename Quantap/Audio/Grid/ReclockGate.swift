@@ -167,7 +167,7 @@ enum BitExactListenSafety: Int32, Equatable, Sendable {
     case confirmCode = 1
 
     static let short = "amp or headphones off or very low (0 dBFS)"
-    static let confirm = String(localized: "Full-scale 0 dBFS on the Local DAC. Unplug headphones, or turn the amplifier and speakers off or very low.")
+    static let confirm = loc("Full-scale 0 dBFS on the Local DAC. Unplug headphones, or turn the amplifier and speakers off or very low.")
 }
 
 struct EngineDiagnosticModeController: Equatable, Sendable {

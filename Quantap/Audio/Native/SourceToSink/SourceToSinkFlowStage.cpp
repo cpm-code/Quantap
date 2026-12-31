@@ -2,6 +2,7 @@
 #include "DSPBlockXInternal.h"
 #include "DSPCrossfeed.h"
 #include "DSPLoudness.h"
+#include "DSPToneSynthesis.hpp"
 #include "SourceToSinkAB.hpp"
 #include "SourceToSinkSettingsLog.hpp"
 #include "SourceToSink.h"
@@ -40,56 +41,86 @@ namespace sourcesink {
 namespace {
 
 struct StagedTone {
-    std::vector<double> sos;
-    std::vector<double> ir;
-    std::vector<double> irR;
-    std::string kind = "bypass";
-    double trimGain = 1;
-    int bypass = 1;
+    quantap::dsp::SynthesizedToneBlob synthesized;
     double hz = 0;
+    double appliedPreGainDb = 0.0;
     uint64_t gen = 0;
     bool staged = false;
+    bool hasSpec = false;
+    quantap::dsp::OwnedToneSpec spec;
 
     QuantapToneBlob blob() const {
-        QuantapToneBlob b{};
-        b.sos = sos.empty() ? nullptr : sos.data();
-        b.nSections = static_cast<int>(sos.size() / 5);
-        b.ir = ir.empty() ? nullptr : ir.data();
-        b.nTaps = static_cast<int>(ir.size());
-        b.trimGain = trimGain;
-        b.bypass = bypass;
-        b.kind = kind.c_str();
-        b.irR = irR.empty() ? nullptr : irR.data();
-        return b;
+        return synthesized.blob();
     }
 };
 
 std::mutex gToneStageMu;
 StagedTone gStagedTone;
 StagedTone gStagedCompareTone;
+double gActiveTrackPreGainDb = 0.0;
+bool gHasNextTrackPreGain = false;
+double gNextTrackPreGainDb = 0.0;
 QuantapToneEQ* gLiveTone = nullptr;
 double gLiveToneHz = 0;
 QuantapToneEQ* gCompareToneMirror = nullptr;
 double gCompareToneMirrorHz = 0;
+QuantapToneEQ* gCompareToneCustom = nullptr;
+double gCompareToneCustomHz = 0;
 StagedDSPState gPreClaimDSP;
 
-void assignStagedTone(StagedTone& t, const QuantapToneBlob* blob, double designHz) {
-    const auto assignOrClear = [](std::vector<double>& dst, const double* src, int count) {
-        if (src != nullptr && count > 0) {
-            dst.assign(src, src + count);
-        } else {
-            dst.clear();
+double sanitizePreGainDb(double db) {
+    return std::isfinite(db) ? db : 0.0;
+}
+
+void clearSynthesizedBlob(StagedTone& t) {
+    t.synthesized = {};
+    t.hz = 0;
+    t.appliedPreGainDb = 0.0;
+}
+
+void synthesizeIntoStaged(StagedTone& t, double hz) {
+    const quantap::dsp::OwnedToneSpec effective = quantap::dsp::applyPreGainToSpec(t.spec, gActiveTrackPreGainDb);
+    t.synthesized = quantap::dsp::synthesizeToneBlob(effective, hz);
+    t.hz = hz;
+    t.appliedPreGainDb = gActiveTrackPreGainDb;
+}
+
+void ensureSpecForTrackPreGainLocked() {
+    if (!gStagedTone.staged && (std::fabs(gActiveTrackPreGainDb) >= 0.05 || gHasNextTrackPreGain)) {
+        gStagedTone.spec = {};
+        gStagedTone.hasSpec = true;
+        gStagedTone.staged = true;
+    }
+}
+
+void pushLiveAndCompareTonesLocked() {
+    if (gStagedTone.staged && gStagedTone.hasSpec &&
+        gLiveTone != nullptr && gLiveToneHz >= quantap_pcm_min_rate()) {
+        synthesizeIntoStaged(gStagedTone, gLiveToneHz);
+        const QuantapToneBlob live = gStagedTone.blob();
+        quantap_tone_eq_push(gLiveTone, &live, 0);
+        if (gCompareToneMirror != nullptr) {
+            if (quantap_hal_rate_matches(gStagedTone.hz, gCompareToneMirrorHz) != 0) {
+                quantap_tone_eq_push(gCompareToneMirror, &live, 0);
+            } else if (gCompareToneMirrorHz >= quantap_pcm_min_rate()) {
+                const quantap::dsp::OwnedToneSpec eff =
+                    quantap::dsp::applyPreGainToSpec(gStagedTone.spec, gActiveTrackPreGainDb);
+                const quantap::dsp::SynthesizedToneBlob mirror =
+                    quantap::dsp::synthesizeToneBlob(eff, gCompareToneMirrorHz);
+                const QuantapToneBlob mirrorBlob = mirror.blob();
+                quantap_tone_eq_push(gCompareToneMirror, &mirrorBlob, 0);
+            }
         }
-    };
-    assignOrClear(t.sos, blob->sos, blob->nSections * 5);
-    assignOrClear(t.ir, blob->ir, blob->nTaps);
-    assignOrClear(t.irR, blob->irR, blob->nTaps);
-    t.kind = blob->kind != nullptr ? blob->kind : "bypass";
-    t.trimGain = blob->trimGain;
-    t.bypass = blob->bypass;
-    t.hz = designHz;
-    t.gen += 1;
-    t.staged = true;
+    }
+    if (gStagedCompareTone.staged && gStagedCompareTone.hasSpec) {
+        if (gCompareToneCustom != nullptr && gCompareToneCustomHz >= quantap_pcm_min_rate()) {
+            synthesizeIntoStaged(gStagedCompareTone, gCompareToneCustomHz);
+            const QuantapToneBlob cmpBlob = gStagedCompareTone.blob();
+            quantap_tone_eq_push(gCompareToneCustom, &cmpBlob, 0);
+        } else if (gLiveTone != nullptr && gLiveToneHz >= quantap_pcm_min_rate()) {
+            synthesizeIntoStaged(gStagedCompareTone, gLiveToneHz);
+        }
+    }
 }
 
 int stagedToneMatchesLive() {
@@ -102,9 +133,9 @@ int stagedToneMatchesLive() {
 void logToneApply(int match, int live) {
     quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDSP,
                             "dsp-peq-apply on=%d kind=%s sections=%d hz=%.0f match=%d gen=%llu live=%d",
-                            gStagedTone.bypass == 0 ? 1 : 0,
-                            gStagedTone.kind.c_str(),
-                            static_cast<int>(gStagedTone.sos.size() / 5),
+                            gStagedTone.synthesized.bypass == 0 ? 1 : 0,
+                            gStagedTone.synthesized.kind.c_str(),
+                            static_cast<int>(gStagedTone.synthesized.sos.size() / 5),
                             gStagedTone.hz,
                             match,
                             static_cast<unsigned long long>(gStagedTone.gen),
@@ -117,6 +148,11 @@ int halAttachTone(QuantapToneEQ* eq, double hz) {
     std::lock_guard<std::mutex> lock(gToneStageMu);
     gLiveTone = eq;
     gLiveToneHz = eq != nullptr ? hz : 0;
+    if (eq != nullptr && gStagedTone.staged && gStagedTone.hasSpec && hz >= quantap_pcm_min_rate() &&
+        (quantap_hal_rate_matches(gStagedTone.hz, hz) == 0 ||
+         std::fabs(gStagedTone.appliedPreGainDb - gActiveTrackPreGainDb) >= 0.001)) {
+        synthesizeIntoStaged(gStagedTone, hz);
+    }
     const int match = stagedToneMatchesLive();
     if (match != 0) {
         const QuantapToneBlob blob = gStagedTone.blob();
@@ -141,6 +177,43 @@ void halDetachTone(QuantapToneEQ*& eq) {
     eq = nullptr;
 }
 
+void halPromoteNextTrackPreGain() {
+    std::lock_guard<std::mutex> lock(gToneStageMu);
+    if (!gHasNextTrackPreGain) {
+        return;
+    }
+    const double prevDb = gActiveTrackPreGainDb;
+    gActiveTrackPreGainDb = gNextTrackPreGainDb;
+    gHasNextTrackPreGain = false;
+    gNextTrackPreGainDb = 0.0;
+    ensureSpecForTrackPreGainLocked();
+    if (std::fabs(gActiveTrackPreGainDb - prevDb) < 0.001) {
+        return;
+    }
+    pushLiveAndCompareTonesLocked();
+    quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDSP,
+                            "dsp-rg-gapless-promote prev=%.2f next=%.2f live=%d",
+                            prevDb, gActiveTrackPreGainDb, gLiveTone != nullptr ? 1 : 0);
+}
+
+void halClearNextTrackPreGain() {
+    std::lock_guard<std::mutex> lock(gToneStageMu);
+    gHasNextTrackPreGain = false;
+    gNextTrackPreGainDb = 0.0;
+}
+
+void halResetTrackPreGain() {
+    std::lock_guard<std::mutex> lock(gToneStageMu);
+    const double prevDb = gActiveTrackPreGainDb;
+    gActiveTrackPreGainDb = 0.0;
+    gHasNextTrackPreGain = false;
+    gNextTrackPreGainDb = 0.0;
+    if (std::fabs(prevDb) < 0.001) {
+        return;
+    }
+    pushLiveAndCompareTonesLocked();
+}
+
 QuantapToneEQ* halCompareTone(double hz, bool bypass, bool useCustomCompareTone) {
     QuantapToneEQ* eq = quantap_tone_eq_create(hz, 1);
     if (bypass || eq == nullptr) {
@@ -148,20 +221,39 @@ QuantapToneEQ* halCompareTone(double hz, bool bypass, bool useCustomCompareTone)
     }
     std::lock_guard<std::mutex> lock(gToneStageMu);
     if (useCustomCompareTone) {
+        if (gStagedCompareTone.staged && gStagedCompareTone.hasSpec && hz >= quantap_pcm_min_rate() &&
+            (quantap_hal_rate_matches(gStagedCompareTone.hz, hz) == 0 ||
+             std::fabs(gStagedCompareTone.appliedPreGainDb - gActiveTrackPreGainDb) >= 0.001)) {
+            synthesizeIntoStaged(gStagedCompareTone, hz);
+        }
         if (gStagedCompareTone.staged && quantap_hal_rate_matches(gStagedCompareTone.hz, hz) != 0) {
             const QuantapToneBlob blob = gStagedCompareTone.blob();
             quantap_tone_eq_load(eq, &blob);
         }
-    } else if (gStagedTone.staged && quantap_hal_rate_matches(gStagedTone.hz, hz) != 0) {
-        const QuantapToneBlob blob = gStagedTone.blob();
-        quantap_tone_eq_load(eq, &blob);
-    }
-    if (!useCustomCompareTone) {
+        gCompareToneCustom = eq;
+        gCompareToneCustomHz = hz;
+        if (gCompareToneMirror == eq) {
+            gCompareToneMirror = nullptr;
+            gCompareToneMirrorHz = 0;
+        }
+    } else {
+        if (gStagedTone.staged && quantap_hal_rate_matches(gStagedTone.hz, hz) != 0 &&
+            (!gStagedTone.hasSpec || std::fabs(gStagedTone.appliedPreGainDb - gActiveTrackPreGainDb) < 0.001)) {
+            const QuantapToneBlob blob = gStagedTone.blob();
+            quantap_tone_eq_load(eq, &blob);
+        } else if (gStagedTone.staged && gStagedTone.hasSpec && hz >= quantap_pcm_min_rate()) {
+            const quantap::dsp::OwnedToneSpec eff =
+                quantap::dsp::applyPreGainToSpec(gStagedTone.spec, gActiveTrackPreGainDb);
+            const quantap::dsp::SynthesizedToneBlob built = quantap::dsp::synthesizeToneBlob(eff, hz);
+            const QuantapToneBlob blob = built.blob();
+            quantap_tone_eq_load(eq, &blob);
+        }
         gCompareToneMirror = eq;
         gCompareToneMirrorHz = hz;
-    } else if (gCompareToneMirror == eq) {
-        gCompareToneMirror = nullptr;
-        gCompareToneMirrorHz = 0;
+        if (gCompareToneCustom == eq) {
+            gCompareToneCustom = nullptr;
+            gCompareToneCustomHz = 0;
+        }
     }
     return eq;
 }
@@ -175,6 +267,10 @@ void halDetachCompareTone(QuantapToneEQ*& eq) {
         if (gCompareToneMirror == eq) {
             gCompareToneMirror = nullptr;
             gCompareToneMirrorHz = 0;
+        }
+        if (gCompareToneCustom == eq) {
+            gCompareToneCustom = nullptr;
+            gCompareToneCustomHz = 0;
         }
     }
     quantap_tone_eq_destroy(eq);
@@ -354,44 +450,99 @@ void halApplyLiveRunCommands(Slot* slot) {
 } // namespace sourcesink
 } // namespace quantap
 
-void quantap_source_to_sink_stage_tone(const QuantapToneBlob* blob, double designHz) {
+void quantap_source_to_sink_stage_tone_spec(int32_t isCompare, const QuantapToneSpec* spec) {
     using namespace quantap::sourcesink;
-    if (blob == nullptr) {
+    std::lock_guard<std::mutex> lock(gToneStageMu);
+    if (isCompare != 0) {
+        if (spec == nullptr) {
+            clearSynthesizedBlob(gStagedCompareTone);
+            gStagedCompareTone.staged = false;
+            gStagedCompareTone.hasSpec = false;
+            gStagedCompareTone.spec = {};
+            gStagedCompareTone.gen += 1;
+            return;
+        }
+        quantap::dsp::OwnedToneSpec incoming = quantap::dsp::copyToneSpec(*spec);
+        if (gStagedCompareTone.staged && gStagedCompareTone.hasSpec &&
+            quantap::dsp::sameToneSpec(gStagedCompareTone.spec, incoming) &&
+            std::fabs(gStagedCompareTone.appliedPreGainDb - gActiveTrackPreGainDb) < 0.001 &&
+            ((gCompareToneCustom != nullptr && quantap_hal_rate_matches(gStagedCompareTone.hz, gCompareToneCustomHz) != 0) ||
+             (gCompareToneCustom == nullptr && gLiveTone != nullptr && quantap_hal_rate_matches(gStagedCompareTone.hz, gLiveToneHz) != 0))) {
+            return;
+        }
+        clearSynthesizedBlob(gStagedCompareTone);
+        gStagedCompareTone.spec = std::move(incoming);
+        gStagedCompareTone.hasSpec = true;
+        gStagedCompareTone.staged = true;
+        gStagedCompareTone.gen += 1;
+        if (gCompareToneCustom != nullptr && gCompareToneCustomHz >= quantap_pcm_min_rate()) {
+            synthesizeIntoStaged(gStagedCompareTone, gCompareToneCustomHz);
+            const QuantapToneBlob cmpBlob = gStagedCompareTone.blob();
+            quantap_tone_eq_push(gCompareToneCustom, &cmpBlob, 0);
+        } else if (gLiveTone != nullptr && gLiveToneHz >= quantap_pcm_min_rate()) {
+            synthesizeIntoStaged(gStagedCompareTone, gLiveToneHz);
+        }
         return;
     }
-    std::lock_guard<std::mutex> lock(gToneStageMu);
-    StagedTone& t = gStagedTone;
-    assignStagedTone(t, blob, designHz);
-    const int match = stagedToneMatchesLive();
-    if (match != 0) {
-        const QuantapToneBlob live = t.blob();
+    if (spec == nullptr) {
+        return;
+    }
+    quantap::dsp::OwnedToneSpec incoming = quantap::dsp::copyToneSpec(*spec);
+    if (gStagedTone.staged && gStagedTone.hasSpec &&
+        quantap::dsp::sameToneSpec(gStagedTone.spec, incoming) &&
+        std::fabs(gStagedTone.appliedPreGainDb - gActiveTrackPreGainDb) < 0.001 &&
+        gLiveTone != nullptr && quantap_hal_rate_matches(gStagedTone.hz, gLiveToneHz) != 0) {
+        return;
+    }
+    clearSynthesizedBlob(gStagedTone);
+    gStagedTone.spec = std::move(incoming);
+    gStagedTone.hasSpec = true;
+    gStagedTone.staged = true;
+    gStagedTone.gen += 1;
+    if (gLiveTone != nullptr && gLiveToneHz >= quantap_pcm_min_rate()) {
+        synthesizeIntoStaged(gStagedTone, gLiveToneHz);
+        const QuantapToneBlob live = gStagedTone.blob();
         quantap_tone_eq_push(gLiveTone, &live, 0);
+        if (gCompareToneMirror != nullptr) {
+            if (quantap_hal_rate_matches(gStagedTone.hz, gCompareToneMirrorHz) != 0) {
+                quantap_tone_eq_push(gCompareToneMirror, &live, 0);
+            } else if (gCompareToneMirrorHz >= quantap_pcm_min_rate()) {
+                const quantap::dsp::OwnedToneSpec eff =
+                    quantap::dsp::applyPreGainToSpec(gStagedTone.spec, gActiveTrackPreGainDb);
+                const quantap::dsp::SynthesizedToneBlob mirror =
+                    quantap::dsp::synthesizeToneBlob(eff, gCompareToneMirrorHz);
+                const QuantapToneBlob mirrorBlob = mirror.blob();
+                quantap_tone_eq_push(gCompareToneMirror, &mirrorBlob, 0);
+            }
+        }
+        logToneApply(1, 1);
+        return;
     }
-    if (gCompareToneMirror != nullptr && quantap_hal_rate_matches(t.hz, gCompareToneMirrorHz) != 0) {
-        const QuantapToneBlob live = t.blob();
-        quantap_tone_eq_push(gCompareToneMirror, &live, 0);
-    }
-    logToneApply(match, gLiveTone != nullptr ? 1 : 0);
+    logToneApply(0, 0);
 }
 
-void quantap_source_to_sink_stage_compare_tone(const QuantapToneBlob* blob, double designHz) {
+void quantap_source_to_sink_stage_track_pre_gain(double activeDb, int32_t hasNext, double nextDb) {
     using namespace quantap::sourcesink;
     std::lock_guard<std::mutex> lock(gToneStageMu);
-    if (blob == nullptr) {
-        gStagedCompareTone.staged = false;
-        gStagedCompareTone.gen += 1;
+    const double nextActive = sanitizePreGainDb(activeDb);
+    gHasNextTrackPreGain = hasNext != 0;
+    gNextTrackPreGainDb = gHasNextTrackPreGain ? sanitizePreGainDb(nextDb) : 0.0;
+    const bool changed = std::fabs(nextActive - gActiveTrackPreGainDb) >= 0.001;
+    gActiveTrackPreGainDb = nextActive;
+    ensureSpecForTrackPreGainLocked();
+    if (!changed) {
         return;
     }
-    assignStagedTone(gStagedCompareTone, blob, designHz);
+    pushLiveAndCompareTonesLocked();
 }
 
 double quantap_source_to_sink_tone_rate(int32_t* stale) {
     using namespace quantap::sourcesink;
     std::lock_guard<std::mutex> lock(gToneStageMu);
     if (stale != nullptr) {
-        const bool mainStale = gLiveTone != nullptr && stagedToneMatchesLive() == 0;
+        const bool mainStale = gLiveTone != nullptr && !gStagedTone.hasSpec && stagedToneMatchesLive() == 0;
         const bool cmpStale =
-            gLiveTone != nullptr && gStagedCompareTone.staged &&
+            gLiveTone != nullptr && gStagedCompareTone.staged && !gStagedCompareTone.hasSpec &&
             quantap_hal_rate_matches(gStagedCompareTone.hz, gLiveToneHz) == 0;
         *stale = (mainStale || cmpStale) ? 1 : 0;
     }

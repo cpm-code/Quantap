@@ -140,8 +140,4 @@ final class SignalPathFeatureHarness {
     var path: SignalPathSnapshot {
         session.signalPathSnapshot
     }
-
-    func usbSetsForDSPOffToggle(mixLive: Bool) -> Int {
-        Int(quantap_dsp_off_restamp_usb_sets_per_off_toggle(mixLive ? 1 : 0))
-    }
 }

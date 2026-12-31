@@ -64,26 +64,12 @@ extension CaptureChrome {
         Self.statusHelp(holdCause: holdCause)
     }
 
-    static func huntLabel(
-        streaming: Bool,
-        phase: ReclockPhase,
-        holdCause: LocalDACHoldCause
-    ) -> String? {
-        // Hold cause can outlive Stop; show TAP hunt labels only while streaming.
-        if streaming, let label = holdCause.tapCardLabel { return label }
-        return TapCardHuntLabel.resolve(streaming: streaming, phase: phase, holdCause: .none)?.rawValue
-    }
-
     static func albumBadgeHuntHintLine(_ hint: AlbumBadgeHint) -> String? {
         switch hint {
         case .none: nil
         case .lossless: "Lossless"
         case .hiResLossless: "Hi-Res Lossless"
         }
-    }
-
-    var huntLabel: String? {
-        Self.huntLabel(streaming: streaming, phase: reclockPhase, holdCause: holdCause)
     }
 
     static func qualityHelp(
@@ -130,79 +116,11 @@ extension CaptureChrome {
         MixHuntChrome.qualityTone(tapHop, cleanWord: payloadKind.cleanHopWord)
     }
 
-    static func status(
-        streaming: Bool,
-        phase: ReclockPhase,
-        holdCause: LocalDACHoldCause,
-        stateKind: StateKind,
-        halPressure: Bool,
-        tapAllowed: Bool
-    ) -> String {
-        if let hunt = huntLabel(streaming: streaming, phase: phase, holdCause: holdCause) {
-            return hunt
-        }
-        return QuantapCString.fill(48) { buf, cap in
-            quantap_capture_status_line(policyCode(stateKind), halPressure ? 1 : 0, streaming ? 1 : 0, tapAllowed ? 1 : 0, buf, cap)
-        }
-    }
-
-    var status: String {
-        Self.status(
-            streaming: streaming,
-            phase: reclockPhase,
-            holdCause: holdCause,
-            stateKind: stateKind,
-            halPressure: halPressure,
-            tapAllowed: tapAllowed
-        )
-    }
-
-    static func statusTone(
-        streaming: Bool,
-        phase: ReclockPhase,
-        holdCause: LocalDACHoldCause,
-        stateKind: StateKind,
-        halPressure: Bool,
-        tapAllowed: Bool,
-        pipeBitPerfect: Bool
-    ) -> Tone {
-        policyFromCode(
-            quantap_capture_status_tone(
-                TapCardHuntLabel.forcesYellow(streaming: streaming, holdCause: holdCause) ? 1 : 0,
-                TapCardHuntLabel.forcesOrange(
-                    streaming: streaming, phase: phase, holdCause: holdCause
-                ) ? 1 : 0,
-                policyCode(stateKind),
-                halPressure ? 1 : 0,
-                streaming ? 1 : 0,
-                tapAllowed ? 1 : 0,
-                pipeBitPerfect ? 1 : 0
-            ),
-            unknown: .secondary
-        )
-    }
-
-    func statusTone(pipeBitPerfect: Bool) -> Tone {
-        Self.statusTone(
-            streaming: streaming,
-            phase: reclockPhase,
-            holdCause: holdCause,
-            stateKind: stateKind,
-            halPressure: halPressure,
-            tapAllowed: tapAllowed,
-            pipeBitPerfect: pipeBitPerfect
-        )
-    }
-
     static func rateMatch(_ music: StreamFormat?, _ tap: StreamFormat?) -> Match? {
         guard let music, let tap else { return nil }
         let code = quantap_capture_rate_match(music.sampleRate, tap.sampleRate, StreamFormat.minRate)
         if code < 0 { return nil }
         return policyFromCode(code, unknown: .mismatch)
-    }
-
-    var match: Match? {
-        Self.rateMatch(inputFormat, audioFormat)
     }
 }
 

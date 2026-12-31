@@ -1,6 +1,7 @@
 #pragma clang fp contract(off)
 #include "PCMRateConverterInternal.hpp"
 #include <arm_neon.h>
+#include <limits>
 #include <memory>
 #include "AudioDeadlineShared.h"
 #include <Accelerate/Accelerate.h>
@@ -143,8 +144,14 @@ int quantap_ir_resample(const double* in, int inCount, double inRate, double out
     int p = table->phases;
     double pd = (double)p;
     double step = inRate / outRate;
-    const int idealLead = (int)std::ceil((double)h / step);
-    const int coreOut = std::max(1, (int)std::ceil((double)inCount / step));
+    if (!(step > 0.0) || !std::isfinite(step)) return 0;
+    const auto clampToInt = [](double v) -> int {
+        if (!std::isfinite(v) || v <= 0.0) return 0;
+        const double kMax = static_cast<double>(std::numeric_limits<int>::max());
+        return v >= kMax ? std::numeric_limits<int>::max() : static_cast<int>(v);
+    };
+    const int idealLead = clampToInt(std::ceil((double)h / step));
+    const int coreOut = std::max(1, clampToInt(std::ceil((double)inCount / step)));
     const int lead = std::min(idealLead, std::max(0, outCount - coreOut));
     int startOut = 0;
     if (coreOut > outCount) {
@@ -157,7 +164,7 @@ int quantap_ir_resample(const double* in, int inCount, double inRate, double out
                 peakIn = i;
             }
         }
-        const int peakOut = (int)std::llround((double)peakIn / step);
+        const int peakOut = clampToInt(std::round((double)peakIn / step));
         startOut = std::clamp(peakOut - outCount / 2, 0, coreOut - outCount);
     }
     // Zero history on both sides (2*h left pad preserves t < 0 pre-roll for causal IRs).
@@ -166,7 +173,7 @@ int quantap_ir_resample(const double* in, int inCount, double inRate, double out
     std::memcpy(padded.data() + 2 * h, in, (size_t)inCount * sizeof(double));
     const double* t = table->table.data();
     for (int j = 0; j < outCount; j++) {
-        double position = (double)(j + startOut - lead) * step;
+        double position = ((double)j + (double)startOut - (double)lead) * step;
         int n0 = (int)std::floor(position);
         int idx = n0 + h;
         if (idx < 0) {

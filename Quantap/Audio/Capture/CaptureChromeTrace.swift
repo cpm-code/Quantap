@@ -217,34 +217,6 @@ extension QuantapMusicPlayerInfo {
         }
     }
 
-    static func trackKey(userInfo: [AnyHashable: Any]) -> String? {
-        let packed = packedUserInfo(userInfo)
-        return QuantapCString.fillIf(512) { buf, cap in
-            quantap_music_player_info_track_key(packed, Int32(packed.count), buf, cap) > 0
-        }
-    }
-
-    static func album(userInfo: [AnyHashable: Any]) -> String? {
-        let packed = packedUserInfo(userInfo)
-        return QuantapCString.fillIf(512) { buf, cap in
-            quantap_music_player_info_album(packed, Int32(packed.count), buf, cap) > 0
-        }
-    }
-
-    static func persistentID(userInfo: [AnyHashable: Any]) -> String? {
-        let packed = packedUserInfo(userInfo)
-        return QuantapCString.fillIf(128) { buf, cap in
-            quantap_music_player_info_persistent_id(packed, Int32(packed.count), buf, cap) > 0
-        }
-    }
-
-    static func playing(userInfo: [AnyHashable: Any]) -> Bool? {
-        let packed = packedUserInfo(userInfo)
-        let code = quantap_music_player_info_playing(packed, Int32(packed.count))
-        if code < 0 { return nil }
-        return code != 0
-    }
-
     static func playbackPosition(userInfo: [AnyHashable: Any]) -> Double? {
         let packed = packedUserInfo(userInfo)
         var seconds: Double = 0

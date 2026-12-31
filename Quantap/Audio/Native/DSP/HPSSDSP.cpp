@@ -71,7 +71,6 @@ HPSSDSP::HPSSDSP(int blockFrames) {
     mOutP.assign(static_cast<size_t>(mFFTN + mMaxFrames), 0.0);
     const int half = mFFTN / 2;
     mTime.assign(static_cast<size_t>(mFFTN), 0.0);
-    mTimeH.assign(static_cast<size_t>(mFFTN), 0.0);
     mRe.assign(static_cast<size_t>(half), 0.0);
     mIm.assign(static_cast<size_t>(half), 0.0);
     mMag.assign(static_cast<size_t>(mBins), 0.0);
@@ -372,12 +371,10 @@ void reconstructOLA(
     FFTSetupD setup,
     vDSP_Length log2n,
     int n,
-    int half,
     int h,
     double* hr,
     double* hi,
     const double* time,
-    double* timeH,
     double* olaH,
     double* olaP,
     double* outH,
@@ -387,24 +384,35 @@ void reconstructOLA(
     const double inv = 0.5 / static_cast<double>(n);
     DSPDoubleSplitComplex hSpec{hr, hi};
     vDSP_fft_zripD(setup, &hSpec, 1, log2n, kFFTDirection_Inverse);
-    vDSP_ztocD(&hSpec, 1, reinterpret_cast<DSPDoubleComplex*>(timeH), 2, static_cast<vDSP_Length>(half));
+    // Keep fused NEON unpack+OLA directly from split-complex instead of vDSP_ztocD into dead mTimeH.
     const float64x2_t vInv = vdupq_n_f64(inv);
     const float64x2_t vHalf = vdupq_n_f64(0.5);
     const float64x2_t vZero = vdupq_n_f64(0.0);
     int i = 0;
-    for (; i + 2 <= n; i += 2) {
-        const float64x2_t th = vmulq_f64(vld1q_f64(timeH + i), vInv);
-        const float64x2_t orig = vmulq_f64(vld1q_f64(time + i), vHalf);
-        const float64x2_t nextH = vaddq_f64(vld1q_f64(olaH + i), th);
-        const float64x2_t nextP = vaddq_f64(vld1q_f64(olaP + i), vsubq_f64(orig, th));
-        // IEEE-754: (x - x) == 0.0 iff x is finite (NaN and +/-Inf yield NaN).
-        const uint64x2_t finH = vceqq_f64(vsubq_f64(nextH, nextH), vZero);
-        const uint64x2_t finP = vceqq_f64(vsubq_f64(nextP, nextP), vZero);
-        vst1q_f64(olaH + i, vbslq_f64(finH, nextH, vZero));
-        vst1q_f64(olaP + i, vbslq_f64(finP, nextP, vZero));
+    for (; i + 4 <= n; i += 4) {
+        const int k = i >> 1;
+        const float64x2_t re = vld1q_f64(hr + k);
+        const float64x2_t im = vld1q_f64(hi + k);
+        const float64x2_t th0 = vmulq_f64(vzip1q_f64(re, im), vInv);
+        const float64x2_t th1 = vmulq_f64(vzip2q_f64(re, im), vInv);
+        const float64x2_t orig0 = vmulq_f64(vld1q_f64(time + i), vHalf);
+        const float64x2_t orig1 = vmulq_f64(vld1q_f64(time + i + 2), vHalf);
+        const float64x2_t nextH0 = vaddq_f64(vld1q_f64(olaH + i), th0);
+        const float64x2_t nextH1 = vaddq_f64(vld1q_f64(olaH + i + 2), th1);
+        const float64x2_t nextP0 = vaddq_f64(vld1q_f64(olaP + i), vsubq_f64(orig0, th0));
+        const float64x2_t nextP1 = vaddq_f64(vld1q_f64(olaP + i + 2), vsubq_f64(orig1, th1));
+        const uint64x2_t finH0 = vceqq_f64(vsubq_f64(nextH0, nextH0), vZero);
+        const uint64x2_t finH1 = vceqq_f64(vsubq_f64(nextH1, nextH1), vZero);
+        const uint64x2_t finP0 = vceqq_f64(vsubq_f64(nextP0, nextP0), vZero);
+        const uint64x2_t finP1 = vceqq_f64(vsubq_f64(nextP1, nextP1), vZero);
+        vst1q_f64(olaH + i, vbslq_f64(finH0, nextH0, vZero));
+        vst1q_f64(olaH + i + 2, vbslq_f64(finH1, nextH1, vZero));
+        vst1q_f64(olaP + i, vbslq_f64(finP0, nextP0, vZero));
+        vst1q_f64(olaP + i + 2, vbslq_f64(finP1, nextP1, vZero));
     }
     for (; i < n; ++i) {
-        const double hVal = timeH[static_cast<size_t>(i)] * inv;
+        const double rawH = (i & 1) == 0 ? hr[i >> 1] : hi[i >> 1];
+        const double hVal = rawH * inv;
         const double nextH = olaH[static_cast<size_t>(i)] + hVal;
         const double nextP = olaP[static_cast<size_t>(i)] + time[static_cast<size_t>(i)] * 0.5 - hVal;
         olaH[static_cast<size_t>(i)] = std::isfinite(nextH) ? nextH : 0.0;
@@ -449,17 +457,36 @@ double HPSSDSP::processHop(const double* samples, bool reconstruct) {
         const double s = samples[i];
         dstHist[i] = std::isfinite(s) ? std::clamp(s, -1e6, 1e6) : 0.0;
     }
-    vDSP_vmulD(mInHist.data(), 1, mWindow.data(), 1, mTime.data(), 1, static_cast<vDSP_Length>(n));
     if (!mSetup) {
+        vDSP_vmulD(mInHist.data(), 1, mWindow.data(), 1, mTime.data(), 1, static_cast<vDSP_Length>(n));
         return 0.0;
     }
-    DSPDoubleSplitComplex spec{mRe.data(), mIm.data()};
-    vDSP_ctozD(
-        reinterpret_cast<const DSPDoubleComplex*>(mTime.data()),
-        2,
-        &spec,
-        1,
-        static_cast<vDSP_Length>(half));
+    // Keep fused NEON window+ctozD in registers instead of vDSP_vmulD followed by vDSP_ctozD.
+    double* histPtr = mInHist.data();
+    double* winPtr = mWindow.data();
+    double* timePtr = mTime.data();
+    double* reOut = mRe.data();
+    double* imOut = mIm.data();
+    int j = 0;
+    for (; j + 4 <= n; j += 4) {
+        const float64x2_t w0 = vmulq_f64(vld1q_f64(histPtr + j), vld1q_f64(winPtr + j));
+        const float64x2_t w1 = vmulq_f64(vld1q_f64(histPtr + j + 2), vld1q_f64(winPtr + j + 2));
+        vst1q_f64(timePtr + j, w0);
+        vst1q_f64(timePtr + j + 2, w1);
+        const int k = j >> 1;
+        vst1q_f64(reOut + k, vuzp1q_f64(w0, w1));
+        vst1q_f64(imOut + k, vuzp2q_f64(w0, w1));
+    }
+    for (; j < n; ++j) {
+        const double w = histPtr[j] * winPtr[j];
+        timePtr[j] = w;
+        if ((j & 1) == 0) {
+            reOut[j >> 1] = w;
+        } else {
+            imOut[j >> 1] = w;
+        }
+    }
+    DSPDoubleSplitComplex spec{reOut, imOut};
     vDSP_fft_zripD(mSetup, &spec, 1, mLog2n, kFFTDirection_Forward);
     const float64x2_t vHalf = vdupq_n_f64(0.5);
     mRe[0] *= 0.5;
@@ -495,8 +522,8 @@ double HPSSDSP::processHop(const double* samples, bool reconstruct) {
         mHarm.data(), mPerc.data(), mMag.data(), mRe.data(), mIm.data(), mHr.data(), mHi.data(), half, reconstruct);
     if (reconstruct) {
         reconstructOLA(
-            mSetup, mLog2n, n, half, h,
-            mHr.data(), mHi.data(), mTime.data(), mTimeH.data(),
+            mSetup, mLog2n, n, h,
+            mHr.data(), mHi.data(), mTime.data(),
             mOlaH.data(), mOlaP.data(), mOutH.data(), mOutP.data(),
             static_cast<int>(mOutH.size()), mOutCount);
     }

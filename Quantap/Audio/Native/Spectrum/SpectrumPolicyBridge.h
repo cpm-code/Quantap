@@ -172,15 +172,6 @@ double quantap_spectrum_plot_floor_resolved(
     double meteringFloorDb,
     int gridBits);
 
-/// Exact −20·log₁₀(2^bits) with Source Out clamp (≤16 → 16, else 24).
-double quantap_spectrum_bit_floor_exact_level_db(int bits);
-
-/// 20·log₁₀(2). The per-bit slope of the legend, not a clamped mark.
-double quantap_spectrum_bit_floor_db_per_bit(void);
-
-/// Unclamped −20·log₁₀(2^bits) via log10(pow(2, n)). `bits` below 1 uses 1.
-double quantap_spectrum_bit_floor_legend_level_db(int bits);
-
 /// Pitch name for a positive Hz, or an em dash when the tone is not a MIDI note.
 void quantap_spectrum_note_label(double hz, char* _Nonnull out, int cap);
 /// Compact Hz readout ("1k", "1.5k", "200", "20.0"), or an em dash.

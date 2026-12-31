@@ -8,7 +8,6 @@ final class SessionTelemetryModel {
 
     var diagnosticsHeaderBadge: DiagnosticsHeaderAlert.Badge?
     var halHealth = HALHealth()
-    var halPressure = false
     var dspHealth = DSPLoopHealth()
     var chromeHealth = ChromeHealth()
     var spectrumHealth = SpectrumHealth()

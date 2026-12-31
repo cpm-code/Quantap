@@ -206,6 +206,7 @@ int quantap_host_pipe_copy_multiplier_music(
 int quantap_host_pipe_sample_from_published(
     void* _Nullable ctx, int32_t kind, void* _Nullable facts);
 int quantap_host_pipe_enqueue_perform_if_off_main(void* _Nullable ctx, int32_t action);
+void quantap_host_pipe_publish_rebuild_reason(const char* _Nullable reason);
 #endif
 void quantap_host_pipe_drain_pending_performs(void);
 

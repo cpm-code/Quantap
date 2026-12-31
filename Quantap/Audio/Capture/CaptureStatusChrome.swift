@@ -11,23 +11,23 @@ enum MenuBarStatus: Equatable, Sendable {
         case bitPerfect
 
         var tone: CaptureChrome.Tone {
-            policyFromCode(quantap_capture_menu_grid_tone(policyCode(self)), unknown: .gray)
+            switch self {
+            case .holding, .held: .yellow
+            case .offUnitDyadic: .orange
+            case .bitPerfect: .green
+            case .idle, .confirming, .silent: .gray
+            }
         }
 
         var label: String {
-            if self == .holding || self == .held {
-                return (self == .held ? LocalDACHoldCause.waitExpired : .mixHuntWait).menuBarLabel
-            }
-            let code = switch self {
-            case .idle: Int32(quantapCaptureMenuGridIdle)
-            case .confirming: Int32(quantapCaptureMenuGridConfirming)
-            case .silent: Int32(quantapCaptureMenuGridSilent)
-            case .holding, .held: Int32(quantapCaptureMenuGridHolding)
-            case .offUnitDyadic: Int32(quantapCaptureMenuGridOffUnitDyadic)
-            case .bitPerfect: Int32(quantapCaptureMenuGridBitPerfect)
-            }
-            return QuantapCString.fill(48) { buf, cap in
-                quantap_capture_menu_grid_label(code, buf, cap)
+            switch self {
+            case .idle: "Grid idle"
+            case .confirming: "Grid proving"
+            case .silent: "Grid silent"
+            case .holding: LocalDACHoldCause.mixHuntWait.menuBarLabel
+            case .held: LocalDACHoldCause.waitExpired.menuBarLabel
+            case .offUnitDyadic: "Not bit-perfect"
+            case .bitPerfect: "Grid bit-perfect"
             }
         }
 
@@ -47,16 +47,23 @@ enum MenuBarStatus: Equatable, Sendable {
         case incapable
 
         var tone: CaptureChrome.Tone {
-            policyFromCode(quantap_capture_menu_rate_tone(policyCode(self)), unknown: .gray)
+            switch self {
+            case .capable: .green
+            case .incapable: .blue
+            case .unknown: .gray
+            }
         }
 
         func label(sampleRate: Double) -> String {
-            let live = sampleRate >= StreamFormat.minRate
+            let live = sampleRate.isFinite && sampleRate >= StreamFormat.minRate
             let painted = live ? StreamFormat.rateLabel(for: sampleRate) : ""
-            return painted.withCString { label in
-                QuantapCString.fill(64) { buf, cap in
-                    quantap_capture_menu_rate_label(policyCode(self), label, live ? 1 : 0, buf, cap)
-                }
+            switch self {
+            case .capable:
+                return live && !painted.isEmpty ? "Renderer \(painted)" : "Renderer can take this rate"
+            case .incapable:
+                return live && !painted.isEmpty ? "Renderer has no \(painted)" : "Renderer cannot take this rate"
+            case .unknown:
+                return "Renderer rate unknown"
             }
         }
     }
@@ -67,12 +74,18 @@ enum MenuBarStatus: Equatable, Sendable {
         case float
 
         var tone: CaptureChrome.Tone {
-            policyFromCode(quantap_capture_menu_client_tone(policyCode(self)), unknown: .gray)
+            switch self {
+            case .integer: .green
+            case .float: .orange
+            case .idle: .gray
+            }
         }
 
         var label: String {
-            QuantapCString.fill(32) { buf, cap in
-                quantap_capture_menu_client_label(policyCode(self), buf, cap)
+            switch self {
+            case .integer: "DAC integer"
+            case .float: "DAC float"
+            case .idle: "DAC client idle"
             }
         }
 
@@ -179,16 +192,6 @@ enum LocalDACHoldCause: String, Equatable, Sendable, CaseIterable {
     case waitExpired
     case keepProve
 
-    fileprivate var paintCode: Int32 {
-        switch self {
-        case .none: Int32(quantapCaptureHoldNone)
-        case .mixHuntWait: Int32(quantapCaptureHoldMixHuntWait)
-        case .startHog: Int32(quantapCaptureHoldStartHog)
-        case .waitExpired: Int32(quantapCaptureHoldWaitExpired)
-        case .keepProve: Int32(quantapCaptureHoldKeepProve)
-        }
-    }
-
     init(cCode: Int32) {
         self = policyFromCode(cCode, unknown: .none)
     }
@@ -198,70 +201,56 @@ enum LocalDACHoldCause: String, Equatable, Sendable, CaseIterable {
     }
 
     var tapCardLabel: String? {
-        guard self != .none else { return nil }
-        let text = QuantapCString.fill(48) { buf, cap in
-            quantap_capture_hold_tap_card_label(paintCode, buf, cap)
+        switch self {
+        case .none: nil
+        case .waitExpired: "Held"
+        case .mixHuntWait, .startHog, .keepProve: "Waiting for Source"
         }
-        return text.isEmpty ? nil : text
     }
 
     var qualityHelp: String? {
-        guard self != .none else { return nil }
-        let text = QuantapCString.fill(196) { buf, cap in
-            quantap_capture_hold_quality_help(paintCode, buf, cap)
+        switch self {
+        case .none:
+            nil
+        case .mixHuntWait:
+            "Local DAC muted while matching the Source sample rate to the track."
+        case .startHog:
+            "Local DAC muted while the Source clock stabilizes after Start."
+        case .waitExpired:
+            "Local DAC stayed muted because the Source rate never locked. Restart capture or skip to the next track."
+        case .keepProve:
+            "Local DAC muted — proving next track still matches the locked Source rate. Wrong rate never reaches the DAC."
         }
-        return text.isEmpty ? nil : text
     }
 
     var menuBarLabel: String {
-        QuantapCString.fill(96) { buf, cap in
-            quantap_capture_hold_menu_bar_label(paintCode, buf, cap)
+        switch self {
+        case .none:
+            "Grid idle"
+        case .mixHuntWait:
+            "Waiting for Source — silent until Source matches the file"
+        case .startHog:
+            "Waiting for Source — Source still settling after Start"
+        case .waitExpired:
+            "Local DAC held — Source never matched; Stop/Start ingest or skip"
+        case .keepProve:
+            "Waiting for Source — proving next track rate before unmute"
         }
     }
 
     var playReason: String {
-        QuantapCString.fill(128) { buf, cap in
-            quantap_capture_hold_play_reason(paintCode, buf, cap)
+        switch self {
+        case .none:
+            ""
+        case .mixHuntWait:
+            "Local DAC is holding until Source matches the file — wait, then Play."
+        case .startHog:
+            "Local DAC is paused while the Source clock stabilizes after Start — wait a moment, then Play."
+        case .waitExpired:
+            "Local DAC stayed muted because the Source rate never locked. Restart capture or skip, then Play."
+        case .keepProve:
+            "Local DAC is holding while proving the next track still matches — wait, then Play."
         }
-    }
-}
-
-enum TapCardHuntLabel: Equatable, Sendable, CaseIterable {
-    case holding
-    case reclocking
-    case matching
-
-    var rawValue: String {
-        let code = switch self {
-        case .holding: Int32(quantapCaptureTapCardHolding)
-        case .reclocking: Int32(quantapCaptureTapCardReclocking)
-        case .matching: Int32(quantapCaptureTapCardMatching)
-        }
-        return QuantapCString.fill(32) { buf, cap in
-            quantap_capture_tap_card_hunt_label(code, buf, cap)
-        }
-    }
-
-    static func resolve(
-        streaming: Bool,
-        phase: ReclockPhase,
-        holdCause: LocalDACHoldCause = .none
-    ) -> TapCardHuntLabel? {
-        let code = quantap_capture_tap_card_hunt_resolve(streaming ? 1 : 0, phase.gateCode, holdCause.isHolding ? 1 : 0)
-        if code < 0 { return nil }
-        return policyFromCode(code, unknown: .holding)
-    }
-
-    static func forcesYellow(streaming: Bool, holdCause: LocalDACHoldCause) -> Bool {
-        streaming && holdCause.isHolding
-    }
-
-    static func forcesOrange(
-        streaming: Bool,
-        phase: ReclockPhase,
-        holdCause: LocalDACHoldCause = .none
-    ) -> Bool {
-        streaming && !holdCause.isHolding && phase == .reclocking
     }
 }
 
@@ -271,16 +260,6 @@ enum TapPCMTraceWaiting: Equatable, Sendable, CaseIterable {
     case waitingPCM
     case sourceFailed
     case sourceNotInstalled
-
-    fileprivate var paintCode: Int32 {
-        switch self {
-        case .paused: Int32(quantapCaptureTracePaused)
-        case .tapZeros: Int32(quantapCaptureTraceTapZeros)
-        case .waitingPCM: Int32(quantapCaptureTraceWaitingPCM)
-        case .sourceFailed: Int32(quantapCaptureTraceSourceFailed)
-        case .sourceNotInstalled: Int32(quantapCaptureTraceSourceNotInstalled)
-        }
-    }
 
     static func resolve(tapSilent: Bool, musicPlaying: Bool, state: CaptureState) -> Self {
         policyFromCode(
@@ -304,22 +283,18 @@ enum TapPCMTraceWaiting: Equatable, Sendable, CaseIterable {
     }
 
     func line(failedMessage: String = "") -> String {
-        QuantapCString.fill(196) { buf, cap in
-            if case .sourceFailed = self {
-                failedLine(failedMessage, buf, cap)
-            } else {
-                plainLine(buf, cap)
-            }
+        switch self {
+        case .paused:
+            return "Source paused — play Music"
+        case .tapZeros:
+            return "Source silent (digital zeros) — Music is playing with digital-zero PCM"
+        case .waitingPCM:
+            return "Waiting for Source PCM…"
+        case .sourceFailed:
+            let trimmed = failedMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Source failed" : "Source failed — \(trimmed)"
+        case .sourceNotInstalled:
+            return "Source not installed — open Music"
         }
-    }
-
-    private func failedLine(_ message: String, _ buf: UnsafeMutablePointer<CChar>, _ cap: Int32) {
-        message.withCString { cstr in
-            _ = quantap_capture_tap_trace_line_failed(paintCode, cstr, buf, cap)
-        }
-    }
-
-    private func plainLine(_ buf: UnsafeMutablePointer<CChar>, _ cap: Int32) {
-        quantap_capture_tap_trace_line(paintCode, buf, cap)
     }
 }

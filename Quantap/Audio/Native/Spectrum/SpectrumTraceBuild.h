@@ -85,41 +85,11 @@ int quantap_spectrum_trace_build(
     const QuantapSpectrumTraceSettings* _Nullable settings,
     QuantapSpectrumTraceOut* _Nullable out);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Under-trace fill stops at the card's bit mark when it sits inside [plotFloor, ceiling).
 double quantap_spectrum_bit_floor_fill_floor_db(double plotFloor, int gridBits, double ceiling);
-
-/// 1 when `mark` is finite and strictly below `ceiling` on an ordered scale.
-int quantap_spectrum_bit_floor_shows(double mark, double floor, double ceiling);
-/// 1 when `shows` and `mark` is at or above `floor`.
-int quantap_spectrum_bit_floor_shows_in_range(double mark, double floor, double ceiling);
-/// Rounded 16/24 card mark. `gridBits` ≤ 0 still resolves through the floor rules.
-double quantap_spectrum_bit_floor_mark_db(int gridBits, double floor, double ceiling);
 /// Card constant for a bit depth: −96.33 at ≤16, −144.49 otherwise. `bits` ≤ 0 uses 1.
 double quantap_spectrum_bit_floor_card_level_db(int bits);
-/// "16-bit" or "24-bit" for that mark. A mark outside those constants uses the clamped depth.
-void quantap_spectrum_bit_floor_card_label(
-    int gridBits, double floor, double ceiling, char* _Nullable out, int cap);
-/// 1 when `levelDb` is within 0.01 dB of a 16/20/24 mark that sits inside the scale.
-int quantap_spectrum_bit_floor_is_gutter_bit_major(double levelDb, double floor, double ceiling);
-/// Writes the bit depths of in-range scale marks (16, then 20, then 24). Returns how many.
-int quantap_spectrum_bit_floor_visible_scale_bits(
-    double floor, double ceiling, int* _Nullable out, int cap);
-/// 1 when the card mark is inside the scale (`shows` of that mark).
-int quantap_spectrum_bit_floor_shows_on_card(int gridBits, double floor, double ceiling);
-/// 1 and `*outDb` when the mark is on the scale. A mark below `floor` paints at `floor`.
-int quantap_spectrum_bit_floor_paint_db(double mark, double floor, double ceiling, double* _Nullable outDb);
-int quantap_spectrum_bit_floor_paint_card_db(int gridBits, double floor, double ceiling, double* _Nullable outDb);
-/// 1 when a grid line at `db` is the mark, its paint, or within 3 dB of an in-range mark.
-int quantap_spectrum_bit_floor_replaces_grid_line(double db, double mark, double floor, double ceiling);
-int quantap_spectrum_bit_floor_replaces_grid_line_for_scale_marks(double db, double floor, double ceiling);
-int quantap_spectrum_bit_floor_replaces_grid_line_for_card(double db, int gridBits, double floor, double ceiling);
-/// 1 when the 16-bit reference is in range and does not share the card mark's paint.
-int quantap_spectrum_bit_floor_paints_separate_reference_16(int gridBits, double floor, double ceiling);
-/// 1 dB when labels fit, otherwise 2. Unusable geometry returns 2.
-double quantap_spectrum_bit_floor_gutter_axis_step_db(double floor, double ceiling, double plotHeight);
-/// 1 when the caption fits above the line. Non-finite or non-positive height returns 0.
-int quantap_spectrum_bit_floor_caption_toward_ceiling(double lineY, double plotMinY, double captionHeight);
-double quantap_spectrum_bit_floor_caption_origin_y(
-    double lineY, double plotMinY, double captionHeight, double captionGap);
+#endif
 
 QUANTAP_C_BRIDGE_END

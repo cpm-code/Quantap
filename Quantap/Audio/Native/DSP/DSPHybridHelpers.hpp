@@ -35,17 +35,49 @@ inline double quantap_lerp_tap(const double* tap, int tapFrames, int multiplier,
 }
 
 inline double quantap_delta_peak_of(const double* a, const double* b, int frames, double* out) {
-    double peak = 0;
-    if (out != nullptr) {
-        vDSP_vsubD(b, 1, a, 1, out, 1, (vDSP_Length)frames);
-        vDSP_maxmgvD(out, 1, &peak, (vDSP_Length)frames);
+    if (out == nullptr || a == nullptr || b == nullptr || frames <= 0) return 0.0;
+    float64x2_t vpeak = vdupq_n_f64(0.0);
+    int i = 0;
+    for (; i + 4 <= frames; i += 4) {
+        const float64x2_t d0 = vsubq_f64(vld1q_f64(a + i), vld1q_f64(b + i));
+        const float64x2_t d1 = vsubq_f64(vld1q_f64(a + i + 2), vld1q_f64(b + i + 2));
+        vst1q_f64(out + i, d0);
+        vst1q_f64(out + i + 2, d1);
+        vpeak = vmaxq_f64(vpeak, vmaxq_f64(vabsq_f64(d0), vabsq_f64(d1)));
+    }
+    for (; i + 2 <= frames; i += 2) {
+        const float64x2_t d = vsubq_f64(vld1q_f64(a + i), vld1q_f64(b + i));
+        vst1q_f64(out + i, d);
+        vpeak = vmaxq_f64(vpeak, vabsq_f64(d));
+    }
+    double peak = vmaxvq_f64(vpeak);
+    for (; i < frames; ++i) {
+        const double d = a[i] - b[i];
+        out[i] = d;
+        const double ad = std::fabs(d);
+        if (ad > peak) peak = ad;
     }
     return peak;
 }
 
 inline void quantap_mix_per_sample(const double* linear, const double* aligned, const double* mix, int frames, double* out) {
-    vDSP_vsubD(linear, 1, aligned, 1, out, 1, (vDSP_Length)frames);
-    vDSP_vmaD(out, 1, mix, 1, linear, 1, out, 1, (vDSP_Length)frames);
+    if (linear == nullptr || aligned == nullptr || mix == nullptr || out == nullptr || frames <= 0) return;
+    int i = 0;
+    for (; i + 4 <= frames; i += 4) {
+        const float64x2_t va0 = vld1q_f64(linear + i);
+        const float64x2_t va1 = vld1q_f64(linear + i + 2);
+        const float64x2_t d0 = vsubq_f64(vld1q_f64(aligned + i), va0);
+        const float64x2_t d1 = vsubq_f64(vld1q_f64(aligned + i + 2), va1);
+        vst1q_f64(out + i, vfmaq_f64(va0, d0, vld1q_f64(mix + i)));
+        vst1q_f64(out + i + 2, vfmaq_f64(va1, d1, vld1q_f64(mix + i + 2)));
+    }
+    for (; i + 2 <= frames; i += 2) {
+        const float64x2_t va = vld1q_f64(linear + i);
+        vst1q_f64(out + i, vfmaq_f64(va, vsubq_f64(vld1q_f64(aligned + i), va), vld1q_f64(mix + i)));
+    }
+    for (; i < frames; ++i) {
+        out[i] = std::fma(aligned[i] - linear[i], mix[i], linear[i]);
+    }
 }
 
 inline double quantap_mix_per_sample_and_delta_peak(

@@ -184,17 +184,39 @@ struct StageStatusView: View {
 
 extension StageStatusView {
     var dspDelayRow: String {
+        let rate = session.analyser.dspDelayPaintRate()
+        let h = session.telemetry.dspHealth
+        let total = h.totalDelaySeconds(interpolatorSeconds: session.telemetry.dspDelaySeconds, fallbackRate: rate)
         let current = DSPTapFillView.delayText(
-            delay: session.telemetry.dspDelaySeconds,
+            delay: total,
             remaining: session.telemetry.dspDelayRemainingSeconds
         )
         guard let compare = session.dspAB.dspABCompareFillLane else { return current }
+        let compareEQ = session.dspAB.dspABCompareTarget.isPEQOff ? 0 : h.eqDelaySeconds(fallbackRate: rate)
+        let otherTotal = max(0, compare.delaySeconds) + compareEQ + h.limiterDelaySeconds(fallbackRate: rate)
         let other = DSPTapFillView.delayText(
-            delay: compare.delaySeconds,
+            delay: otherTotal,
             remaining: compare.remainingSeconds
         )
-        if current == other { return "\(current) · both" }
+        if current == other { return loc("\(current) · both") }
         return "\(current) · \(compare.name) \(other)"
+    }
+
+    var dspDelayHelp: String {
+        let rate = session.analyser.dspDelayPaintRate()
+        let h = session.telemetry.dspHealth
+        let filterSec = max(0, session.telemetry.dspDelaySeconds)
+        let eqSec = h.eqDelaySeconds(fallbackRate: rate)
+        let limitSec = h.limiterDelaySeconds(fallbackRate: rate)
+        let total = filterSec + eqSec + limitSec
+        var parts = [loc("Filter \(DSPSincKernel.DelayVisual.formatSeconds(filterSec))")]
+        if eqSec > 0 {
+            parts.append("\(session.dsp.dspTone.shortBadge) \(DSPSincKernel.DelayVisual.formatSeconds(eqSec))")
+        }
+        if limitSec > 0 {
+            parts.append(loc("Limiter \(DSPSincKernel.DelayVisual.formatSeconds(limitSec))"))
+        }
+        return loc("Total DSP delay: \(DSPSincKernel.DelayVisual.formatSeconds(total)) (\(parts.joined(separator: " · "))).")
     }
 
     var dspOutputBitsPicker: some View {
@@ -226,7 +248,7 @@ extension StageStatusView {
     }
 
     var dspLimitCeilingPicker: some View {
-        let title = "Limit"
+        let title = loc("Limit")
         return stageMetricRow(title: title, help: session.dsp.dspLimitCeiling.whatItIs) {
             EnumMiniMetricSegments(
                 selection: session.dsp.dspLimitCeiling,
@@ -246,15 +268,16 @@ extension StageStatusView {
         let dither = if !hop.isOn {
             "—"
         } else if session.dspAB.dspABEffectiveOutput == Int32(quantapDSPABOutputHold) {
-            "Off (Hold)"
+            loc("Off (Hold)")
         } else {
             DSPLastStage.cardRow(multiplier: session.dsp.upsampleMultiplier)
         }
         let stalled = MixHuntChrome.silencePaint(session.telemetry.sourceToSinkSilence, card: Int32(quantapSilenceCardDSP))
+        let delayLabel = loc("Delay")
         return StageCard(
             title: "DSP",
             systemImage: DashboardSymbol.dsp,
-            status: hop.isOn ? stalled?.label ?? session.dspAB.dspABCardStatus : "Idle",
+            status: hop.isOn ? stalled?.label ?? session.dspAB.dspABCardStatus : loc("Idle"),
             statusColor: hop.isOn
                 ? stalled?.tone.color ?? (session.dspAB.dspABBypass || session.dspAB.dspABSecondInterpolatorLive
                     ? .orange
@@ -263,13 +286,14 @@ extension StageStatusView {
             statusHelp: hop.isOn ? stalled?.help : nil,
             format: hop.isOn ? session.dspOutputFormat : nil,
             hopLanes: dspHopLanes(hop),
-            rateCaption: hop.isOn ? "Sample rate · \(session.dsp.upsampleMultiplier)×" : nil,
+            rateCaption: hop.isOn ? loc("Sample rate · \(session.dsp.upsampleMultiplier)×") : nil,
             liveRows: [
                 StageCardRow(DSPABCopy.outlineTitle, hop.isOn ? session.dspAB.dspABModeRow : "—"),
-                StageCardRow("Filter", hop.isOn ? story.pipelineFilter : "—"),
-                StageCardRow("Delay", live: { hop.isOn ? dspDelayRow : "—" }),
-                StageCardRow("Dither", dither),
+                StageCardRow(loc("Filter"), hop.isOn ? story.pipelineFilter : "—"),
+                StageCardRow(delayLabel, live: { hop.isOn ? dspDelayRow : "—" }),
+                StageCardRow(loc("Dither"), dither),
             ],
+            rowHelps: hop.isOn ? [delayLabel: dspDelayHelp] : [:],
             extraBadge: hop.isOn ? session.dspAB.dspABCardBadge : nil,
             extraBadgeColor: session.dspAB.dspABBypass
                 || session.dspAB.dspABSecondInterpolatorLive
@@ -277,7 +301,7 @@ extension StageStatusView {
             extraBadgeHelp: hop.isOn ? session.dspAB.dspABCardBadgeHelp : nil,
             accessory: hop.isOn
                 ? VStack(alignment: .leading, spacing: 6) {
-                    StageCardLabeledRow(title: "Kernel") { DSPCardKernelFillLeaf(session: session) }
+                    StageCardLabeledRow(title: loc("Kernel")) { DSPCardKernelFillLeaf(session: session) }
                     if session.dspAB.dspABSecondInterpolatorLive {
                         Text("Teal \(session.dspAB.dspABLiveName) · purple \(session.dspAB.dspABCompareName)")
                             .font(.caption2)
@@ -306,8 +330,15 @@ extension StageStatusView {
 
     private var dspToneSourceBadge: ToneSourceBadge? {
         let listeningBPreset = session.dspAB.abEffectiveListenIsB && session.dspAB.dspABPEQSlot == .preset
-        let bypassed = session.dspAB.dspToneABBypass
-            || (session.dspAB.abEffectiveListenIsB && session.dspAB.dspABPEQSlot == .bypass)
+        let bypassed = if session.dspAB.abEffectiveListenIsB {
+            switch session.dspAB.dspABPEQSlot {
+            case .bypass: true
+            case .preset: false
+            case .live: session.dspAB.dspToneABBypass
+            }
+        } else {
+            session.dspAB.dspToneABBypass
+        }
         guard !bypassed, listeningBPreset || session.dsp.dspTone.on else { return nil }
         let matched: DSPToneUserConfig? = if listeningBPreset, let id = session.dspAB.dspABPEQPresetID {
             session.dsp.dspToneUserConfigs.first { $0.id == id }
@@ -320,13 +351,13 @@ extension StageStatusView {
             return ToneSourceBadge(
                 logoName: "OPRALogo",
                 title: "OPRA",
-                help: "Unmodified OPRA preset: \(matched.displayLabelWithKind)."
+                help: loc("Unmodified OPRA preset: \(matched.displayLabelWithKind).")
             )
         case "autoeq":
             return ToneSourceBadge(
                 logoName: "AutoEQLogo",
                 title: "AutoEq",
-                help: "Unmodified AutoEq preset: \(matched.displayLabelWithKind)."
+                help: loc("Unmodified AutoEq preset: \(matched.displayLabelWithKind).")
             )
         default:
             return nil

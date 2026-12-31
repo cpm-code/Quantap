@@ -122,32 +122,11 @@ extension DSPParametricEQTests {
         #expect(health.overloadLabel == "over budget 111 blocks · DSP-in drop 54 · wait 2 blocks")
     }
 
-    @Test func loopLoadWarnIgnoresHoldSpikeAndLatchesOnEMA() {
+    @Test func loopLoadWarnLiveUsageExcludesHoldTime() {
         let budget = DSPLive.blockBudgetNs(tapRate: StreamFormat.cdRate)
         let liveNs = UInt64(budget * 0.40)
         let holdNs = UInt64(budget * 0.60)
         #expect(abs((DSPLoopLoadWarn.liveUsage(totalNs: liveNs &+ holdNs, holdNs: holdNs, budgetNs: budget)) - 0.40) <= 0.02)
-        #expect(min(Double(liveNs &+ holdNs) / budget, 16) > DSPLoopLoadWarn.fireAt, "Hold-inclusive usage is the Session spam case")
-
-        var fire = false
-        var warned = false
-        (fire, warned) = DSPLoopLoadWarn.nextWarnState(usageEMA: 0.45, blocks: 20, warned: false)
-        #expect(!fire, "Hold-only spike must not log when EMA is the live path")
-        #expect(!warned)
-
-        (fire, warned) = DSPLoopLoadWarn.nextWarnState(usageEMA: 0.90, blocks: 3, warned: false)
-        #expect(!fire, "FIR fill")
-
-        (fire, warned) = DSPLoopLoadWarn.nextWarnState(usageEMA: 0.90, blocks: 20, warned: false)
-        #expect(fire)
-        #expect(warned)
-        (fire, warned) = DSPLoopLoadWarn.nextWarnState(usageEMA: 0.90, blocks: 21, warned: warned)
-        #expect(!fire, "latched")
-        (fire, warned) = DSPLoopLoadWarn.nextWarnState(usageEMA: 0.40, blocks: 22, warned: warned)
-        #expect(!fire)
-        #expect(!warned)
-        (fire, warned) = DSPLoopLoadWarn.nextWarnState(usageEMA: 0.90, blocks: 23, warned: warned)
-        #expect(fire)
     }
 }
 

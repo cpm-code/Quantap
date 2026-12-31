@@ -57,6 +57,7 @@ void resetFileVUState() {
 
 void stopFileFeederLocked() {
     gFileFeeder.stop();
+    halClearNextTrackPreGain();
     resetFileVUState();
     gFileDSPOn.store(0, std::memory_order_release);
     gFileDSPRun.clearAndWait();
@@ -81,6 +82,9 @@ void halApplyUpstreamSourceTransition(
         halStopSyntheticFeed(slot);
     } else if (prev == UpstreamSource::kMusicTap && next == UpstreamSource::kFile) {
         (void)halTeardownMusicTapUpstream(slot);
+    }
+    if (prev == UpstreamSource::kFile && next != UpstreamSource::kFile) {
+        halResetTrackPreGain();
     }
     if (prev == UpstreamSource::kFile || next == UpstreamSource::kFile) {
         halResetDownstreamBoundary(slot);
@@ -142,6 +146,12 @@ quantap::file::FileFeederTarget makeFeederTarget(
             quantap_source_to_sink_http_feed_from_ring(egressRing, data, length, bpf, ceiling);
         };
     }
+    target.onGaplessTransition = [slot]() {
+        halPromoteNextTrackPreGain();
+        nudgeSlotMain(slot);
+    };
+    target.onFormatSwitchPending = [slot]() { nudgeSlotMain(slot); };
+    target.onReachedEOF = [slot]() { nudgeSlotMain(slot); };
     return target;
 }
 
@@ -401,6 +411,8 @@ int32_t quantap_source_to_sink_file_set_next(
     const char* nextPath, int32_t nextDopEnabled, int32_t dsdLowPassHz, int32_t dsdGainDb) {
     using namespace quantap::sourcesink;
     // FilePlaybackFeeder::setNext synchronizes via mStreamMu; avoid blocking on gFileFeederMu.
+    // Do not clear next-track pre-gain here: this runs asynchronously on fileControlQueue and can
+    // execute after MainActor has already staged a replacement next track's pre-gain.
     quantap::file::setDSDPCMConfig(dsdLowPassHz, dsdGainDb);
     const int32_t dspOnNow = gFileDSPOn.load(std::memory_order_acquire);
     const bool allowNextDoP = allowDoPNow(nextDopEnabled, dspOnNow);

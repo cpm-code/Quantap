@@ -12,60 +12,6 @@ struct BitExactPlayFacts: Equatable, Sendable {
     var integerDeclined: Bool
 }
 
-enum MixHuntReady {
-    static func localDACMayUnmute(_ cadence: TapCadenceReady) -> Bool {
-        quantap_mix_hunt_ready_may_unmute(cadence.matches ? 1 : 0, cadence.lost ? 1 : 0, cadence.measuredHz) != 0
-    }
-
-    static func localDACMayUnmute(
-        tapCadenceMatches: Bool,
-        cadenceLost: Bool,
-        measuredHz: Double
-    ) -> Bool {
-        localDACMayUnmute(TapCadenceReady(matches: tapCadenceMatches, lost: cadenceLost, measuredHz: measuredHz))
-    }
-}
-
-enum MixSwitchPlaybackAction: Equatable, Sendable, CaseIterable {
-    case keepPlaying
-    case restoreLevel
-    case restampOutput
-    case holdMuted
-
-    var logName: String {
-        switch self {
-        case .keepPlaying: "keep"
-        case .restoreLevel: "level"
-        case .restampOutput: "restamp"
-        case .holdMuted: "hold"
-        }
-    }
-
-    init(cCode: Int32) {
-        self = policyFromCode(cCode, unknown: .holdMuted)
-    }
-
-    static func fromNative(
-        mayUnmute: Bool,
-        packMatches: Bool,
-        outputLive: Bool,
-        pipeMatches: Bool,
-        clockMatches: Bool,
-        dacRendering: Bool,
-        digitallySilent: Bool
-    ) -> MixSwitchPlaybackAction {
-        MixSwitchPlaybackAction(cCode: quantap_mix_switch_playback_action(
-            mayUnmute ? 1 : 0,
-            packMatches ? 1 : 0,
-            outputLive ? 1 : 0,
-            pipeMatches ? 1 : 0,
-            clockMatches ? 1 : 0,
-            dacRendering ? 1 : 0,
-            digitallySilent ? 1 : 0
-        ))
-    }
-}
-
 enum GridHuntSnapshot {
     static func chrome(_ hunt: OpaquePointer?) -> QuantapGridHuntChrome {
         var status = QuantapGridHuntChrome()

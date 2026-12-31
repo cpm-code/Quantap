@@ -246,6 +246,32 @@ extern "C" int quantap_dsp_clamp_solo_delta(int onFlag, int phase, int convolve,
     return ((onFlag && solo(convolve, phase, multiplier)) ? 1 : 0);
 }
 
+extern "C" void quantap_dsp_compatible_snapshot(
+    int phase, int convolve, int multiplier, int soloOn, QuantapDSPCompatibleSnapshot* out) {
+    if (out == nullptr) return;
+    *out = QuantapDSPCompatibleSnapshot{};
+    int codes[4] = {};
+    const int n = quantap_dsp_allowed_convolves(phase, codes, 4);
+    out->allowedConvolveCount = n;
+    for (int i = 0; i < n; ++i) {
+        out->allowedConvolves[i] = codes[i];
+    }
+    out->allowsConvolve = quantap_dsp_allows_convolve(convolve, phase);
+    out->clampedConvolve = quantap_dsp_clamp_convolve(convolve, phase);
+    out->usesDualInterpolators = quantap_dsp_uses_dual_interpolators(phase);
+    out->usesPassband = quantap_dsp_uses_passband(phase);
+    out->appliesSpectralMix = quantap_dsp_applies_spectral_mix(convolve, phase);
+    out->appliesHalfband = quantap_dsp_applies_halfband(convolve, phase, multiplier);
+    out->appliesBandwidthMix = quantap_dsp_applies_bandwidth_mix(convolve, phase, multiplier);
+    out->showsSoloDelta = quantap_dsp_shows_solo_delta(convolve, phase, multiplier);
+    out->kernelApplies = quantap_dsp_kernel_applies(convolve, phase, multiplier);
+    out->passbandApplies = quantap_dsp_passband_applies(phase, convolve, multiplier);
+    out->prototypeApplies = quantap_dsp_prototype_applies(phase, convolve, multiplier);
+    out->phaseMathApplies = quantap_dsp_phase_math_applies(phase, convolve, multiplier);
+    out->splitApplies = quantap_dsp_split_applies(phase, convolve, multiplier);
+    out->clampedSoloDelta = quantap_dsp_clamp_solo_delta(soloOn, phase, convolve, multiplier);
+}
+
 extern "C" int quantap_opra_kind(const char* type) {
     if (type == nullptr) return -1;
     if (std::strcmp(type, "peak_dip") == 0) return quantapDSPTonePeak;
@@ -272,10 +298,6 @@ extern "C" int quantap_dsp_kernel_cache_put_evict(int orderCount, int keyAlready
     if (keyAlreadyPresent) return 0;
     return ((orderCount >= quantap_dsp_kernel_cache_cap()) ? 1 : 0);
 }
-
-extern "C" int quantap_dsp_cold_multiplier_before_reconcile(void) { return 0; }
-
-extern "C" int quantap_dsp_cold_reconfigure_before_first_handshake(void) { return 0; }
 
 extern "C" int quantap_dsp_cold_should_reconfigure_after_reconcile(
     int sessionOnBefore, int sessionOnAfter) {

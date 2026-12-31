@@ -1,16 +1,11 @@
 #include "HostTablePresentationBridge.h"
 
 #include "FixedText.hpp"
-#include "AudioDeadlinePolicy.h"
 #include "PresentationTable.hpp"
-#include "QuantapPCMWord.hpp"
 #include "TextOps.hpp"
 
 #include <array>
 #include <cctype>
-#include <cmath>
-#include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <ranges>
 #include <span>
@@ -21,7 +16,6 @@ using quantap::textOps::trim;
 
 namespace {
 
-constexpr std::string_view kChooseTag = "choose";
 constexpr std::string_view kApplePrefix = "com.apple.";
 constexpr std::string_view kMusicName = "Music";
 
@@ -118,28 +112,6 @@ int32_t rowField(std::span<const Row, Extent> rows, int32_t code) {
     return row != nullptr ? row->*Field : 0;
 }
 
-template <typename Menu, typename Body>
-int32_t parseMenuTag(const char* tag, Menu* out, Body&& body) {
-    if (out == nullptr) return 0;
-    presentationClear(out);
-    if (tag == nullptr) return 0;
-    if (cstr(tag) == kChooseTag) {
-        out->isChoose = 1;
-        return 1;
-    }
-    return body(tag, out) ? 1 : 0;
-}
-
-void pcmMenuTag(int32_t isChoose, int32_t number, char* out, int cap) {
-    if (isChoose != 0) {
-        if (cap > 0) presentationCopy(out, static_cast<std::size_t>(cap), kChooseTag.data());
-        return;
-    }
-    if (out != nullptr && cap > 0) {
-        (void)formatInto(std::span<char>(out, static_cast<std::size_t>(cap)), "{}", static_cast<int>(number));
-    }
-}
-
 int32_t parsePlayerKind(std::string_view folded) {
     const auto hit = std::ranges::find_if(kPlayerState, [&](const PlayerStateRow& row) { return row.matches(folded); });
     return hit != kPlayerState.end() ? hit->kind : quantapMusicPlayerStateOther;
@@ -166,46 +138,6 @@ int32_t quantap_track_rate_identity_make(const char* persistentID, const char* t
     };
     if (field(persistentID, "pid:") || field(trackKey, "tk:")) return 1;
     return 0;
-}
-
-int32_t quantap_remote_renderer_pcm_rate_menu_parse(const char* tag, QuantapRemoteRendererPCMRateMenu* out) {
-    return parseMenuTag(tag, out, [](const char* raw, QuantapRemoteRendererPCMRateMenu* menu) {
-        char* end = nullptr;
-        const long n = std::strtol(raw, &end, 10);
-        if (end != raw && end != nullptr && *end == '\0' && n >= 0 && n <= quantap::pcm::kInt32Max) {
-            menu->hertz = static_cast<int32_t>(n);
-            return true;
-        }
-        const double hz = std::strtod(raw, &end);
-        if (end != raw && end != nullptr && *end == '\0' && std::isfinite(hz) && hz >= 0.0 && hz <= quantap::pcm::kInt32MaxD) {
-            const long long rounded = std::llround(hz);
-            if (rounded >= 0 && rounded <= quantap::pcm::kInt32Max) {
-                menu->hertz = static_cast<int32_t>(rounded);
-                return true;
-            }
-        }
-        return false;
-    });
-}
-
-void quantap_remote_renderer_pcm_rate_menu_tag(int32_t isChoose, int32_t hertz, char* out, int cap) {
-    pcmMenuTag(isChoose, hertz, out, cap);
-}
-
-int32_t quantap_remote_renderer_pcm_depth_menu_parse(const char* tag, QuantapRemoteRendererPCMDepthMenu* out) {
-    return parseMenuTag(tag, out, [](const char* raw, QuantapRemoteRendererPCMDepthMenu* menu) {
-        char* end = nullptr;
-        const long n = std::strtol(raw, &end, 10);
-        if (end == raw || end == nullptr || *end != '\0' || n < 0 || n > quantap::pcm::kInt32Max) {
-            return false;
-        }
-        menu->bits = quantap_pcm_width(static_cast<int>(n));
-        return true;
-    });
-}
-
-void quantap_remote_renderer_pcm_depth_menu_tag(int32_t isChoose, int32_t bits, char* out, int cap) {
-    pcmMenuTag(isChoose, bits, out, cap);
 }
 
 int32_t quantap_bit_exact_music_banner_urgent(int32_t code) {
@@ -243,8 +175,6 @@ void quantap_capture_kind_presentation(int32_t code, char* persist, int persistC
     const LabelRow* row = presentationFindByCode(std::span{kCaptureKind}, code);
     (row != nullptr ? row : &kCaptureKind.front())->paint(persist, persistCap, menu, menuCap);
 }
-
-int32_t quantap_capture_kind_parse(const char* raw) { return presentationParse(raw, std::span{kCaptureKind}); }
 
 int32_t quantap_apple_music_bundle_parse(const char* bundleID) { return presentationParse(bundleID, std::span{kAppleMusicBundle}); }
 

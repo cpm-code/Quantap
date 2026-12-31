@@ -58,20 +58,6 @@ extension HALDeviceVolumeTests {
 }
 
 extension HALDeviceVolumeTests {
-    @Test(.enabled(if: FiiOHID.probe(matchingProduct: "KA3") != nil, "KA3 not plugged in — live HID is not CI"))
-    func liveKA3HIDDumpIfPluggedIn() throws {
-        let snap = try #require(FiiOHID.probe(matchingProduct: "KA3"))
-        #expect(snap.vendorID == 0x2972)
-        #expect(snap.productID == 0x53)
-        #expect(snap.kind == .consumerRemote)
-        #expect(snap.usagePage == 0x0C)
-        #expect(snap.maxInput == 8)
-        #expect(snap.maxOutput == 7)
-        #expect(snap.maxFeature == 0)
-        #expect(snap.reportDescriptor == FiiOHID.ka3ReportDescriptor)
-        #expect(snap.outputStatus.count == 7)
-    }
-
     @Test func kA3HALScalarIsNotPCMVoltage() {
         let db: Float = -21
         let voltage = HALDeviceVolume.linearGain(decibels: db)
@@ -283,23 +269,5 @@ extension HALDeviceVolume {
 
     static func volumeNeedsWrite(current: Float?, want: Float) -> Bool {
         quantap_dac_volume_needs_write(current != nil ? 1 : 0, current ?? 0, want) != 0
-    }
-}
-
-extension HALDeviceExtras {
-    var fiioHIDSummary: String {
-        if let hid = fiioHID { return hid.summary }
-        guard fiioKAFamily else { return "" }
-        return "FiiO HID: plug the KA dongle in to dump IF2 (not HAL volume)"
-    }
-}
-
-extension FiiOHID {
-    static let ka3ReportDescriptor = Data([0x05, 0x0C, 0x09, 0x01, 0xA1, 0x01, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x07, 0x09, 0xE9, 0x09, 0xEA, 0x09, 0xE2, 0x09, 0xB7, 0x09, 0xCD, 0x09, 0xB5, 0x09, 0xB6, 0x81, 0x02, 0x95, 0x39, 0x81, 0x03, 0x75, 0x08, 0x95, 0x07, 0x09, 0x00, 0x91, 0x02, 0xC0])
-
-    static func looksLikeFiiOVendorDescriptor(_ descriptor: Data) -> Bool {
-        descriptor.withUnsafeBytes { raw in
-            quantap_fiio_hid_looks_vendor(raw.bindMemory(to: UInt8.self).baseAddress, Int32(descriptor.count)) != 0
-        }
     }
 }

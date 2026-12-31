@@ -5,7 +5,9 @@
 
 included:
   - Quantap
+  - QuantapCore
   - QuantapTests
+  - QuantapCoreTests
 
 excluded:
   - DerivedData

@@ -127,19 +127,6 @@ struct AudioDeadlineTests {
         let procBody = proc.components(separatedBy: "quantap_tap_handoff_create").first ?? ""
         #expect(!(procBody.contains("handoff->fn")), "the workloop copies; it does not pack")
         #expect(!(procBody.contains("malloc")))
-        // Family join sorts LoopbackPull.cpp then.h;.last is the header
-        // decl (no publish). Prefer the first body that opens a function.
-        let loopback = cpp.components(separatedBy: "OSStatus quantapLoopbackAURender(")
-            .dropFirst()
-            .first(where: { $0.contains("{") })
-            ?? ""
-        let loopbackBody = loopback.components(separatedBy: "} // extern \"C\"").first ?? ""
-        #expect(!(loopbackBody.contains("quantap_tap_path_on_buffer")), "loopback render copies into the TAP handoff; it does not pack")
-        #expect(!(loopbackBody.contains("handoff->fn")))
-        #expect(loopbackBody.contains("quantap_loopback_pull_publish"))
-        #expect(!(loopbackBody.contains("malloc")))
-        #expect(!(loopbackBody.contains("calloc")))
-        #expect(!(loopbackBody.contains("new ")))
         #expect(cpp.contains("packReadySlots"))
         #expect(!(cpp.contains("pcm->prefault")))
         #expect(cpp.contains("page[i] = 0"))
@@ -213,7 +200,7 @@ func quantapDeadlineFamilySource(root: URL) throws -> String {
     // Concatenate all Native deadline/tap family TUs so callback locks cover every split TU.
     let native = root.appendingPathComponent("Quantap/Audio/Native", isDirectory: true)
     let prefixes = [
-        "DACDeadline", "TapPath", "TapGridConvert", "LoopbackPull",
+        "DACDeadline", "TapPath", "TapGridConvert",
         "PCMFanoutRT", "AudioDeadline", "ReclockState",
     ]
     let enumerator = FileManager.default.enumerator(at: native, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])

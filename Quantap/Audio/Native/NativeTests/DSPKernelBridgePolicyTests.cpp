@@ -16,10 +16,6 @@ extern "C" {
 #include "DACAUHALBridgeVolume.h"
 }
 
-namespace sub_DSPLivePipelineAccessBridgePolicyTests {
-int runDSPLivePipelineAccessBridgePolicyTests();
-}
-
 namespace {
 
 void testLimitCeilingClamp() {
@@ -365,6 +361,5 @@ static int runDSPKernelBridgePolicyTestsBase() {
 
 QUANTAP_NATIVE_TEST(DSPKernelBridgePolicyTests) {
     if (runDSPKernelBridgePolicyTestsBase() != 0) return 1;
-    if (sub_DSPLivePipelineAccessBridgePolicyTests::runDSPLivePipelineAccessBridgePolicyTests() != 0) return 1;
     return 0;
 }

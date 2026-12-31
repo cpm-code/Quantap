@@ -216,10 +216,6 @@ constexpr double kUsageFloor = 0.85;
 constexpr uint64_t kSettleBlocks = 8;
 constexpr double kOverflowWindow = 2.0;
 
-constexpr double kFireAt = 0.85;
-constexpr double kClearAt = 0.55;
-constexpr uint64_t kMinBlocks = 8;
-
 } // namespace
 
 extern "C" {
@@ -265,12 +261,6 @@ int quantap_dsp_loop_pressure_is_pressed(
         inputCapSeconds);
 }
 
-double quantap_dsp_loop_load_warn_fire_at(void) { return kFireAt; }
-
-double quantap_dsp_loop_load_warn_clear_at(void) { return kClearAt; }
-
-uint64_t quantap_dsp_loop_load_warn_min_blocks(void) { return kMinBlocks; }
-
 double quantap_dsp_loop_load_warn_live_usage(
     uint64_t totalNs,
     uint64_t holdNs,
@@ -278,20 +268,6 @@ double quantap_dsp_loop_load_warn_live_usage(
     const uint64_t live = totalNs > holdNs ? totalNs - holdNs : totalNs;
     const double denom = budgetNs > 1.0 ? budgetNs : 1.0;
     return std::min(static_cast<double>(live) / denom, 16.0);
-}
-
-void quantap_dsp_loop_load_warn_next_state(
-    double usageEMA,
-    uint64_t blocks,
-    int warned,
-    int* out_fire,
-    int* out_warned) {
-    int w = warned != 0 ? 1 : 0;
-    if (usageEMA < kClearAt) w = 0;
-    const int fire = (usageEMA >= kFireAt && w == 0 && blocks >= kMinBlocks) ? 1 : 0;
-    if (fire) w = 1;
-    if (out_fire) *out_fire = fire;
-    if (out_warned) *out_warned = w;
 }
 
 double quantap_dsp_loop_starve_budget_slack(void) { return 1.5; }
@@ -346,33 +322,6 @@ void setLit(char* dest, int32_t cap, const char* src) {
 
 extern "C" {
 
-int32_t quantap_dsp_loop_attach_wait_poll(int32_t kernelsMatch, int32_t threadActive, int32_t designInFlight) {
-    if (kernelsMatch != 0) {
-        return threadActive != 0 ? quantapLoopAttachLive : quantapLoopAttachKeep;
-    }
-    return designInFlight != 0 ? quantapLoopAttachKeep : quantapLoopAttachAbandoned;
-}
-
-int32_t quantap_dsp_loop_attach_wait_deadline(void) {
-    return quantapLoopAttachTimeout;
-}
-
-int32_t quantap_dsp_loop_attach_may_reuse(int32_t threadActive, int32_t designInFlight) {
-    return on(threadActive != 0 || designInFlight != 0);
-}
-
-int32_t quantap_dsp_loop_attach_live_satisfies(int32_t threadActive, int32_t kernelsMatch) {
-    return on(threadActive != 0 && kernelsMatch != 0);
-}
-
-int32_t quantap_dsp_loop_attach_must_build_after_wait(
-    int32_t threadActive,
-    int32_t dspEnabled,
-    int32_t kernelsMatch) {
-    return on(
-        dspEnabled != 0 && quantap_dsp_loop_attach_live_satisfies(threadActive, kernelsMatch) == 0);
-}
-
 int32_t quantap_dsp_loop_attach_must_adopt_tap_clock(
     int32_t dspEnabled,
     double tapHz,
@@ -386,18 +335,6 @@ int32_t quantap_dsp_loop_attach_must_adopt_tap_clock(
     if (liveMultiplier != want) return 1;
     if (!(ringHz >= minRate)) return 1;
     return on(quantap_hal_rate_matches(ringHz, tapHz) == 0);
-}
-
-double quantap_dsp_loop_attach_design_join_seconds(void) {
-    return 180.0;
-}
-
-uint64_t quantap_dsp_loop_attach_design_join_poll_ns(void) {
-    return 40000000ull;
-}
-
-int32_t quantap_dsp_loop_attach_join_retains_pipeline(void) {
-    return 1;
 }
 
 int32_t quantap_opra_refresh_interval_seconds(void) {
@@ -446,33 +383,6 @@ int32_t quantap_opra_snapshot_ok(int32_t vendorCount, int32_t productCount, int3
     return on(vendorCount > 0 || productCount > 0 || eqCount > 0);
 }
 
-int32_t quantap_opra_search_keep(
-    const char* query,
-    const char* productName,
-    const char* vendorName,
-    const char* productID,
-    const char* subtype,
-    const char* blurb,
-    int32_t index) {
-    if (index < 0) return 0;
-    const char* q = query ? query : "";
-    if (q[0] == '\0') return 1;
-    char hay[2048];
-    size_t n = 0;
-    auto add = [&](const char* s) {
-        if (s == nullptr || s[0] == '\0') return;
-        if (n > 0 && n + 1 < sizeof(hay)) hay[n++] = ' ';
-        while (*s != '\0' && n + 1 < sizeof(hay)) hay[n++] = *s++;
-    };
-    add(productName);
-    add(vendorName);
-    add(productID);
-    add(subtype);
-    add(blurb);
-    hay[n] = '\0';
-    return on(std::strstr(hay, q) != nullptr);
-}
-
 } // extern "C"
 
 extern "C" {
@@ -490,20 +400,6 @@ int quantap_dsp_caps_unresolved(int isUnknown, int ratesEmpty, int noSharedModes
 int quantap_dsp_last_stage_dither(int multiplier) {
     if (multiplier >= 4) return quantapDitherModeHPTPDFShaped;
     return quantapDitherModeHPTPDF;
-}
-
-int quantap_dsp_diagnostic_hold_stride(void) { return 8; }
-
-} // extern "C"
-
-extern "C" {
-
-int quantap_dsp_live_pipeline_access_requires_snapshot(void) {
-    return 1;
-}
-
-const char* quantap_dsp_live_pipeline_access_check_script(void) {
-    return "scripts/check-dsp-pipeline-access.py";
 }
 
 } // extern "C"
@@ -532,6 +428,7 @@ void quantap_dsp_tap_clock_adopt_sample_host(
         out->cancelled = in->cancelled;
         break;
     case quantapDSPTapClockAdoptHostSample:
+        out->cancelled = in->cancelled;
         out->sessionOn = in->sessionOn;
         out->inFlight = in->inFlight != 0 ? 1 : quantap_dsp_tap_clock_is_in_flight();
         out->tapHz = scratch->tapHz;

@@ -10,7 +10,6 @@
 #include <vector>
 #include "QuantapTestHooks.h"
 #include "TapPathHandoff.h"
-#include "LoopbackPull.h"
 #include <atomic>
 #include <thread>
 #include "TapPathInternal.hpp"
@@ -367,28 +366,12 @@ void testFinishDestroyDrainsPendingBeforeFree() {
     QUANTAP_NATIVE_EXPECT_EQ(gate.consumed.load(std::memory_order_acquire), 2);
 }
 
-void testLoopbackPublishStopsAfterRetire() {
-    QuantapLoopbackPull* pull = quantap_loopback_pull_create();
-    QuantapTapHandoff* handoff = quantap_tap_handoff_create(nullptr, nullptr);
-    QUANTAP_NATIVE_EXPECT(pull != nullptr);
-    QUANTAP_NATIVE_EXPECT(handoff != nullptr);
-    AudioBufferList abl = makeSilentABL(256);
-    quantap_loopback_pull_bind(pull, nullptr, &abl, 1, 2, 1, 8, 256, handoff);
-    quantap_tap_handoff_retire(handoff);
-    quantap_loopback_pull_publish(pull);
-    QUANTAP_NATIVE_EXPECT(quantap_tap_handoff_pending(handoff) == 0);
-    quantap_loopback_pull_bind(pull, nullptr, nullptr, 0, 0, 0, 0, 0, nullptr);
-    quantap_tap_handoff_finish_destroy(handoff);
-    quantap_loopback_pull_destroy(pull);
-}
-
 } // namespace
 
 void testTapHandoffBridgePolicy(void) {
     testTeardownWaitsForInflightIOProc();
     testRetiredIOProcDoesNotTouchSlots();
     testFinishDestroyDrainsPendingBeforeFree();
-    testLoopbackPublishStopsAfterRetire();
 }
 
 QUANTAP_NATIVE_TEST_VOID(TapHandoffBridgePolicyTests) {

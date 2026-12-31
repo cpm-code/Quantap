@@ -225,19 +225,19 @@ extension QuantapDSPConvolve: CaseIterable, Codable, DSPParameterEnum {
     }
 
     func appliesSpectralMix(phase: DSPPhase) -> Bool {
-        quantap_dsp_applies_spectral_mix(bridgeCode, phase.bridgeCode) != 0
+        DSPCompatible.snapshot(phase: phase, convolve: self).appliesSpectralMix != 0
     }
 
     func appliesHalfband(phase: DSPPhase, multiplier: Int) -> Bool {
-        quantap_dsp_applies_halfband(bridgeCode, phase.bridgeCode, pipeInt(multiplier)) != 0
+        DSPCompatible.snapshot(phase: phase, convolve: self, multiplier: multiplier).appliesHalfband != 0
     }
 
     func appliesBandwidthMix(phase: DSPPhase, multiplier: Int) -> Bool {
-        quantap_dsp_applies_bandwidth_mix(bridgeCode, phase.bridgeCode, pipeInt(multiplier)) != 0
+        DSPCompatible.snapshot(phase: phase, convolve: self, multiplier: multiplier).appliesBandwidthMix != 0
     }
 
     func showsSoloDelta(phase: DSPPhase, multiplier: Int) -> Bool {
-        quantap_dsp_shows_solo_delta(bridgeCode, phase.bridgeCode, pipeInt(multiplier)) != 0
+        DSPCompatible.snapshot(phase: phase, convolve: self, multiplier: multiplier).showsSoloDelta != 0
     }
 }
 
@@ -316,11 +316,11 @@ extension QuantapDSPPhase: CaseIterable, Codable, DSPParameterEnum {
     }
 
     var usesDualInterpolators: Bool {
-        quantap_dsp_uses_dual_interpolators(bridgeCode) != 0
+        DSPCompatible.snapshot(phase: self).usesDualInterpolators != 0
     }
 
     var usesPassband: Bool {
-        quantap_dsp_uses_passband(bridgeCode) != 0
+        DSPCompatible.snapshot(phase: self).usesPassband != 0
     }
 
     static var singleKernelCases: [DSPPhase] {

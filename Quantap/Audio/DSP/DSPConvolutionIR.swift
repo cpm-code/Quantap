@@ -15,11 +15,11 @@ struct DSPToneConvolution: Equatable, Codable, Hashable, Sendable {
     var tapCountAtFileRate: Int
 
     var channelLabel: String {
-        channelCount >= 2 ? "Stereo" : "Mono"
+        channelCount >= 2 ? loc("Stereo") : loc("Mono")
     }
 
     var chipCaption: String {
-        "Convolution · \(rateLabel) · \(channelLabel)"
+        loc("Convolution · \(rateLabel) · \(channelLabel)")
     }
 
     private var rateLabel: String {
@@ -30,7 +30,7 @@ struct DSPToneConvolution: Equatable, Codable, Hashable, Sendable {
         if LocalDACClock.rateMatches(sourceRate, fileSampleRate) {
             return name
         }
-        return "\(name) · resampled from \(rateLabel)"
+        return loc("\(name) · resampled from \(rateLabel)")
     }
 }
 
@@ -92,7 +92,7 @@ enum DSPConvolutionStore {
         let dest = url(for: id)
         try QuantapPaths.writeAtomically(data, to: dest)
         DSPConvolutionImport.invalidateCache(id: id)
-        DSPParametricEQ.clearTraceCache()
+        DSPToneResponse.clearTraceCache()
         if let stamp = diskStamp(for: dest.path) {
             rawCache.store(RawEntry(stamp: stamp, sampleRate: sampleRate, left: left, right: right), for: id)
         }
@@ -147,7 +147,7 @@ enum DSPConvolutionStore {
         try? FileManager.default.removeItem(at: url(for: id))
         rawCache.remove(id)
         DSPConvolutionImport.invalidateCache(id: id)
-        DSPParametricEQ.clearTraceCache()
+        DSPToneResponse.clearTraceCache()
     }
 
     static func referencedIDs(live: DSPToneCurve, presets: [DSPToneUserConfig]) -> Set<UUID> {
@@ -220,30 +220,13 @@ enum DSPConvolutionImport {
 
     static func channelPeakDb(_ ir: [Double], sampleRate: Double) -> Double {
         guard !ir.isEmpty, sampleRate.isFinite, sampleRate > DSPToneBand.minHz * 2 else { return 0 }
-        let placeholder = DSPToneConvolution(
-            id: UUID(),
-            name: "",
-            fileName: "",
-            fileSampleRate: sampleRate,
-            channelCount: 1,
-            tapCountAtFileRate: ir.count
-        )
-        let design = DSPToneDesign(
-            curve: DSPToneCurve(on: true, trimDb: 0, bands: [], graphicNodes: [], convolution: placeholder),
+        let db = DSPToneResponse.convolutionPeakMagnitudeDb(
+            ir: ir,
             sampleRate: sampleRate,
-            sections: [],
-            sosCoeffs: [],
-            graphicIR: ir,
-            graphicIRR: [],
-            trimGain: 1.0,
-            bypass: false,
-            kindLabel: "convolution"
-        )
-        let db = design.peakMagnitude(
             minHz: DSPToneBand.minHz,
             maxHz: max(DSPToneBand.minHz + 1, sampleRate * 0.5),
             count: 512
-        ).db
+        )
         return db.isFinite ? db : 0
     }
 
@@ -390,12 +373,12 @@ enum DSPConvolutionImport {
                 tapCountAtFileRate: n
             )
             let autoTrimDb = recommendedAutoTrimDb(left: left, right: right, sampleRate: sr)
-            var caption = "Imported IR · \(name) · \(meta.channelLabel) · \(n) taps"
+            var caption = loc("Imported IR · \(name) · \(meta.channelLabel) · \(n) taps")
             if autoTrimDb < 0 {
-                caption += String(format: " · auto trim %.1f dB", autoTrimDb)
+                caption += loc(" · auto trim \(String(format: "%.1f", autoTrimDb)) dB")
             }
             if truncated {
-                caption += " (trimmed to \(DSPConvolutionStore.maxTaps))"
+                caption += loc(" (trimmed to \(DSPConvolutionStore.maxTaps))")
             }
             return .success(Result(meta: meta, caption: caption, truncated: truncated, autoTrimDb: autoTrimDb))
         } catch let e as Failure {

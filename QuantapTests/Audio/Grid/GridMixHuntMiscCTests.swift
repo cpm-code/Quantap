@@ -243,16 +243,6 @@ extension GridMixHuntTests {
         #expect(abs(quantap_mix_hunt_pack_live_hz(0, StreamFormat.cdRate, 176_400, true ? 1 : 0) - (StreamFormat.cdRate)) <= 0.5, "DSP-on without hunt pack uses Mix ingress, not Mix×L egress")
         #expect(abs(quantap_mix_hunt_pack_live_hz(0, StreamFormat.cdRate, StreamFormat.cdRate, false ? 1 : 0) - (StreamFormat.cdRate)) <= 0.5)
         #expect(abs(quantap_mix_hunt_pack_live_hz(0, 0, StreamFormat.dvdRate, true ? 1 : 0) - (StreamFormat.dvdRate)) <= 0.5)
-        #expect(MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(
-            tapCadenceMatches: true,
-            cadenceLost: false,
-            measuredHz: 96_000
-        ), packMatch: false) == .holdMuted, "cadence match + pack lag must not USB restamp")
-        #expect(MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(
-            tapCadenceMatches: true,
-            cadenceLost: false,
-            measuredHz: 96_000
-        ), pipeMatch: false, dacRendering: false, silent: true) == .restampOutput)
     }
 
     @Test func resumeFromHeldNeedsDeliveringTap() {

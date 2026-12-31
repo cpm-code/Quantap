@@ -157,9 +157,6 @@ int quantap_soap_action_parse(const char* _Nullable raw);
 
 const char* _Nullable quantap_soap_action_wire(int code);
 
-int quantap_soap_action_is_wire(int code);
-int quantap_soap_action_is_content_directory_query(int code);
-
 enum {
     quantapDMRArgOk = -1,
     quantapDMRArgInvalidArgs = quantapUPnPErrorInvalidArgs,
@@ -278,9 +275,6 @@ enum {
     quantapDMRStateNoMediaPresent = 4,
     quantapDMRStateOther = 5
 };
-
-/// Parse SOAP transport token (case-insensitive). Empty → stopped; unknown → other.
-int quantap_dmr_transport_state_parse(const char* _Nullable raw);
 
 int quantap_dmr_transport_state_is_playing(int stateKind);
 int quantap_dmr_transport_state_is_idle_stopped(int stateKind, const char* _Nullable otherRaw);

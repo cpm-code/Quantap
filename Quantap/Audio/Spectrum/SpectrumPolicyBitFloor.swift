@@ -4,9 +4,7 @@ enum SpectrumBitFloor {
     static let levelDb16: Double = -96.33
     static let levelDb20: Double = -120.41
     static let levelDb24: Double = -144.49
-    static var dbPerBitExact: Double {
-        quantap_spectrum_bit_floor_db_per_bit()
-    }
+    static let dbPerBitExact: Double = 20.0 * log10(2.0)
 
     static let gridReplaceHalfStepDb: Double = 3.0
     static let dashOn = 2.0
@@ -27,6 +25,8 @@ enum SpectrumBitFloor {
     static let gutterMajorLabelAlpha = 0.55
     static let gutterActiveMajorLabelAlpha = 0.72
     static let gutterActiveMajorTickLength = 6.0
+    private static let gutterMinLabelSpacingPt = 10.0
+    private static let gutterLabelBudgetMax = 72
     struct ScaleMark: Equatable, Sendable {
         var bits: Int
         var levelDb: Double
@@ -38,8 +38,13 @@ enum SpectrumBitFloor {
         ScaleMark(bits: 20, levelDb: levelDb20, shortLabel: "20"),
         ScaleMark(bits: 24, levelDb: levelDb24, shortLabel: "24"),
     ]
+
+    private static func finiteOrdered(_ floor: Double, _ ceiling: Double) -> Bool {
+        floor.isFinite && ceiling.isFinite && ceiling > floor
+    }
+
     static func exactLegendLevelDb(bits: Int) -> Double {
-        quantap_spectrum_bit_floor_legend_level_db(Int32(bits))
+        -dbPerBitExact * Double(bits > 0 ? bits : 1)
     }
 
     static func depth(gridBits: Int) -> SpectrumSourceOut {
@@ -51,11 +56,12 @@ enum SpectrumBitFloor {
     }
 
     static func exactLevelDb(bits: Int) -> Double {
-        quantap_spectrum_bit_floor_exact_level_db(Int32(bits))
+        let clamped = SpectrumSourceOut.clampedBits(bits > 0 ? bits : 1)
+        return -dbPerBitExact * Double(clamped)
     }
 
     static func levelDb(bits: Int) -> Double {
-        quantap_spectrum_bit_floor_card_level_db(Int32(clamping: bits))
+        SpectrumSourceOut.clampedBits(bits > 0 ? bits : 1) <= 16 ? levelDb16 : levelDb24
     }
 
     static func levelDb(_ depth: SpectrumSourceOut) -> Double {
@@ -93,7 +99,7 @@ enum SpectrumBitFloor {
     }
 
     static func shows(levelDb mark: Double, floor: Double, ceiling: Double) -> Bool {
-        quantap_spectrum_bit_floor_shows(mark, floor, ceiling) != 0
+        mark.isFinite && finiteOrdered(floor, ceiling) && mark < ceiling
     }
 
     static func shows(bits: Int, floor: Double, ceiling: Double) -> Bool {
@@ -109,7 +115,7 @@ enum SpectrumBitFloor {
     }
 
     static func showsInRange(levelDb mark: Double, floor: Double, ceiling: Double) -> Bool {
-        quantap_spectrum_bit_floor_shows_in_range(mark, floor, ceiling) != 0
+        shows(levelDb: mark, floor: floor, ceiling: ceiling) && mark >= floor
     }
 
     static func showsReference16(floor: Double, ceiling: Double) -> Bool {
@@ -117,39 +123,45 @@ enum SpectrumBitFloor {
     }
 
     static func paintsSeparateReference16(gridBits: Int, floor: Double, ceiling: Double) -> Bool {
-        quantap_spectrum_bit_floor_paints_separate_reference_16(Int32(gridBits), floor, ceiling) != 0
+        guard showsInRange(levelDb: levelDb16, floor: floor, ceiling: ceiling) else { return false }
+        let mark = markDbForCard(gridBits: gridBits, floor: floor, ceiling: ceiling)
+        guard let paint = paintDb(levelDb: mark, floor: floor, ceiling: ceiling) else { return true }
+        return abs(paint - levelDb16) >= 0.01
     }
 
     static func paintDb(levelDb mark: Double, floor: Double, ceiling: Double) -> Double? {
-        var out = 0.0
-        guard quantap_spectrum_bit_floor_paint_db(mark, floor, ceiling, &out) != 0 else { return nil }
-        return out
+        guard shows(levelDb: mark, floor: floor, ceiling: ceiling) else { return nil }
+        return mark < floor ? floor : mark
     }
 
     static func paintDb(gridBits: Int, floor: Double, ceiling: Double) -> Double? {
-        var out = 0.0
-        guard quantap_spectrum_bit_floor_paint_card_db(Int32(gridBits), floor, ceiling, &out) != 0 else {
-            return nil
-        }
-        return out
+        paintDb(levelDb: markDbForCard(gridBits: gridBits, floor: floor, ceiling: ceiling), floor: floor, ceiling: ceiling)
     }
 
     static func markDbForCard(gridBits: Int, floor: Double, ceiling: Double) -> Double {
-        quantap_spectrum_bit_floor_mark_db(Int32(gridBits), floor, ceiling)
+        if gridBits > 0 { return levelDb(bits: gridBits) }
+        if abs(floor - levelDb24) < 0.01, shows(levelDb: levelDb24, floor: floor, ceiling: ceiling) {
+            return levelDb24
+        }
+        if shows(levelDb: levelDb16, floor: floor, ceiling: ceiling) { return levelDb16 }
+        return levelDb(bits: 24)
     }
 
     static func showsOnCard(gridBits: Int, floor: Double, ceiling: Double) -> Bool {
-        quantap_spectrum_bit_floor_shows_on_card(Int32(gridBits), floor, ceiling) != 0
+        shows(levelDb: markDbForCard(gridBits: gridBits, floor: floor, ceiling: ceiling), floor: floor, ceiling: ceiling)
     }
 
     static func fillFloorDb(plotFloor: Double, gridBits: Int, ceiling: Double) -> Double {
-        quantap_spectrum_bit_floor_fill_floor_db(plotFloor, Int32(clamping: gridBits), ceiling)
+        let mark = markDbForCard(gridBits: gridBits, floor: plotFloor, ceiling: ceiling)
+        return paintDb(levelDb: mark, floor: plotFloor, ceiling: ceiling) ?? plotFloor
     }
 
     static func labelForCard(gridBits: Int, floor: Double, ceiling: Double) -> String {
-        QuantapCString.fill(16) {
-            quantap_spectrum_bit_floor_card_label(Int32(clamping: gridBits), floor, ceiling, $0, $1)
-        }
+        let mark = markDbForCard(gridBits: gridBits, floor: floor, ceiling: ceiling)
+        if abs(mark - levelDb16) < 0.01 { return "16-bit" }
+        if abs(mark - levelDb24) < 0.01 { return "24-bit" }
+        let bits = gridBits > 0 ? SpectrumSourceOut.clampedBits(gridBits) : 24
+        return "\(bits)-bit"
     }
 
     static let reference16Caption = "16-bit"
@@ -167,7 +179,12 @@ enum SpectrumBitFloor {
         floor: Double,
         ceiling: Double
     ) -> Bool {
-        quantap_spectrum_bit_floor_replaces_grid_line(db, mark, floor, ceiling) != 0
+        guard let paint = paintDb(levelDb: mark, floor: floor, ceiling: ceiling), db.isFinite else {
+            return false
+        }
+        if db == mark || db == paint { return true }
+        guard showsInRange(levelDb: mark, floor: floor, ceiling: ceiling) else { return false }
+        return abs(db - mark) < gridReplaceHalfStepDb
     }
 
     static func replacesGridLine(
@@ -185,7 +202,9 @@ enum SpectrumBitFloor {
         floor: Double,
         ceiling: Double
     ) -> Bool {
-        quantap_spectrum_bit_floor_replaces_grid_line_for_card(db, Int32(gridBits), floor, ceiling) != 0
+        let mark = markDbForCard(gridBits: gridBits, floor: floor, ceiling: ceiling)
+        return replacesGridLine(db, levelDb: mark, floor: floor, ceiling: ceiling)
+            || replacesGridLineForScaleMarks(db, floor: floor, ceiling: ceiling)
     }
 
     static func replacesGridLineForScaleMarks(
@@ -193,16 +212,15 @@ enum SpectrumBitFloor {
         floor: Double,
         ceiling: Double
     ) -> Bool {
-        quantap_spectrum_bit_floor_replaces_grid_line_for_scale_marks(db, floor, ceiling) != 0
+        guard db.isFinite, finiteOrdered(floor, ceiling) else { return false }
+        return scaleMarks.contains { mark in
+            showsInRange(levelDb: mark.levelDb, floor: floor, ceiling: ceiling)
+                && (db == mark.levelDb || abs(db - mark.levelDb) < gridReplaceHalfStepDb)
+        }
     }
 
     static func visibleScaleMarks(floor: Double, ceiling: Double) -> [ScaleMark] {
-        let bits = QuantapCBuffer.fill(scaleMarks.count, default: 0) {
-            quantap_spectrum_bit_floor_visible_scale_bits(floor, ceiling, $0, $1)
-        }
-        return bits.compactMap { b in
-            scaleMarks.first { $0.bits == Int(b) }
-        }
+        scaleMarks.filter { showsInRange(levelDb: $0.levelDb, floor: floor, ceiling: ceiling) }
     }
 
     static func replacesGridLine(_ db: Double, floor: Double, ceiling: Double) -> Bool {
@@ -210,7 +228,11 @@ enum SpectrumBitFloor {
     }
 
     static func gutterAxisStepDb(floor: Double, ceiling: Double, plotHeight: Double) -> Double {
-        quantap_spectrum_bit_floor_gutter_axis_step_db(floor, ceiling, plotHeight)
+        guard finiteOrdered(floor, ceiling), plotHeight.isFinite, plotHeight > 0 else { return 2.0 }
+        let span = ceiling - floor
+        guard span.isFinite else { return 2.0 }
+        let oneSpacing = plotHeight / max(span, 1.0)
+        return (oneSpacing >= gutterMinLabelSpacingPt && ceil(span) <= Double(gutterLabelBudgetMax - 1)) ? 1.0 : 2.0
     }
 
     static func gutterAxisLevels(floor: Double, ceiling: Double, plotHeight: Double) -> [Double] {
@@ -219,13 +241,17 @@ enum SpectrumBitFloor {
     }
 
     static func isGutterBitMajor(levelDb: Double, floor: Double, ceiling: Double) -> Bool {
-        quantap_spectrum_bit_floor_is_gutter_bit_major(levelDb, floor, ceiling) != 0
+        guard levelDb.isFinite else { return false }
+        return scaleMarks.contains { mark in
+            showsInRange(levelDb: mark.levelDb, floor: floor, ceiling: ceiling)
+                && abs(mark.levelDb - levelDb) < 0.01
+        }
     }
 
     static func captionEdge(lineY: Double, plotMinY: Double, captionHeight: Double) -> CaptionEdge {
-        quantap_spectrum_bit_floor_caption_toward_ceiling(lineY, plotMinY, captionHeight) != 0
-            ? .towardCeiling
-            : .towardFloor
+        let fitsAbove = lineY.isFinite && plotMinY.isFinite && captionHeight.isFinite
+            && captionHeight > 0 && lineY - captionHeight >= plotMinY
+        return fitsAbove ? .towardCeiling : .towardFloor
     }
 
     static func captionOriginY(
@@ -234,6 +260,8 @@ enum SpectrumBitFloor {
         captionHeight: Double = SpectrumBitFloor.captionHeight,
         captionGap: Double = SpectrumBitFloor.captionGap
     ) -> Double {
-        quantap_spectrum_bit_floor_caption_origin_y(lineY, plotMinY, captionHeight, captionGap)
+        captionEdge(lineY: lineY, plotMinY: plotMinY, captionHeight: captionHeight) == .towardCeiling
+            ? (lineY - captionHeight)
+            : (lineY + captionGap)
     }
 }

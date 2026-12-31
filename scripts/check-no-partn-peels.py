@@ -34,6 +34,7 @@ import sys
 from gate_lib import (
     ROOT,
     SOURCE_EXTS,
+    SOURCE_TOPS,
     baseline_rows_skip_line_comments,
     iter_tree_files,
     rel_posix,
@@ -55,7 +56,7 @@ def is_peel_basename(name: str) -> bool:
 def current_peels() -> set[str]:
     return {
         rel_posix(path)
-        for path in iter_tree_files(("Quantap", "QuantapTests"), suffixes=SOURCE_EXTS, skip_dot_components=True)
+        for path in iter_tree_files(SOURCE_TOPS, suffixes=SOURCE_EXTS, skip_dot_components=True)
         if is_peel_basename(path.name)
     }
 

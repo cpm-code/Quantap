@@ -161,34 +161,6 @@ extension AudioDeadlineTests {
 }
 
 extension AudioDeadlineTests {
-    @Test func loopbackRenderRefusesAMissingUnitOrOversizeSlice() throws {
-        let pull = try #require(quantap_loopback_pull_create())
-        defer { quantap_loopback_pull_destroy(pull) }
-        var pcm = [UInt8](repeating: 0, count: 16)
-        pcm.withUnsafeMutableBytes { raw in
-            var io = AudioBufferList(
-                mNumberBuffers: 1,
-                mBuffers: AudioBuffer(
-                    mNumberChannels: 2,
-                    mDataByteSize: UInt32(raw.count),
-                    mData: raw.baseAddress
-                )
-            )
-            withUnsafeMutablePointer(to: &io) { ptr in
-                quantap_loopback_pull_bind(pull, nil, ptr, 1, 2, 1, 8, Int32(raw.count), nil)
-                #expect(quantapLoopbackAURender(UnsafeMutableRawPointer(pull), nil, nil, 0, 64, nil) == kAudio_ParamError, "unit is required before the size check")
-                let unit = AudioUnit.allocate(capacity: 1)
-                defer { unit.deallocate() }
-                quantap_loopback_pull_bind(pull, unit, ptr, 1, 2, 0, 8, Int32(raw.count), nil)
-                #expect(quantapLoopbackAURender(UnsafeMutableRawPointer(pull), nil, nil, 0, 8, nil) == kAudio_ParamError, "planar channel count must not exceed the bound buffer count")
-                quantap_loopback_pull_bind(pull, unit, ptr, 1, 2, 1, 8, Int32(raw.count), nil)
-                #expect(quantapLoopbackAURender(UnsafeMutableRawPointer(pull), nil, nil, 0, 64, nil) == kAudio_ParamError, "a slice larger than the preallocated ABL must be refused")
-                quantap_loopback_pull_bind(pull, unit, ptr, 0, 2, 1, 8, 0, nil)
-                #expect(quantapLoopbackAURender(UnsafeMutableRawPointer(pull), nil, nil, 0, 8, nil) == kAudio_ParamError, "zero bufferCount leaves no capacity")
-            }
-        }
-    }
-
     @Test func handoffPacksInCaptureOrderWhenASlotFreesMidPack() throws {
         let sink = TapGateSink()
         sink.gated = [0, 1]

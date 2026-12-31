@@ -2,8 +2,6 @@
 
 #include <stdint.h>
 
-#include "GridHuntMixExecutionBridge.h"
-
 #include "QuantapCBridge.h"
 
 QUANTAP_C_BRIDGE_BEGIN

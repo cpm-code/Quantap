@@ -244,7 +244,7 @@ final class LiveRuntimeTopologyE2ETests {
         session.setIsStreaming(false)
         session.meterPump.stop()
         quantap_format_coordinator_stop(session.coordinator.handle)
-        await session.localRenderer.stop(reason: .serverShutdown)
+        await session.localRenderer.stop()
         session.http.stop()
     }
 }

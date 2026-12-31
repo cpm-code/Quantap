@@ -215,13 +215,6 @@ extension TrackRateLookupTests {
         #expect(!(TrackRateRace.softKeep(bitPerfect: false, locked: 96_000, prev: a, next: b)), "hunt / no lock: cross-album dirty still hard wipe")
     }
 
-    @Test func playerInfoPersistentIDParse() {
-        #expect(MusicPlayerInfo.persistentID(userInfo: ["PersistentID": "0xDEAD"]) == "0xDEAD")
-        #expect(MusicPlayerInfo.persistentID(userInfo: ["PersistentID": NSNumber(value: 42)]) == "42")
-        #expect(MusicPlayerInfo.persistentID(userInfo: ["Name": "Song"]) == nil)
-        #expect(MusicPlayerInfo.persistentID(userInfo: ["PersistentID": "  "]) == nil)
-    }
-
     @MainActor
     @Test func nowPlayingTrackClearsLocalFileMetadataOnStreamingTrackChange() {
         let session = StreamSession(preview: .streaming)

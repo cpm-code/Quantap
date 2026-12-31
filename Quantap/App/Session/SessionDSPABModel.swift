@@ -327,7 +327,8 @@ extension SessionDSPABModel {
             peqLabel: dspABExplainerLabel(.peq),
             cheapCurveOff: session?.dspAB.dspToneABBypass ?? false,
             peqOn: session?.dsp.dspTone.on ?? false,
-            toneBadge: session?.dsp.dspTone.shortBadge ?? "PEQ"
+            toneBadge: session?.dsp.dspTone.shortBadge ?? "PEQ",
+            toneActiveBadge: session?.dsp.dspTone.cardActiveBadge
         )
     }
 
@@ -363,7 +364,7 @@ extension SessionDSPABModel {
             return "\(badge) Bypass — \(badge) stays on, curve not in the path."
         }
         if session?.dsp.dspTone.on == true {
-            return "Room / Headphones \(badge) is in Process at Source rate, before the interpolator."
+            return session?.dsp.dspTone.cardActiveHelp ?? "\(badge) is in the path."
         }
         return dspABHelp
     }

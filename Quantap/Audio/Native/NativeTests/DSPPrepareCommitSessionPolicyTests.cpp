@@ -3,10 +3,6 @@
 #include "HostPipeCommitCallbacks.h"
 #include "HostPipeCommitTestSupport.hpp"
 
-#include "DSPPrepareCommitSession.h"
-#include "HostPipeCommitCallbacks.h"
-#include "HostPipeCommitTestSupport.hpp"
-
 #include <cstdint>
 
 namespace DSPPrepareCommitSessionPolicyTestsSupport {

@@ -14,20 +14,20 @@ enum QuantapLogAmount: Int, CaseIterable, Identifiable, Sendable {
 
     var pickerLabel: String {
         switch self {
-        case .quiet: String(localized: "Quiet")
-        case .general: String(localized: "General")
-        case .debug: String(localized: "Debug")
+        case .quiet: loc("Quiet")
+        case .general: loc("General")
+        case .debug: loc("Debug")
         }
     }
 
     var help: String {
         switch self {
         case .quiet:
-            String(localized: "Errors, mix-clock Set, Source IO mix-set/stop, Source recover skip, Source off unit-dyadic, notify→TAP race, HAL/DSP pressure.")
+            loc("Errors, mix-clock Set, Source IO mix-set/stop, Source recover skip, Source off unit-dyadic, notify→TAP race, HAL/DSP pressure.")
         case .general:
-            String(localized: "Quiet plus grid skip/confirm, mix-clock stamps, Source-clock mix-set, Source wait/hold, session notes.")
+            loc("Quiet plus grid skip/confirm, mix-clock stamps, Source-clock mix-set, Source wait/hold, session notes.")
         case .debug:
-            String(localized: "General plus cadence, Source window stats, CPU probe, other Source-clock GETs, Local DAC already on-rate.")
+            loc("General plus cadence, Source window stats, CPU probe, other Source-clock GETs, Local DAC already on-rate.")
         }
     }
 

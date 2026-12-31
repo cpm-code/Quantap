@@ -146,56 +146,6 @@ extension DomainTypingTests {
         #expect(!(BitExactPlayGate.mayBegin(music)))
         #expect(BitExactPlayGate.disabledReason(music) == BitExactPlayGate.reason(.musicPlaying))
     }
-
-    @Test func tapCadenceReadyFromSnapshot() {
-        let live = TapCadenceSnapshot(measuredHz: StreamFormat.cdRate, lost: false)
-        let ready = live.ready(wantHz: StreamFormat.cdRate)
-        #expect(ready.matches)
-        #expect(!(ready.lost))
-        #expect(abs((ready.measuredHz) - (StreamFormat.cdRate)) <= 0)
-        #expect(abs((ready.wantHz) - (StreamFormat.cdRate)) <= 0)
-        #expect(MixHuntReady.localDACMayUnmute(ready))
-        #expect(MixHuntReady.localDACMayUnmute(ready))
-
-        let lost = TapCadenceSnapshot(measuredHz: StreamFormat.cdRate, lost: true).ready(wantHz: StreamFormat.cdRate)
-        #expect(!(lost.matches))
-        #expect(lost.lost)
-        #expect(!(MixHuntReady.localDACMayUnmute(lost)))
-
-        let subFloor = TapCadenceSnapshot(measuredHz: 7_999, lost: false).ready(wantHz: StreamFormat.cdRate)
-        #expect(!(subFloor.matches))
-        #expect(!(MixHuntReady.localDACMayUnmute(subFloor)))
-
-        let mismatch = TapCadenceSnapshot(measuredHz: StreamFormat.dvdRate, lost: false).ready(wantHz: StreamFormat.cdRate)
-        #expect(!(mismatch.matches))
-        #expect(!(MixHuntReady.localDACMayUnmute(mismatch)))
-
-        // wantHz is sanitized — property + match use the clamped file rate.
-        let badWant = TapCadenceSnapshot(measuredHz: StreamFormat.cdRate, lost: false).ready(wantHz: 7_999)
-        #expect(abs((badWant.wantHz) - (StreamFormat.sanitizedRate(7_999))) <= 0)
-        #expect(abs((badWant.wantHz) - (StreamFormat.cdRate)) <= 0)
-        #expect(badWant.matches, "sub-floor want sanitizes to 44.1 and can match measured 44.1")
-        let badWantMiss = TapCadenceSnapshot(measuredHz: 96_000, lost: false).ready(wantHz: 7_999)
-        #expect(abs((badWantMiss.wantHz) - (StreamFormat.cdRate)) <= 0)
-        #expect(!(badWantMiss.matches))
-        let nanWant = TapCadenceSnapshot(measuredHz: 96_000, lost: false).ready(wantHz: .nan)
-        #expect(abs((nanWant.wantHz) - (StreamFormat.sanitizedRate(.nan))) <= 0)
-        #expect(abs((nanWant.wantHz) - (StreamFormat.cdRate)) <= 0)
-        #expect(!(nanWant.matches))
-
-        // Software leave-named: MixSwitchPlaybackFacts deleted — Native map.
-        let keep = MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(ready))
-        #expect(keep == .keepPlaying)
-        #expect(MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(lost)) == .holdMuted)
-        #expect(MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(ready), silent: true) == .restoreLevel)
-        #expect(MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(ready), outputLive: false, dacRendering: false) == .restampOutput)
-        #expect(Set([
-            keep,
-            MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(lost)),
-            MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(ready), silent: true),
-            MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(ready), outputLive: false, dacRendering: false),
-        ]) == Set(MixSwitchPlaybackAction.allCases))
-    }
 }
 
 extension DomainTypingTests {
@@ -215,21 +165,11 @@ extension DomainTypingTests {
         #expect(UPnPSOAPAction.parse(" extra ") == .other(" extra "))
         #expect(UPnPSOAPAction.parse("play") == .other("play"))
         #expect(UPnPSOAPAction.parse("Play").soap == "Play")
-        let queries: Set<UPnPSOAPAction> = [.browse, .search]
-        for action in UPnPSOAPAction.soapCases {
-            #expect(action.isContentDirectoryQuery == queries.contains(action), "\(action)")
-        }
-        #expect(!(UPnPSOAPAction.none.isContentDirectoryQuery))
-        #expect(!(UPnPSOAPAction.other("Browse").isContentDirectoryQuery))
-        #expect(!(UPnPSOAPAction.getSystemUpdateID.isContentDirectoryQuery))
         #expect(UPnPSOAPAction.parse("GetSearchCapabilities") == .getSearchCapabilities)
         #expect(UPnPSOAPAction.parse("GetSortCapabilities") == .getSortCapabilities)
-        #expect(!(UPnPSOAPAction.none.isSOAPWire))
-        #expect(!(UPnPSOAPAction.other("Seek").isSOAPWire))
         #expect(UPnPSOAPAction.none.wireName == nil)
         #expect(UPnPSOAPAction.other("X_Vendor").wireName == nil)
         for action in UPnPSOAPAction.soapCases {
-            #expect(action.isSOAPWire, "\(action.soap)")
             #expect(action.wireName == action.soap)
         }
         #expect(DMRTransportState.other("RECORDING").soap == "RECORDING")
@@ -240,62 +180,13 @@ extension DomainTypingTests {
         }
     }
 
-    @Test func dSPRemoteRendererMenuParseLeftoverTagsAndTypedIdentity() {
-        #expect(DSPRemoteRendererMenuSelection.parse("off") == .off)
-        for mode in DSPMultiplierMode.allCases {
-            #expect(DSPRemoteRendererMenuSelection.parse(mode.menuTag) == .mode(mode), "\(mode.menuTag)")
-            #expect(DSPRemoteRendererMenuSelection.mode(mode).tag == mode.menuTag)
-        }
-        #expect(DSPRemoteRendererMenuSelection.parse("1") == .mode(.times1))
-        #expect(DSPRemoteRendererMenuSelection.parse("3") == .mode(.auto))
-        #expect(DSPRemoteRendererMenuSelection.parse("32") == .mode(.auto))
-        #expect(DSPRemoteRendererMenuSelection.parse("-1") == .mode(.auto))
-        #expect(DSPRemoteRendererMenuSelection.parse("nope") == nil)
-        #expect(DSPRemoteRendererMenuSelection.parse("off ") == nil)
-        #expect(DSPRemoteRendererMenuSelection.parse("") == nil)
-        #expect(DSPRemoteRendererMenuSelection.off.tag == "off")
+    @Test func remoteRendererMenuSelectionIdentityAndLegalBits() {
         #expect(DSPRemoteRendererMenuSelection.off != DSPRemoteRendererMenuSelection.mode(.auto))
-    }
-
-    @Test func remoteRendererPCMMenusParseLeftoverTagsIdentityAndLegalBits() {
-        #expect(RemoteRendererPCMRateMenuSelection.parse("choose") == .choose)
-        #expect(RemoteRendererPCMRateMenuSelection.parse("44100") == .hertz(StreamFormat.cdRateHz))
-        #expect(RemoteRendererPCMRateMenuSelection.parse("44100.4") == .hertz(StreamFormat.cdRateHz))
-        #expect(RemoteRendererPCMRateMenuSelection.parse("0") == .hertz(0))
-        #expect(RemoteRendererPCMRateMenuSelection.parse("nope") == nil)
-        #expect(RemoteRendererPCMRateMenuSelection.parse("-1") == nil)
-        #expect(RemoteRendererPCMRateMenuSelection.parse("nan") == nil)
-        #expect(RemoteRendererPCMRateMenuSelection.parse("inf") == nil)
-        #expect(RemoteRendererPCMRateMenuSelection.parse("") == nil)
-        #expect(RemoteRendererPCMRateMenuSelection.parse("+96000") == .hertz(96_000))
-        #expect(RemoteRendererPCMRateMenuSelection.choose.tag == "choose")
-        #expect(RemoteRendererPCMRateMenuSelection.hertz(96_000).tag == "96000")
         #expect(RemoteRendererPCMRateMenuSelection.choose == RemoteRendererPCMRateMenuSelection.choose)
         #expect(RemoteRendererPCMRateMenuSelection.choose != RemoteRendererPCMRateMenuSelection.hertz(StreamFormat.cdRateHz))
         #expect(Set([RemoteRendererPCMRateMenuSelection.choose, .hertz(StreamFormat.cdRateHz), .hertz(StreamFormat.cdRateHz)]).count == 2)
-
         #expect(RemoteRendererPCMDepthMenuSelection.legalBits == [16, 24, 32])
-        #expect(RemoteRendererPCMDepthMenuSelection.parse("choose") == .choose)
-        #expect(RemoteRendererPCMDepthMenuSelection.parse("16") == .bits(16))
-        #expect(RemoteRendererPCMDepthMenuSelection.parse("24") == .bits(24))
-        #expect(RemoteRendererPCMDepthMenuSelection.parse("32") == .bits(32))
-        #expect(RemoteRendererPCMDepthMenuSelection.parse("20") == .bits(StreamFormat.pcmWidth(20)))
-        #expect(RemoteRendererPCMDepthMenuSelection.parse("8") == .bits(16))
-        #expect(RemoteRendererPCMDepthMenuSelection.parse("0") == .bits(16))
-        #expect(RemoteRendererPCMDepthMenuSelection.parse("-1") == nil)
-        #expect(RemoteRendererPCMDepthMenuSelection.parse("31") == .bits(24))
-        #expect(RemoteRendererPCMDepthMenuSelection.parse("33") == .bits(32))
-        #expect(RemoteRendererPCMDepthMenuSelection.parse("24.9") == nil)
-        #expect(RemoteRendererPCMDepthMenuSelection.parse("nope") == nil)
-        #expect(RemoteRendererPCMDepthMenuSelection.parse("24 ") == nil)
-        #expect(RemoteRendererPCMDepthMenuSelection.parse("") == nil)
-        #expect(RemoteRendererPCMDepthMenuSelection.choose.tag == "choose")
-        #expect(RemoteRendererPCMDepthMenuSelection.bits(24).tag == "24")
         #expect(RemoteRendererPCMDepthMenuSelection.choose != RemoteRendererPCMDepthMenuSelection.bits(16))
-        for bits in RemoteRendererPCMDepthMenuSelection.legalBits {
-            #expect(RemoteRendererPCMDepthMenuSelection.parse(String(bits)) == .bits(bits), "\(bits)")
-            #expect(RemoteRendererPCMDepthMenuSelection.bits(bits).tag == String(bits))
-        }
     }
 
     @Test func appleMusicBundleMatchesExactIDOrAppleBundleNamedMusic() {
@@ -455,17 +346,6 @@ extension QuantapMusicPlayerState {
 
 // Test-only views on C bridge exports; production calls the bridges directly.
 
-extension UPnPSOAPAction {
-    /// Spec SOAPACTION / `u:` tag. `none` / `other` are parse-only chrome.
-    var isSOAPWire: Bool {
-        quantap_soap_action_is_wire(policyCode) != 0
-    }
-
-    var isContentDirectoryQuery: Bool {
-        quantap_soap_action_is_content_directory_query(policyCode) != 0
-    }
-}
-
 extension QuantapDMRTransportState {
     var soapWire: String {
         var buf = [CChar](repeating: 0, count: 128)
@@ -484,21 +364,6 @@ extension QuantapDMRTransportState {
 
 extension AppleMusicBundle {
     static let applePrefix = "com.apple."
-}
-
-extension QuantapHTTPRearmReason {
-    var successLine: String? {
-        var buf = [CChar](repeating: 0, count: 96)
-        quantap_http_rearm_reason_success_line(Int32(rawValue), &buf, Int32(buf.count))
-        let line = QuantapCString.decode(buf)
-        return line.isEmpty ? nil : line
-    }
-}
-
-extension QuantapHTTPMethod {
-    var isSafeRead: Bool {
-        quantap_http_method_is_safe_read(kind) != 0
-    }
 }
 
 extension QuantapDLNATransportStatus {

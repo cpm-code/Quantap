@@ -81,7 +81,6 @@ extension CaptureChromeTests {
         snap.musicPlaying = true
         #expect(snap.qualityLabel == "proving")
         #expect(snap.qualityTone == .secondary)
-        #expect(snap.status == "Waiting for Source", "hold stays on card status")
         snap.huntCadence.cadenceReady = true
         #expect(snap.qualityLabel == "proving", "prove owns wait until lock")
         snap.huntCadence = .inactive

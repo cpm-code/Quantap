@@ -12,19 +12,19 @@ enum ReplayGainMode: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var displayLabel: String {
         switch self {
-        case .off: "Off (Bit-Perfect)"
-        case .auto: "Auto (Album / Track)"
-        case .album: "Album"
-        case .track: "Track"
+        case .off: loc("Off (Bit-Perfect)")
+        case .auto: loc("Auto (Album / Track)")
+        case .album: loc("Album")
+        case .track: loc("Track")
         }
     }
 
     var shortLabel: String {
         switch self {
-        case .off: "Off"
-        case .auto: "Auto"
-        case .album: "Album"
-        case .track: "Track"
+        case .off: loc("Off")
+        case .auto: loc("Auto")
+        case .album: loc("Album")
+        case .track: loc("Track")
         }
     }
 }

@@ -8,16 +8,6 @@
 #include <string.h>
 #include <thread>
 
-#include "AudioTimingAcc.hpp"
-#include "NativeTestAssert.hpp"
-#include "QuantapNow.h"
-#include "QuantapRTLog.h"
-
-#include <atomic>
-#include <stdio.h>
-#include <string.h>
-#include <thread>
-
 namespace AudioTimingTestsSupport {
 
 struct NowGuard {

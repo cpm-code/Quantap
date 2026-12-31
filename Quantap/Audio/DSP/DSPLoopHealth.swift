@@ -38,6 +38,23 @@ struct DSPLoopHealth: Equatable, Sendable {
     var limitDetectionRate: Double = 0.0
     var loudnessActive: Bool = false
     var peqDelaySamples: Int = 0
+    var limitDelaySamples: Int = 0
+
+    func eqDelaySeconds(fallbackRate: Double) -> Double {
+        let rate = tapHz >= StreamFormat.minRate ? tapHz : fallbackRate
+        guard peqDelaySamples > 0, rate >= StreamFormat.minRate else { return 0 }
+        return Double(peqDelaySamples) / rate
+    }
+
+    func limiterDelaySeconds(fallbackRate: Double) -> Double {
+        let rate = tapHz >= StreamFormat.minRate ? tapHz : fallbackRate
+        guard limitDelaySamples > 0, rate >= StreamFormat.minRate else { return 0 }
+        return Double(limitDelaySamples) / rate
+    }
+
+    func totalDelaySeconds(interpolatorSeconds: Double, fallbackRate: Double) -> Double {
+        max(0, interpolatorSeconds) + eqDelaySeconds(fallbackRate: fallbackRate) + limiterDelaySeconds(fallbackRate: fallbackRate)
+    }
 
     var pressure: Bool {
         quantap_dsp_loop_pressure_is_pressed(
@@ -78,6 +95,7 @@ struct DSPLoopHealth: Equatable, Sendable {
             && overBudgetBlocks == other.overBudgetBlocks
             && loudnessActive == other.loudnessActive
             && peqDelaySamples == other.peqDelaySamples
+            && limitDelaySamples == other.limitDelaySamples
             && limitOversampling == other.limitOversampling
             && Int((limitGain * 100).rounded()) == Int((other.limitGain * 100).rounded())
     }
@@ -142,6 +160,7 @@ struct DSPLoopHealth: Equatable, Sendable {
         limitDetectionRate = chrome.limitDetectionRate
         loudnessActive = chrome.loudnessActive != 0
         peqDelaySamples = Int(chrome.peqDelaySamples)
+        limitDelaySamples = Int(chrome.limitDelaySamples)
     }
 
     var overloadLabel: String {
@@ -154,22 +173,7 @@ struct DSPLoopHealth: Equatable, Sendable {
 }
 
 enum DSPLoopLoadWarn {
-    static var fireAt: Double {
-        quantap_dsp_loop_load_warn_fire_at()
-    }
-
     static func liveUsage(totalNs: UInt64, holdNs: UInt64, budgetNs: Double) -> Double {
         quantap_dsp_loop_load_warn_live_usage(totalNs, holdNs, budgetNs)
-    }
-
-    static func nextWarnState(
-        usageEMA: Double,
-        blocks: UInt64,
-        warned: Bool
-    ) -> (fire: Bool, warned: Bool) {
-        var fire: Int32 = 0
-        var outWarned: Int32 = 0
-        quantap_dsp_loop_load_warn_next_state(usageEMA, blocks, warned ? Int32(1) : Int32(0), &fire, &outWarned)
-        return (fire != 0, outWarned != 0)
     }
 }

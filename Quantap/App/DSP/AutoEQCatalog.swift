@@ -8,7 +8,7 @@ enum AutoEQCatalog {
         string: "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/"
     )!
     static let repoURL = URL(string: "https://github.com/jaakkopasanen/AutoEq")!
-    static let blurb = "AutoEq is an open, MIT-licensed catalog of 127-band headphone Graphic EQ curves."
+    static let blurb = loc("AutoEq is an open, MIT-licensed catalogue of 127-band headphone Graphic EQ curves.")
 
     enum ParseError: Error, Sendable {
         case empty

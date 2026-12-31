@@ -419,22 +419,16 @@ extension SessionDomainControllersTests {
         _ = outer
     }
 
-    @Test func hostPipeRunOnMainAndAsync() async {
-        // On main thread, both run inline on @MainActor.
-        let syncResult = hostPipeRunOnMain { 42 }
-        #expect(syncResult == 42)
-
-        var asyncRanInline = false
+    @Test func hostPipeRunOnMainAsyncRunsInlineOnMainAndNonBlockingOffMain() async {
+        var ranInline = false
         hostPipeRunOnMainAsync {
-            asyncRanInline = Thread.isMainThread
+            ranInline = Thread.isMainThread
         }
-        #expect(asyncRanInline)
+        #expect(ranInline)
 
-        // From a background queue, hostPipeRunOnMain returns synchronously and hostPipeRunOnMainAsync runs without blocking.
         let exp = testingExpectation(description: "off-main async")
         DispatchQueue.global().async {
-            let bgSync = hostPipeRunOnMain { Thread.isMainThread }
-            #expect(bgSync)
+            #expect(!Thread.isMainThread)
             hostPipeRunOnMainAsync {
                 #expect(Thread.isMainThread)
                 exp.fulfill()

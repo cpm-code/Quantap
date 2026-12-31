@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 
+#include "DSPToneCurveBridge.h"
 #include "LivePipelineBridge.h"
 #include "SpectrumFFTRing.h"
 #include "USBPhysicalFormatBridge.h"
@@ -55,13 +56,8 @@ typedef struct QuantapSourceToSinkSourceChrome {
     int32_t ioBufferFrames;
     uint64_t ioCallbacks;
     int32_t ingestOn;
-    double probeUs;
     double gridUs;
     double huntUs;
-    double packUs;
-    double convertUs;
-    double stereoPackUs;
-    double writeUs;
     int32_t silence;
     uint64_t tapDrops;
     double cadenceMeasuredHz;
@@ -93,6 +89,7 @@ typedef struct QuantapSourceToSinkDSPChrome {
     double limitDetectionRate;
     int32_t loudnessActive;
     int32_t peqDelaySamples;
+    int32_t limitDelaySamples;
     int32_t laneHold;
     int32_t laneCompare;
     int32_t compareReady;
@@ -217,8 +214,8 @@ void quantap_source_to_sink_stage_dsp_kernel(
     const QuantapLivePipelineKernelSnap* _Nullable kernel,
     QuantapSourceToSinkLiveRun live);
 
-void quantap_source_to_sink_stage_tone(const QuantapToneBlob* _Nullable blob, double designHz);
-void quantap_source_to_sink_stage_compare_tone(const QuantapToneBlob* _Nullable blob, double designHz);
+void quantap_source_to_sink_stage_tone_spec(int32_t isCompare, const QuantapToneSpec* _Nullable spec);
+void quantap_source_to_sink_stage_track_pre_gain(double activeDb, int32_t hasNext, double nextDb);
 
 double quantap_source_to_sink_tone_rate(int32_t* _Nullable stale);
 

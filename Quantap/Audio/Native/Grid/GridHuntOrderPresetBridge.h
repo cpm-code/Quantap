@@ -16,7 +16,6 @@ enum {
 };
 
 void quantap_grid_hunt_order_preset_title(int32_t code, char* buf, int32_t cap);
-void quantap_grid_hunt_order_preset_help(int32_t code, char* buf, int32_t cap);
 
 /// Writes canonical Hz for a fixed preset. Returns count, or 0 for custom.
 int32_t quantap_grid_hunt_order_preset_rates(int32_t code, double* out, int32_t cap);

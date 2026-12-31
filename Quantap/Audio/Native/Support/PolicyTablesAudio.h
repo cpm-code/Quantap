@@ -109,7 +109,6 @@ int quantap_dsp_enable_block(int pointless, int capsUnresolved);
 /// The enable gate never blocks while this holds, so a saved DSP On is not clamped before caps land.
 int quantap_dsp_caps_unresolved(int isUnknown, int ratesEmpty, int noSharedModes);
 int quantap_dsp_last_stage_dither(int multiplier);
-int quantap_dsp_diagnostic_hold_stride(void);
 
 int64_t quantap_fnv1a64(const uint8_t* _Nullable bytes, int count);
 

@@ -47,7 +47,7 @@ enum DSDPCMLowPass: Int, Codable, CaseIterable, Identifiable, Sendable {
 
     var displayLabel: String {
         switch self {
-        case .auto: "Auto (32 / 45 kHz)"
+        case .auto: loc("Auto (32 / 45 kHz)")
         case .khz24: "24 kHz"
         case .khz30: "30 kHz"
         case .khz50: "50 kHz"
@@ -57,7 +57,7 @@ enum DSDPCMLowPass: Int, Codable, CaseIterable, Identifiable, Sendable {
 
     var shortLabel: String {
         switch self {
-        case .auto: "Auto"
+        case .auto: loc("Auto")
         case .khz24: "24 kHz"
         case .khz30: "30 kHz"
         case .khz50: "50 kHz"
@@ -106,15 +106,15 @@ enum DSDPCMFilterPhase: Int, Codable, CaseIterable, Identifiable, Sendable {
 
     var displayLabel: String {
         switch self {
-        case .linear: "Linear-phase"
-        case .minimum: "Minimum-phase"
+        case .linear: loc("Linear-phase")
+        case .minimum: loc("Minimum-phase")
         }
     }
 
     var shortLabel: String {
         switch self {
-        case .linear: "Linear"
-        case .minimum: "Min"
+        case .linear: loc("Linear")
+        case .minimum: loc("Min")
         }
     }
 

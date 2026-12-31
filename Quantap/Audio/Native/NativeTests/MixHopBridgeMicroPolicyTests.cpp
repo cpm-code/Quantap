@@ -12,9 +12,6 @@ void testPresetTitlesHelpAndRates() {
     quantap_grid_hunt_order_preset_title(
         quantapGridHuntOrderProduction, buf, int32_t(sizeof(buf)));
     QUANTAP_NATIVE_EXPECT(std::strstr(buf, "Production") != nullptr);
-    quantap_grid_hunt_order_preset_help(
-        quantapGridHuntOrderCustom, buf, int32_t(sizeof(buf)));
-    QUANTAP_NATIVE_EXPECT(std::strstr(buf, "Reorder the six hunt rates") != nullptr);
 
     double rates[6];
     QUANTAP_NATIVE_EXPECT_EQ(

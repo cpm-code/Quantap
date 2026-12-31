@@ -11,12 +11,6 @@
 
 namespace {
 
-int hogExclusive(int localMode) {
-    return (localMode == quantapLocalMonitorLocalDAC || localMode == quantapLocalMonitorLocalRenderer)
-               ? 1
-               : 0;
-}
-
 int needsFanout(int localMode, int remoteSelected) {
     return (remoteSelected != 0 && localMode == quantapLocalMonitorLocalDAC) ? 1 : 0;
 }
@@ -68,14 +62,6 @@ int detailKind(
 
 extern "C" {
 
-int quantap_output_policy_hog_exclusive(int localMode) {
-    return hogExclusive(localMode);
-}
-
-int quantap_output_policy_may_combine_local_dac_and_local_renderer(void) {
-    return 0;
-}
-
 int quantap_output_policy_can_start_tap(
     int rendererReady,
     int selectedMonitor,
@@ -102,28 +88,6 @@ int quantap_output_policy_can_start_tap(
 
 int quantap_output_policy_needs_fanout(int localMode, int remoteSelected) {
     return needsFanout(localMode, remoteSelected);
-}
-
-int quantap_output_policy_hog_released(int fromMode, int toMode) {
-    return (hogExclusive(fromMode) != 0 && hogExclusive(toMode) == 0) ? 1 : 0;
-}
-
-int quantap_output_policy_fanout_starts(
-    int fromLocalMode, int fromRemote, int toLocalMode, int toRemote) {
-    return (needsFanout(fromLocalMode, fromRemote) == 0 && needsFanout(toLocalMode, toRemote) != 0)
-               ? 1
-               : 0;
-}
-
-int quantap_output_policy_fanout_stops(
-    int fromLocalMode, int fromRemote, int toLocalMode, int toRemote) {
-    return (needsFanout(fromLocalMode, fromRemote) != 0 && needsFanout(toLocalMode, toRemote) == 0)
-               ? 1
-               : 0;
-}
-
-int quantap_output_policy_default_volume_is_software(void) {
-    return 1;
 }
 
 QuantapOutputRouterPlan quantap_output_policy_router(

@@ -3,37 +3,37 @@ import Foundation
 import SwiftUI
 
 enum QuantapAbout {
-    static let copyrightLine = String(localized: "Copyright \u{00A9} 2026 cpm-code.")
-    static let licenseSummary = String(localized: "Quantap is free software under the GNU General Public License v3.")
-    static let licenseLinkLabel = String(localized: "GPLv3 Terms")
+    static let copyrightLine = loc("Copyright \u{00A9} 2026 cpm-code.")
+    static let licenseSummary = loc("Quantap is free software under the GNU General Public License v3.")
+    static let licenseLinkLabel = loc("GPLv3 Terms")
     static let licenseFallbackURL = URL(string: "https://www.gnu.org/licenses/gpl-3.0.html")!
-    static let buyMeACoffeeLinkLabel = String(localized: "Buy Me a Coffee")
+    static let buyMeACoffeeLinkLabel = loc("Buy Me a Coffee")
     static let buyMeACoffeeURL = URL(string: "https://buymeacoffee.com/cpm.code")!
     static let buyMeACoffeeImageName = "BuyMeACoffeeButton"
-    static let opraCreditLine = String(localized: "Headphone profiles via OPRA (CC BY-SA 4.0)")
-    static let opraLinkLabel = String(localized: "OPRA")
-    static let opraLicenseLabel = String(localized: "CC BY-SA 4.0")
+    static let opraCreditLine = loc("Headphone profiles via OPRA (CC BY-SA 4.0)")
+    static let opraLinkLabel = loc("OPRA")
+    static let opraLicenseLabel = loc("CC BY-SA 4.0")
     static let opraRepoURL = URL(string: "https://github.com/opra-project/OPRA")!
-    static let autoEQCreditLine = String(localized: "Headphone Graphic EQ via AutoEq (MIT)")
-    static let autoEQLinkLabel = String(localized: "AutoEq")
-    static let autoEQLicenseLabel = String(localized: "MIT")
+    static let autoEQCreditLine = loc("Headphone Graphic EQ via AutoEq (MIT)")
+    static let autoEQLinkLabel = loc("AutoEq")
+    static let autoEQLicenseLabel = loc("MIT")
     static let autoEQRepoURL = URL(string: "https://github.com/jaakkopasanen/AutoEq")!
-    static let drFlacCreditLine = String(localized: "FLAC decoding via dr_flac (MIT-0 / Public Domain)")
-    static let drFlacLinkLabel = String(localized: "dr_flac")
-    static let drFlacLicenseLabel = String(localized: "MIT-0 / Public Domain")
+    static let drFlacCreditLine = loc("FLAC decoding via dr_flac (MIT-0 / Public Domain)")
+    static let drFlacLinkLabel = loc("dr_flac")
+    static let drFlacLicenseLabel = loc("MIT-0 / Public Domain")
     static let drFlacRepoURL = URL(string: "https://github.com/mackron/dr_libs")!
-    static let acknowledgementsLabel = String(localized: "Acknowledgements\u{2026}")
-    static let unreadableNote = String(localized: "Version could not be read from the app.")
+    static let acknowledgementsLabel = loc("Acknowledgements\u{2026}")
+    static let unreadableNote = loc("Version could not be read from the app.")
     static let textEditBundleID = "com.apple.TextEdit"
     static let bundledLicenseName = "LICENSE"
-    static let aboutWindowTitle = String(localized: "About Quantap")
+    static let aboutWindowTitle = loc("About Quantap")
     static let aboutWindowIdentifier = "quantap.about"
 
     static func versionLine(_ version: QuantapVersion?) -> String {
-        guard let version else { return String(localized: "Version unreadable") }
+        guard let version else { return loc("Version unreadable") }
         let build = version.aboutBuildLine
-        guard !build.isEmpty else { return String(localized: "Version \(version.markedVersion)") }
-        return String(localized: "Version \(version.markedVersion) (\(build))")
+        guard !build.isEmpty else { return loc("Version \(version.markedVersion)") }
+        return loc("Version \(version.markedVersion) (\(build))")
     }
 
     static var copyrightParagraph: String {
@@ -123,10 +123,10 @@ enum QuantapAbout {
 
     static func acknowledgements(bundle: Bundle = .main) -> [Link] {
         [
-            Link(title: licenseLinkLabel, detail: String(localized: "Quantap license"), url: licenseCreditsLinkURL(bundle: bundle)),
-            Link(title: opraLinkLabel, detail: String(localized: "Headphone profiles, \(opraLicenseLabel)"), url: opraRepoURL),
-            Link(title: autoEQLinkLabel, detail: String(localized: "Headphone Graphic EQ by Jaakko Pasanen, \(autoEQLicenseLabel)"), url: autoEQRepoURL),
-            Link(title: drFlacLinkLabel, detail: String(localized: "FLAC decoder by David Reid, \(drFlacLicenseLabel)"), url: drFlacRepoURL),
+            Link(title: licenseLinkLabel, detail: loc("Quantap license"), url: licenseCreditsLinkURL(bundle: bundle)),
+            Link(title: opraLinkLabel, detail: loc("Headphone profiles, \(opraLicenseLabel)"), url: opraRepoURL),
+            Link(title: autoEQLinkLabel, detail: loc("Headphone Graphic EQ by Jaakko Pasanen, \(autoEQLicenseLabel)"), url: autoEQRepoURL),
+            Link(title: drFlacLinkLabel, detail: loc("FLAC decoder by David Reid, \(drFlacLicenseLabel)"), url: drFlacRepoURL),
         ]
     }
 

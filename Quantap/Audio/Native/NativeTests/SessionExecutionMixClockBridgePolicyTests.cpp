@@ -23,14 +23,11 @@ struct PeelRunCtx {
     }
 };
 
-#include "GridHuntMixExecutionBridge.h"
 #include "GridProveApplyExecutionBridge.h"
 #include "HardLeaveCommitExecution.h"
 #include "SessionOrchestrationState.h"
 #include "HostHuntPackCallbacks.h"
 #include "HuntPackRebuildBridge.h"
-#include "SessionExecutionRunContext.h"
-#include "SessionExecutionControlState.h"
 #include "SessionExecutionPlayPath.h"
 #include "TapPath.h"
 #include "TrackRateNotify.h"
@@ -106,10 +103,7 @@ void testHALMixClockWriteUsesBoundControlWhenSourceToSink() {
     QuantapControl* control = quantap_control_create(
         quantapControlModeManual, quantapControlClockVirtual);
     quantap_control_bind_session_execution(control);
-    QuantapMixClockWriteExecutionPlan plan{};
-    quantap_write_mix_clock_execution_plan(
-        quantapMixAuthorityGridHunt, &plan);
-    QUANTAP_NATIVE_EXPECT_EQ(plan.maySetAuthority, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_clock_authority_may_set(quantapMixAuthorityGridHunt), 1);
     QuantapSessionExecutionRunContext ctx{};
     ctx.mixWriteRate = kPCMRate48000;
     ctx.mixWriteAuthorityCode = quantapMixAuthorityNone;

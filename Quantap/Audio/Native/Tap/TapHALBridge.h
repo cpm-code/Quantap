@@ -92,14 +92,6 @@ int quantap_tap_format_write_may_set(int tapMinted, int ioStartArmed);
 int quantap_tap_io_start_gate_may_arm(int ioStartArmed);
 
 enum {
-    quantapTapTeardownCallerWorker = 0,
-    quantapTapTeardownCallerTerminate = 1
-};
-
-/// Worker teardown runs on HAL worker; terminate teardown runs on caller so quit never deadlocks.
-int quantap_tap_teardown_admits(int caller, int onHALWorker);
-
-enum {
     quantapTapClockPhaseCreate = 0,
     quantapTapClockPhasePreStart = 1,
     quantapTapClockPhaseStarted = 2,

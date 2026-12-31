@@ -361,6 +361,9 @@ void quantap_host_prefs_write_int(void* ctx, const char* key, int32_t value) {
 
 void quantap_host_set_text(void* ctx, int32_t slot, const char* text) {
     const QuantapHostPipeCommitCallbacks cb = loadCallbacks();
+    if (cb.sessionHostBound != 0 && slot == quantapHostTextRebuildReason && text != nullptr) {
+        quantap_host_pipe_publish_rebuild_reason(text);
+    }
     if (cb.setText != nullptr && text != nullptr) {
         cb.setText(ctx, slot, text);
     }

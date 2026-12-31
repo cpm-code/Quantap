@@ -239,50 +239,6 @@ extension DACIntegerFill {
     }
 }
 
-extension DACIOPhaseMachine {
-    static func clock(
-        _ phase: DACIOPhase,
-        target: Double,
-        want: Double,
-        matched: Bool = false,
-        downstream: Downstream = .present,
-        mixHz: Double = 0,
-        finalHz: Double = 0
-    ) -> ClockDecision {
-        clockDecision(
-            phase: phase,
-            targetHz: target,
-            wantHz: want,
-            alreadyMatched: matched,
-            downstream: downstream,
-            mixHz: mixHz,
-            finalHz: finalHz
-        )
-    }
-
-    static func mayEgress(
-        _ phase: DACIOPhase,
-        target: Double,
-        want: Double,
-        clockMatched: Bool = true,
-        clientMatched: Bool = true,
-        downstream: Downstream = .present,
-        mixHz: Double = 0,
-        finalHz: Double = 0
-    ) -> Bool {
-        mayProgramEgress(
-            phase: phase,
-            targetHz: target,
-            wantHz: want,
-            clockMatched: clockMatched,
-            clientRateMatched: clientMatched,
-            downstream: downstream,
-            mixHz: mixHz,
-            finalHz: finalHz
-        )
-    }
-}
-
 extension DSPABCompare {
     static func verdictShort(
         _ target: DSPABCompareTarget,
@@ -377,28 +333,6 @@ extension CaptureChrome {
     }
 }
 
-extension MixSwitchPlaybackAction {
-    static func from(
-        unmute: Bool = false,
-        packMatch: Bool = true,
-        outputLive: Bool = true,
-        pipeMatch: Bool = true,
-        clockMatch: Bool = true,
-        dacRendering: Bool = true,
-        silent: Bool = false
-    ) -> MixSwitchPlaybackAction {
-        fromNative(
-            mayUnmute: unmute,
-            packMatches: packMatch,
-            outputLive: outputLive,
-            pipeMatches: pipeMatch,
-            clockMatches: clockMatch,
-            dacRendering: dacRendering,
-            digitallySilent: silent
-        )
-    }
-}
-
 extension TapLifecycleStartChrome {
     static func mintStatus(
         _ current: String,
@@ -416,18 +350,6 @@ extension TapLifecycleStartChrome {
             canStart: canStart,
             rendererName: renderer
         )
-    }
-}
-
-extension DSPLoopAttach {
-    static func mustAdopt(
-        dsp: Bool = true,
-        tapHz: Double = 44_100,
-        ringHz: Double = 44_100,
-        liveL: Int = 4,
-        wantL: Int = 4
-    ) -> Bool {
-        mustAdoptTapClock(dspEnabled: dsp, tapHz: tapHz, ringHz: ringHz, liveMultiplier: liveL, wantMultiplier: wantL)
     }
 }
 

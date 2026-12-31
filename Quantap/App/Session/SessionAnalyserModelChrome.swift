@@ -61,6 +61,7 @@ extension SessionAnalyserModel {
             SessionExecutionControl.active.onMainNudge = { [weak self] in
                 self?.session?.applyPendingHostPipePerforms()
                 self?.session?.paintSourceToSinkSourceChrome()
+                self?.session?.playbackEngine.pollActiveSource()
             }
         }
         let displayLive = updateDisplayTimerCadence()
@@ -279,7 +280,6 @@ extension SessionAnalyserModel {
             showsDAC: session.showsDAC
         )
         session.setIfChanged(\.telemetry.diagnosticsHeaderBadge, nextHeaderBadge)
-        session.restageSourceToSinkHearingToneIfStale()
         if case .running(let running) = session.captureModel.captureState {
             session.setIfChanged(\.tapIOFormat, session.tapIOFormat ?? running)
         }

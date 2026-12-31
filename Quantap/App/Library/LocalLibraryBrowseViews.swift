@@ -97,9 +97,13 @@ private struct LocalLibraryAlbumCard: View {
                             .background(Color.secondary.opacity(0.12), in: Capsule())
                     }
                     if album.trackCount > 0 {
-                        Text("\(album.trackCount) \(album.trackCount == 1 ? "track" : "tracks")")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                        Text(
+                            album.trackCount == 1
+                                ? loc("1 track")
+                                : loc("\(album.trackCount) tracks")
+                        )
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
                     }
                 }
                 .padding(.top, 1)
@@ -149,7 +153,13 @@ struct LocalLibraryArtistListView: View {
                     Text(artist.artist)
                         .font(.body.weight(.medium))
                         .lineLimit(1)
-                    Text("\(artist.albumCount) \(artist.albumCount == 1 ? "album" : "albums") · \(artist.trackCount) \(artist.trackCount == 1 ? "track" : "tracks")")
+                    let albumText = artist.albumCount == 1
+                        ? loc("1 album")
+                        : loc("\(artist.albumCount) albums")
+                    let trackText = artist.trackCount == 1
+                        ? loc("1 track")
+                        : loc("\(artist.trackCount) tracks")
+                    Text("\(albumText) · \(trackText)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -182,7 +192,7 @@ struct LocalLibraryHiResHeaderView: View {
             Text("Hi-Res")
                 .font(.caption.weight(.semibold))
             HStack(spacing: 4) {
-                filterButton(label: "All", codec: nil)
+                filterButton(label: loc("All"), codec: nil)
                 ForEach(Self.codecs, id: \.self) { codec in
                     filterButton(label: codec, codec: codec)
                 }

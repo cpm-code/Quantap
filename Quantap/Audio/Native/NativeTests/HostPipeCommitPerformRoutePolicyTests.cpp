@@ -11,8 +11,16 @@
 #include "PipeModeExecApply.h"
 #include "PipeModeHopSession.h"
 #include "PipeMuteSwitchSession.h"
+#include "GridHuntInternal.hpp"
 #include "PipeReadyHandoffSession.h"
 #include "NativeTestAssert.hpp"
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstring>
+#include <mutex>
+#include <thread>
 
 namespace {
 
@@ -358,6 +366,214 @@ void testPublishedHostSampleFillsPrepareMuteAndReady() {
         quantap_host_pipe_sample_from_published(nullptr, quantapHostSamplePipeCommit, &pipe), 0);
 }
 
+void testPublishedOffMainRebuildReasonEgressAndCancel() {
+    QuantapPackedPipeRebuildSampleBindIn packed{};
+    packed.reason = "initial";
+    packed.targetShortLabel = "96k/24";
+    packed.targetRate = 96'000.0;
+    packed.minRate = 44'100.0;
+    quantap_host_pipe_publish_packed_rebuild(&packed);
+
+    QuantapHostPipePipeCommitFacts commit{};
+    commit.onHz = 96'000.0;
+    commit.onBits = 24;
+    commit.onChannels = 2;
+    commit.formatHz = 96'000.0;
+    commit.formatBits = 24;
+    commit.formatChannels = 2;
+    commit.httpHz = 96'000.0;
+    commit.httpBits = 24;
+    commit.httpChannels = 2;
+    commit.minRate = 44'100.0;
+    quantap_host_pipe_publish_pipe_commit(&commit);
+
+    QuantapDSPTapClockAdoptSampleLiveIn tap{};
+    tap.sessionOn = 1;
+    tap.cancelled = 0;
+    tap.tapHz = 48'000.0;
+    quantap_host_pipe_publish_tap_clock(&tap);
+
+    int swiftSampleCalls = 0;
+    QuantapHostPipeCommitCallbacks cb{};
+    cb.sessionHostBound = 1;
+    cb.sample = [](void* ctx, int32_t, void*) {
+        ++(*static_cast<int*>(ctx));
+    };
+    quantap_host_pipe_commit_callbacks_register(&cb);
+
+    QuantapPackedPipeRebuildSession rebuildSession{};
+    QuantapPipeCommitSession pipeSession{};
+    pipeSession.kind = quantapPipeCommitKindOn;
+    pipeSession.phase = 1;
+    pipeSession.op = quantapPipeCommitHostRequestEgress;
+    QuantapDSPTapClockAdoptSession tapWaitSession{};
+    tapWaitSession.op = quantapDSPTapClockAdoptHostWait;
+    QuantapDSPTapClockAdoptSession tapSampleSession{};
+    tapSampleSession.op = quantapDSPTapClockAdoptHostSample;
+
+    quantap_host_post_lock_cancel_set(1);
+    std::thread worker([&] {
+        quantap_host_set_text(&swiftSampleCalls, quantapHostTextRebuildReason, "off-main reason");
+        quantap_host_sample(&swiftSampleCalls, quantapHostSamplePackedRebuild, &rebuildSession);
+
+        // Egress writeback must work even when egressLive == 0 and survive a Main republish with egressPlayHz == 0.
+        QuantapEgressSession egressOut{};
+        egressOut.wantHz = 96'000.0;
+        egressOut.playHz = 192'000.0;
+        quantap_host_sample(&swiftSampleCalls, quantapHostSampleEgress, &egressOut);
+        quantap_host_pipe_publish_pipe_commit(&commit);
+        quantap_host_sample(&swiftSampleCalls, quantapHostSamplePipeCommit, &pipeSession);
+
+        quantap_host_sample(&swiftSampleCalls, quantapHostSampleDSPTapClockAdopt, &tapWaitSession);
+        quantap_host_sample(&swiftSampleCalls, quantapHostSampleDSPTapClockAdopt, &tapSampleSession);
+    });
+    worker.join();
+    quantap_host_post_lock_cancel_set(0);
+
+    QUANTAP_NATIVE_EXPECT_EQ(swiftSampleCalls, 0);
+    QUANTAP_NATIVE_EXPECT(std::strcmp(rebuildSession.reason, "off-main reason") == 0);
+    QUANTAP_NATIVE_EXPECT(pipeSession.stampedLogHz == 192'000.0);
+    QUANTAP_NATIVE_EXPECT_EQ(tapWaitSession.cancelled, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(tapSampleSession.cancelled, 1);
+
+    // Unbound mock setText must not mutate published packedReason.
+    cb.sessionHostBound = 0;
+    quantap_host_pipe_commit_callbacks_register(&cb);
+    quantap_host_set_text(&swiftSampleCalls, quantapHostTextRebuildReason, "unbound reason");
+    QuantapPackedPipeRebuildSession afterUnbound{};
+    QUANTAP_NATIVE_EXPECT_EQ(
+        quantap_host_pipe_sample_from_published(nullptr, quantapHostSamplePackedRebuild, &afterUnbound), 1);
+    QUANTAP_NATIVE_EXPECT(std::strcmp(afterUnbound.reason, "off-main reason") == 0);
+
+    quantap_host_pipe_publish_tap_clock(nullptr);
+    quantap_host_pipe_publish_pipe_commit(nullptr);
+    quantap_host_pipe_publish_egress(nullptr);
+    quantap_host_pipe_publish_packed_rebuild(nullptr);
+    quantap_host_pipe_commit_callbacks_register(nullptr);
+}
+
+void testOffMainTapClockCancelAndConcurrentPublishRace() {
+    QuantapPackedPipeRebuildSampleBindIn packed{};
+    packed.reason = "race";
+    packed.targetShortLabel = "96k/24";
+    packed.targetRate = 96'000.0;
+    packed.minRate = 44'100.0;
+    quantap_host_pipe_publish_packed_rebuild(&packed);
+
+    QuantapHostPipePipeCommitFacts commit{};
+    commit.onHz = 96'000.0;
+    commit.onBits = 24;
+    commit.onChannels = 2;
+    commit.formatHz = 96'000.0;
+    commit.formatBits = 24;
+    commit.formatChannels = 2;
+    commit.httpHz = 96'000.0;
+    commit.httpBits = 24;
+    commit.httpChannels = 2;
+    commit.minRate = 44'100.0;
+    quantap_host_pipe_publish_pipe_commit(&commit);
+
+    QuantapDSPTapClockAdoptSampleLiveIn tap{};
+    tap.sessionOn = 1;
+    tap.cancelled = 0;
+    tap.tapHz = 96'000.0;
+    tap.ringHz = 48'000.0;
+    tap.liveMultiplier = 2;
+    tap.wantMultiplier = 2;
+    quantap_host_pipe_publish_tap_clock(&tap);
+
+    struct Gate {
+        std::mutex mu;
+        std::condition_variable cv;
+        bool inReconfigure = false;
+        bool releaseReconfigure = false;
+        std::atomic<int> sampleCalls{0};
+    };
+    static Gate* gGate = nullptr;
+    Gate gate;
+    gGate = &gate;
+
+    QuantapHostPipeCommitCallbacks cb{};
+    cb.sessionHostBound = 1;
+    cb.sample = [](void*, int32_t, void*) {
+        if (gGate != nullptr) {
+            gGate->sampleCalls.fetch_add(1, std::memory_order_relaxed);
+        }
+    };
+    cb.runReconfigure = [](void*) {
+        if (gGate == nullptr) {
+            return;
+        }
+        std::unique_lock<std::mutex> lock(gGate->mu);
+        gGate->inReconfigure = true;
+        gGate->cv.notify_all();
+        gGate->cv.wait(lock, [] { return gGate->releaseReconfigure; });
+    };
+    quantap_host_pipe_commit_callbacks_register(&cb);
+
+    // Concurrent Main publish vs off-main rebuild/pipe-commit sampling under TSan.
+    std::atomic<bool> stopPublish{false};
+    std::thread offMainFlows([&] {
+        for (int i = 0; i < 40; ++i) {
+            quantap_host_set_text(&gate, quantapHostTextRebuildReason, i % 2 == 0 ? "a" : "b");
+            QuantapPackedPipeRebuildSession r{};
+            quantap_host_sample(&gate, quantapHostSamplePackedRebuild, &r);
+            QuantapEgressSession e{};
+            e.wantHz = 96'000.0;
+            e.playHz = 96'000.0;
+            quantap_host_sample(&gate, quantapHostSampleEgress, &e);
+            QuantapPipeCommitSession p{};
+            p.kind = quantapPipeCommitKindOn;
+            p.phase = 1;
+            p.op = quantapPipeCommitHostRequestEgress;
+            quantap_host_sample(&gate, quantapHostSamplePipeCommit, &p);
+        }
+        stopPublish.store(true, std::memory_order_release);
+    });
+    while (!stopPublish.load(std::memory_order_acquire)) {
+        quantap_host_pipe_publish_packed_rebuild(&packed);
+        quantap_host_pipe_publish_pipe_commit(&commit);
+        quantap_host_pipe_publish_tap_clock(&tap);
+    }
+    offMainFlows.join();
+
+    // Verify quantap_dsp_tap_clock_adopt_flow exits its wait loop when post-lock cancel fires while inFlight == 1.
+    storeAudioLockedBits(24);
+    quantap_host_post_lock_cancel_set(0);
+    std::thread holder([&] {
+        quantap_dsp_tap_clock_adopt_flow(&gate);
+    });
+    {
+        std::unique_lock<std::mutex> lock(gate.mu);
+        gate.cv.wait_for(lock, std::chrono::seconds(2), [&] { return gate.inReconfigure; });
+    }
+    const bool heldInFlight = gate.inReconfigure && quantap_dsp_tap_clock_is_in_flight() != 0;
+    QUANTAP_NATIVE_EXPECT(heldInFlight);
+    if (heldInFlight) {
+        quantap_host_post_lock_cancel_set(1);
+        std::thread waiter([&] {
+            quantap_dsp_tap_clock_adopt_flow(&gate);
+        });
+        waiter.join();
+        quantap_host_post_lock_cancel_set(0);
+    }
+    {
+        std::lock_guard<std::mutex> lock(gate.mu);
+        gate.releaseReconfigure = true;
+    }
+    gate.cv.notify_all();
+    holder.join();
+    storeAudioLockedBits(0);
+    quantap_host_pipe_drain_pending_performs();
+
+    QUANTAP_NATIVE_EXPECT_EQ(gate.sampleCalls.load(std::memory_order_acquire), 0);
+    gGate = nullptr;
+    quantap_host_pipe_publish_tap_clock(nullptr);
+    quantap_host_pipe_publish_pipe_commit(nullptr);
+    quantap_host_pipe_publish_packed_rebuild(nullptr);
+    quantap_host_pipe_commit_callbacks_register(nullptr);
+}
+
 void testHostPerformRangesDoNotOverlap() {
     const int32_t probeIds[] = {101, 110, 190, 886, 899, 900, 906, 918, 922};
     for (int32_t action : probeIds) {
@@ -384,5 +600,7 @@ QUANTAP_NATIVE_TEST_VOID(HostPipeCommitPerformRoutePolicyTests) {
     testPublishedMultiplierSampleKeepsTakenMusic();
     testPublishedHostSampleFillsRestoreFacts();
     testPublishedHostSampleFillsPrepareMuteAndReady();
+    testPublishedOffMainRebuildReasonEgressAndCancel();
+    testOffMainTapClockCancelAndConcurrentPublishRace();
     testHostPerformRangesDoNotOverlap();
 }

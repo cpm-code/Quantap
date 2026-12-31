@@ -1,4 +1,3 @@
-#include "CaptureChromePresentationBridge.h"
 #include "DSPExplainerPresentationInternal.hpp"
 #include "FileDecodeEncodeBridge.h"
 #include "HTTPServeBridge.h"
@@ -100,15 +99,6 @@ void testFileDecodeEncodeBoundsAndDataBeforeFmtWAV() {
 }
 
 void testBridgeNullNegativeCapAndNonFiniteGuards() {
-    char canary[16];
-    std::memset(canary, 0x5A, sizeof(canary));
-
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_capture_tap_trace_line_failed(0, "boom", nullptr, 32), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_capture_tap_trace_line_failed(0, "boom", canary, -4), 0);
-    for (unsigned char b : canary) {
-        QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(b), 0x5A);
-    }
-
     double levels[64]{};
     QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_metering_grid_levels(-1e308, 1e308, 1.0, levels, 64), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_spectrum_metering_grid_levels(NAN, 0.0, 12.0, levels, 64), 0);

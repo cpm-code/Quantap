@@ -107,6 +107,7 @@ typedef struct QuantapDSPChrome {
     double limitDetectionRate;
     int32_t loudnessActive;
     int32_t peqDelaySamples;
+    int32_t limitDelaySamples;
     double tapRate;
     double pipeRate;
     uint64_t tapFrames;

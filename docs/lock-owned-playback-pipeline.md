@@ -25,7 +25,7 @@ PLAY @ lock
 | **Early exit** | Enough consecutive good IOProcs to Release while in-band | **clean** dial in same struct (≤ N; `testCleanLockCannotExceedScrub`) |
 | **Hold masks** | Cadence/flutter/hop: do not credit off or since | C++ `quantap_grid_hunt_allowance_compute_holds` |
 
-**Play lead:** `quantap_play_hold_samples` ≥ N×2048 + one source block so the listener stays behind PROVE + commit cut (`PolicyTablesHuntPreroll.cpp`). That block is the hunt fade-out (`quantap_mix_hunt_fade_out_frames`).
+**Play lead:** `quantap_play_hold_samples` ≥ N×2048 + one source block so the listener stays behind PROVE + commit cut (`PolicyTables.cpp`). That block is the hunt fade-out (`quantap_mix_hunt_fade_out_frames`).
 
 **DAC unread lead:** separate from that play_hold window. The live DSP path holds one output block unread (`quantap_dac_play_block_lead_frames`: the source block × L, default 4096 × L). A zero lead is one source block. A −1 lead uses the play-path hold (`playDelayLeadFrames`: `quantap_play_hold_samples` or four AUHAL periods, whichever is longer).
 

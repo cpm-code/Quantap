@@ -28,7 +28,7 @@ echo "swiftformat $(swiftformat --version 2>/dev/null | head -1)"
 if [[ -z "${CI:-}${GITHUB_ACTIONS:-}" && "${QUANTAP_FORMAT_CHECK_ONLY:-0}" != "1" ]]; then
   ./scripts/format-sources.sh --swift --require-clean
 fi
-swiftformat Quantap QuantapTests --lint --config .swiftformat
+swiftformat Quantap QuantapCore QuantapTests QuantapCoreTests --lint --config .swiftformat
 
 echo "swiftlint $(swiftlint version 2>/dev/null | head -1)"
 swiftlint lint --config .swiftlint.yml --strict --quiet

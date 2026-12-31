@@ -12,6 +12,8 @@ namespace sub_HuntPackFormatRebuildBridgePolicyTests {
 namespace {
 
 void testNativeAndPipe() {
+    QuantapHuntPackFormatFactsLive saved{};
+    const int had = quantap_hunt_pack_format_facts_copy(&saved);
     QuantapHuntPackFormatFactsLive flags{};
     flags.isStreaming = 1;
     flags.liveFormat.sampleRate = kPCMRate44100;
@@ -39,6 +41,8 @@ void testNativeAndPipe() {
     quantap_hunt_pack_pipe_format_bind(&flags, &caps, &caps, &caps, &music, 1, &pipe);
     QUANTAP_NATIVE_EXPECT(pipe.sampleRate == kPCMRate44100);
     QUANTAP_NATIVE_EXPECT(pipe.bitDepth == 16);
+
+    quantap_hunt_pack_format_facts_publish(had != 0 ? &saved : nullptr);
 }
 
 void testRebuildPlanRows() {

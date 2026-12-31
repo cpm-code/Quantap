@@ -1,8 +1,12 @@
 #include "DSPToneCurveBridge.h"
+#include "DSPToneSynthesis.hpp"
 
+#include "DACAUHALBridgeVolume.h"
+#include "DSPKernelBridge.h"
 #include "DSPParameterPresentationBridge.h"
 #include "DSPToneEQ.h"
 #include "DSPToneEQInternal.hpp"
+#include "PCMRateConverter.h"
 
 #include <algorithm>
 #include <cmath>
@@ -306,3 +310,333 @@ int32_t quantap_dsp_tone_curve_shipped_tilt(QuantapDSPToneBand* outBands, int ca
 }
 
 } // extern "C"
+
+namespace quantap::dsp {
+namespace {
+
+constexpr int kMaxConvTaps = 65536;
+
+std::vector<double> resampleConvolutionIR(const std::vector<double>& src, double fromRate, double toRate) {
+    if (src.empty()) return {};
+    if (!std::isfinite(fromRate) || !std::isfinite(toRate) || !(fromRate > 0.0) || !(toRate > 0.0)) return {};
+    if (std::fabs(fromRate - toRate) < 0.5) return src;
+    const double ratio = toRate / fromRate;
+    const double scaled = static_cast<double>(src.size()) * ratio;
+    if (!std::isfinite(scaled) || !(scaled > 0.0)) return {};
+    const double clampedScaled = std::min(scaled, static_cast<double>(kMaxConvTaps));
+    const int outCount = std::min(std::max(1, static_cast<int>(std::llround(clampedScaled))), kMaxConvTaps);
+    std::vector<double> dst(static_cast<size_t>(outCount), 0.0);
+    const int written = quantap_ir_resample(
+        src.data(), static_cast<int>(src.size()), fromRate, toRate, dst.data(), outCount);
+    return written == outCount ? dst : std::vector<double>{};
+}
+
+bool hasAnyNonZero(const std::vector<double>& v) {
+    return std::any_of(v.begin(), v.end(), [](double x) { return x != 0.0; });
+}
+
+} // namespace
+
+OwnedToneSpec copyToneSpec(const QuantapToneSpec& spec) {
+    OwnedToneSpec out{};
+    out.on = spec.on != 0 ? 1 : 0;
+    out.trimDb = spec.trimDb;
+    out.linearPhase = spec.linearPhase != 0 ? 1 : 0;
+    if (spec.bands != nullptr && spec.bandCount > 0) {
+        const int n = std::min(spec.bandCount, kMaxBands);
+        out.bands.assign(spec.bands, spec.bands + n);
+    }
+    if (spec.nodes != nullptr && spec.nodeCount > 0) {
+        const int n = std::min(spec.nodeCount, kMaxNodes);
+        out.nodes.assign(spec.nodes, spec.nodes + n);
+    }
+    out.hasConvolution = spec.hasConvolution != 0 ? 1 : 0;
+    out.irSampleRate = spec.irSampleRate;
+    if (out.hasConvolution != 0 && spec.irLeft != nullptr && spec.irTapCount > 0) {
+        const int n = std::min(spec.irTapCount, kMaxConvTaps);
+        out.irLeft.assign(spec.irLeft, spec.irLeft + n);
+        if (spec.irRight != nullptr) {
+            out.irRight.assign(spec.irRight, spec.irRight + n);
+        }
+    }
+    return out;
+}
+
+OwnedToneSpec applyPreGainToSpec(const OwnedToneSpec& base, double preGainDb) {
+    if (!std::isfinite(preGainDb) || std::fabs(preGainDb) < kEps) {
+        return base;
+    }
+    OwnedToneSpec adjusted = base;
+    if (adjusted.on == 0) {
+        adjusted.on = 1;
+        adjusted.bands.clear();
+        adjusted.nodes.clear();
+        adjusted.hasConvolution = 0;
+        adjusted.irSampleRate = 0.0;
+        adjusted.irLeft.clear();
+        adjusted.irRight.clear();
+        adjusted.trimDb = quantap_dsp_tone_curve_clamp_trim_db(preGainDb);
+    } else {
+        adjusted.trimDb = quantap_dsp_tone_curve_clamp_trim_db(adjusted.trimDb + preGainDb);
+    }
+    return adjusted;
+}
+
+bool sameToneSpec(const OwnedToneSpec& a, const OwnedToneSpec& b) {
+    if (a.on != b.on || a.linearPhase != b.linearPhase || a.hasConvolution != b.hasConvolution ||
+        a.trimDb != b.trimDb || a.irSampleRate != b.irSampleRate ||
+        a.bands.size() != b.bands.size() || a.nodes.size() != b.nodes.size() ||
+        a.irLeft.size() != b.irLeft.size() || a.irRight.size() != b.irRight.size()) {
+        return false;
+    }
+    for (size_t i = 0; i < a.bands.size(); ++i) {
+        const auto& ba = a.bands[i];
+        const auto& bb = b.bands[i];
+        if (ba.enabledCode != bb.enabledCode || ba.kindCode != bb.kindCode ||
+            ba.topologyCode != bb.topologyCode || ba.slopeCode != bb.slopeCode ||
+            ba.frequency != bb.frequency || ba.gainDb != bb.gainDb || ba.q != bb.q) {
+            return false;
+        }
+    }
+    for (size_t i = 0; i < a.nodes.size(); ++i) {
+        if (a.nodes[i].hz != b.nodes[i].hz || a.nodes[i].db != b.nodes[i].db) {
+            return false;
+        }
+    }
+    return a.irLeft == b.irLeft && a.irRight == b.irRight;
+}
+
+namespace {
+
+struct BuiltToneDesign {
+    SynthesizedToneBlob synthesized;
+    std::vector<QuantapToneSOSCoeff> sections;
+    std::vector<double> nodeHz;
+    std::vector<double> nodeDb;
+    double sampleRate = 1.0;
+    bool usesConvolution = false;
+    bool usesGraphic = false;
+};
+
+BuiltToneDesign buildToneDesign(const OwnedToneSpec& spec, double sampleRate, bool synthesizeFIR) {
+    BuiltToneDesign built{};
+    const double sr = (std::isfinite(sampleRate) && sampleRate > 1.0) ? sampleRate : 1.0;
+    built.sampleRate = sr;
+
+    QuantapDSPToneCurvePresentation inPaint{};
+    inPaint.on = spec.on != 0 ? 1 : 0;
+    inPaint.trimDb = spec.trimDb;
+    inPaint.bandCount = static_cast<int32_t>(spec.bands.size());
+    inPaint.nodeCount = static_cast<int32_t>(spec.nodes.size());
+    inPaint.hasConvolution = spec.hasConvolution != 0 ? 1 : 0;
+
+    QuantapDSPToneCurvePresentation outPaint{};
+    std::vector<QuantapDSPToneBand> outBands(static_cast<size_t>(kMaxBands));
+    std::vector<QuantapDSPToneGraphicNode> outNodes(std::max<size_t>(spec.nodes.size(), 1));
+    quantap_dsp_tone_curve_clamp(
+        inPaint,
+        sr,
+        spec.bands.empty() ? nullptr : spec.bands.data(),
+        spec.nodes.empty() ? nullptr : spec.nodes.data(),
+        &outPaint,
+        outBands.data(),
+        kMaxBands,
+        outNodes.data(),
+        static_cast<int>(outNodes.size()));
+    outBands.resize(static_cast<size_t>(std::max<int32_t>(0, outPaint.bandCount)));
+    outNodes.resize(static_cast<size_t>(outPaint.hasConvolution != 0 ? 0 : std::max<int32_t>(0, outPaint.nodeCount)));
+
+    built.usesConvolution = outPaint.hasConvolution != 0;
+    built.usesGraphic =
+        quantap_dsp_tone_curve_uses_graphic_eq(built.usesConvolution ? 1 : 0, static_cast<int32_t>(outNodes.size())) != 0;
+    const double trimGain = quantap_tone_from_db(outPaint.trimDb);
+
+    built.nodeHz.reserve(outNodes.size());
+    built.nodeDb.reserve(outNodes.size());
+    for (const auto& node : outNodes) {
+        built.nodeHz.push_back(node.hz);
+        built.nodeDb.push_back(node.db);
+    }
+    const bool isShaping = quantap_dsp_tone_curve_is_shaping(
+                               outPaint.on,
+                               outPaint.trimDb,
+                               built.usesConvolution ? 1 : 0,
+                               built.usesGraphic ? 1 : 0,
+                               built.nodeDb.empty() ? nullptr : built.nodeDb.data(),
+                               static_cast<int>(built.nodeDb.size()),
+                               outBands.empty() ? nullptr : outBands.data(),
+                               static_cast<int>(outBands.size())) != 0;
+
+    SynthesizedToneBlob& out = built.synthesized;
+    out.trimGain = trimGain;
+    if (!isShaping) {
+        out.bypass = 1;
+        out.kind = "bypass";
+        return built;
+    }
+
+    bool linearPEQActive = false;
+
+    if (built.usesConvolution) {
+        out.ir = resampleConvolutionIR(spec.irLeft, spec.irSampleRate, sr);
+        if (synthesizeFIR && !out.ir.empty() && !spec.irRight.empty()) {
+            out.irR = resampleConvolutionIR(spec.irRight, spec.irSampleRate, sr);
+            if (out.irR.size() != out.ir.size()) {
+                out.ir.clear();
+                out.irR.clear();
+            }
+        }
+    } else if (built.usesGraphic) {
+        const bool linear = spec.linearPhase != 0;
+        if (synthesizeFIR) {
+            const double passedRate = linear ? -std::fabs(sr) : std::fabs(sr);
+            const int totalTaps = quantap_tone_graphic_tap_count_for_rate(passedRate);
+            std::vector<double> ir(static_cast<size_t>(std::max(totalTaps, 0)), 0.0);
+            if (!ir.empty() &&
+                quantap_tone_graphic_make(
+                    built.nodeHz.data(), built.nodeDb.data(), static_cast<int>(outNodes.size()), passedRate, ir.data()) != 0) {
+                if (linear) {
+                    ir.resize(static_cast<size_t>(std::max(totalTaps - 1, 0)));
+                }
+                if (hasAnyNonZero(ir)) {
+                    out.ir = std::move(ir);
+                }
+            }
+            linearPEQActive = linear && !out.ir.empty();
+        } else {
+            linearPEQActive = linear;
+        }
+    } else {
+        bool droppedBand = false;
+        for (const QuantapDSPToneBand& band : outBands) {
+            QuantapDSPParameterPresentation paint{};
+            quantap_dsp_tone_kind_presentation(band.kindCode, &paint);
+            const int topology = (band.topologyCode == 1 && paint.usesTopology != 0) ? 1 : 0;
+            const int slope = band.slopeCode >= 0 ? band.slopeCode : 12;
+            QuantapToneSOSCoeff buf[8]{};
+            const int made = quantap_tone_sos_make_all(
+                band.kindCode,
+                topology,
+                band.enabledCode != 0 ? 1 : 0,
+                band.frequency,
+                band.gainDb,
+                band.q,
+                slope,
+                sr,
+                buf,
+                8);
+            const bool bandShapes =
+                quantap_dsp_tone_band_shapes(band.enabledCode != 0 ? 1 : 0, paint.usesGain, band.gainDb) != 0;
+            if (made == 0 && bandShapes) {
+                droppedBand = true;
+            }
+            for (int i = 0; i < made; ++i) {
+                built.sections.push_back(buf[i]);
+            }
+        }
+        if (droppedBand) {
+            built.sections.clear();
+        }
+        if (synthesizeFIR) {
+            const int sectionCount = static_cast<int>(built.sections.size());
+            out.sos.reserve(built.sections.size() * 5);
+            for (const auto& s : built.sections) {
+                out.sos.push_back(s.b0);
+                out.sos.push_back(s.b1);
+                out.sos.push_back(s.b2);
+                out.sos.push_back(s.a1);
+                out.sos.push_back(s.a2);
+            }
+            if (spec.linearPhase != 0 && !out.sos.empty()) {
+                const int totalTaps = quantap_tone_graphic_tap_count_for_rate(-std::fabs(sr));
+                std::vector<double> ir(static_cast<size_t>(std::max(totalTaps, 0)), 0.0);
+                if (!ir.empty() &&
+                    quantap_tone_graphic_make(out.sos.data(), nullptr, -sectionCount, std::fabs(sr), ir.data()) != 0) {
+                    ir.resize(static_cast<size_t>(std::max(totalTaps - 1, 0)));
+                    if (hasAnyNonZero(ir)) {
+                        out.ir = std::move(ir);
+                        linearPEQActive = true;
+                    }
+                }
+            }
+        }
+    }
+
+    QuantapToneDesignClass classified{};
+    const int32_t classifiedIRCount =
+        (!synthesizeFIR && built.usesGraphic) ? 1 : static_cast<int32_t>(out.ir.size());
+    quantap_tone_design_classify(
+        1,
+        built.usesConvolution ? 1 : 0,
+        built.usesGraphic ? 1 : 0,
+        classifiedIRCount,
+        static_cast<int32_t>(built.sections.size()),
+        trimGain,
+        &classified);
+    out.bypass = classified.bypass != 0 ? 1 : 0;
+    if (linearPEQActive) {
+        out.kind = built.usesGraphic ? "linear-graphic" : "linear-peq";
+    } else {
+        out.kind = classified.kind;
+    }
+    return built;
+}
+
+} // namespace
+
+SynthesizedToneBlob synthesizeToneBlob(const OwnedToneSpec& spec, double sampleRate) {
+    return buildToneDesign(spec, sampleRate, true).synthesized;
+}
+
+} // namespace quantap::dsp
+
+extern "C" void quantap_tone_spec_evaluate_magnitude(
+    const QuantapToneSpec* spec,
+    double sampleRate,
+    double minHz,
+    double maxHz,
+    int32_t count,
+    double singleHz,
+    double* outHz,
+    double* outDb,
+    int32_t outCap,
+    QuantapToneMagnitudeResult* out) {
+    if (out != nullptr) {
+        *out = QuantapToneMagnitudeResult{};
+    }
+    if (spec == nullptr) {
+        return;
+    }
+    const auto built = quantap::dsp::buildToneDesign(quantap::dsp::copyToneSpec(*spec), sampleRate, false);
+    const int bypass = built.synthesized.bypass != 0 ? 1 : 0;
+    const int usesConv = built.usesConvolution ? 1 : 0;
+    const int usesGraphic = built.usesGraphic ? 1 : 0;
+    const double* irPtr = built.synthesized.ir.empty() ? nullptr : built.synthesized.ir.data();
+    const int irCount = static_cast<int>(built.synthesized.ir.size());
+    const double* hzPtr = built.nodeHz.empty() ? nullptr : built.nodeHz.data();
+    const double* dbPtr = built.nodeDb.empty() ? nullptr : built.nodeDb.data();
+    const int nodeCount = static_cast<int>(built.nodeHz.size());
+    const QuantapToneSOSCoeff* secPtr = built.sections.empty() ? nullptr : built.sections.data();
+    const int secCount = static_cast<int>(built.sections.size());
+
+    if (out != nullptr && std::isfinite(singleHz) && singleHz > 0.0) {
+        out->pointDb = quantap_tone_design_magnitude_db(
+            bypass, usesConv, usesGraphic, singleHz, built.sampleRate, built.synthesized.trimGain,
+            irPtr, irCount, hzPtr, dbPtr, nodeCount, secPtr, secCount);
+    }
+    if (outHz != nullptr && outDb != nullptr && outCap > 0) {
+        const int wrote = quantap_tone_magnitude_trace(
+            bypass, usesConv, usesGraphic, built.sampleRate, built.synthesized.trimGain,
+            irPtr, irCount, hzPtr, dbPtr, nodeCount, secPtr, secCount,
+            minHz, maxHz, count, outHz, outDb, outCap);
+        if (out != nullptr) {
+            out->traceWritten = wrote;
+            out->meanDb = quantap_dac_volume_bump_level_db(outDb, wrote);
+        }
+    } else if (out != nullptr && count > 0) {
+        quantap_tone_magnitude_peak(
+            bypass, usesConv, usesGraphic, built.sampleRate, built.synthesized.trimGain,
+            irPtr, irCount, hzPtr, dbPtr, nodeCount, secPtr, secCount,
+            minHz, maxHz, count, &out->peakHz, &out->peakDb);
+    }
+}

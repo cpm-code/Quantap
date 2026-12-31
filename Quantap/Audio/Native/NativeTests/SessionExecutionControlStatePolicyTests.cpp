@@ -31,7 +31,6 @@
 #include "SessionExecutionRunHandleTestSupport.hpp"
 #include "GridHuntPlayExecutionBridge.h"
 #include "GridHuntListen.h"
-#include "GridHuntMixExecutionBridge.h"
 #include "MixClockWriteExecutionBridge.h"
 #include "PolicyTables.h"
 #include "GridProveApplyExecutionBridge.h"

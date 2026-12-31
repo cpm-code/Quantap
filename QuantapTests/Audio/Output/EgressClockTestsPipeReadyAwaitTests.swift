@@ -205,10 +205,6 @@ extension EgressClockTests {
         }
     }
 
-    @Test func confirmAdoptStreamingIdleUsesPipeReadyUSB() {
-        EgressPipeReadyGate.assertConfirmAdoptOpenWhenPipeReady()
-    }
-
     @Test func huntPlayUSBBlocksUntilOwnsLockRate() {
         EgressPipeReadyGate.assertMayProgramUSBEgressProvenBelt(
             blocked: { "\($0) huntPlay USB blocked" },

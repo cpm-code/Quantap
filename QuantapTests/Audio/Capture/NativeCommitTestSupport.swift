@@ -12,16 +12,6 @@ enum NativeCommitKind: Equatable, Sendable, CaseIterable {
     }
 }
 
-/// Mix-Set already mute-wiped; this is the mix-already-at-target hold.
-enum MixHuntUnmute {
-    static func action(
-        _ live: MixSwitchPlaybackAction,
-        heldLocalDAC: Bool
-    ) -> MixSwitchPlaybackAction {
-        MixSwitchPlaybackAction(cCode: quantap_mix_hunt_unmute_action(policyCode(live), heldLocalDAC ? 1 : 0))
-    }
-}
-
 enum NativeCommitAction: Equatable, Sendable, CaseIterable {
     case none
     case rebuildHandoff

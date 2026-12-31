@@ -675,17 +675,6 @@ void testMeterFloatPeaksAndCopy() {
     QUANTAP_NATIVE_EXPECT_FLOAT6(solo[3], 2.0f);
 }
 
-void testSyntheticIngest() {
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_ingest_accept(0, 0), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_ingest_accept(1, 1), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_ingest_accept(1, 0), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_ingest_accept(0, 1), 0);
-
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_ingest_feed_spectrum(1, 1), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_ingest_feed_spectrum(0, 0), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_synthetic_ingest_feed_spectrum(0, 1), 0);
-}
-
 } // namespace
 
 void testDSPMeterLaneAndInput() {
@@ -732,7 +721,6 @@ QUANTAP_NATIVE_TEST_VOID(MeterSyntheticBridgePolicyTests) {
     testSoloMayAppend();
     testMeterPeaks();
     testMeterFloatPeaksAndCopy();
-    testSyntheticIngest();
     testDSPMeterLaneAndInput();
 }
 

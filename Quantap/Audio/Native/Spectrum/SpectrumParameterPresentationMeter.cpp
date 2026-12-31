@@ -14,12 +14,6 @@ constexpr auto kEnable = std::to_array<SpectrumParameterPresentationRow>({
     {.code = quantapSpectrumEnableOn, .persist = "on", .picker = "On", .help = "Live spectrum FFT updated at up to 120 Hz.", .flagA = 1},
 });
 
-constexpr auto kPushWork = std::to_array<SpectrumParameterPresentationRow>({
-    {.code = quantapSpectrumPushWorkMetersAndFFT, .persist = "metersAndFFT", .flagA = 1, .flagB = 1},
-    {.code = quantapSpectrumPushWorkFFTOnly, .persist = "fftOnly", .flagB = 1},
-    {.code = quantapSpectrumPushWorkMetersOnly, .persist = "metersOnly", .flagA = 1},
-});
-
 constexpr auto kFFTJob = std::to_array<SpectrumParameterPresentationRow>({
     {.code = quantapSpectrumFFTJobTap, .persist = "tap", .help = " FIR-peak Hold while DSP is live.", .flagA = 1}, // prefix chrome short help
     {.code = quantapSpectrumFFTJobDSP, .persist = "dsp", .help = "Interpolator output at Source\xc3\x97L, before the quantizer."},
@@ -54,10 +48,6 @@ constexpr auto kMetering = std::to_array<SpectrumParameterPresentationRow>({
 extern "C" {
 
 QUANTAP_PRESENTATION_PARSE_TABLE_BRIDGE(quantap_spectrum_enable, QuantapSpectrumParameterPresentation, kEnable)
-
-void quantap_spectrum_push_work_presentation(int32_t code, QuantapSpectrumParameterPresentation* out) {
-    presentationFromTable(out, std::span{kPushWork}, code);
-}
 
 QUANTAP_PRESENTATION_PARSE_TABLE_BRIDGE(quantap_spectrum_fft_job, QuantapSpectrumParameterPresentation, kFFTJob)
 QUANTAP_PRESENTATION_PARSE_TABLE_BRIDGE(quantap_spectrum_fft_fanout, QuantapSpectrumParameterPresentation, kFFTFanout)
@@ -161,16 +151,6 @@ constexpr auto kSmoothing = std::to_array<SpectrumParameterPresentationRow>({
     {.code = quantapSpectrumSmoothingOctave, .persist = "octave", .picker = "1 oct", .help = "Full octave. Broadest tilt.", .numeric = 1},
 });
 
-constexpr auto kSourceOut = std::to_array<PresentationScatterRow>({
-    {.code = 16, .label = "16-bit", .help = "16-bit integer source analyzed in 64-bit floating-point after capture packing."},
-    {.code = 24, .label = "24-bit", .help = "24-bit integer source analyzed in 64-bit floating-point after capture packing."},
-});
-
-constexpr auto kDSPAlign = std::to_array<PresentationScatterRow>({
-    {.code = quantapSpectrumDSPAlignTapNow, .persist = "tapNow", .help = "Source at the IOProc. DSP overlay lags the FIR (and limiter)."},
-    {.code = quantapSpectrumDSPAlignFIRPeak, .persist = "firPeak", .help = "Delay-aligned Source from the Hold feed. Same instant as interpolator output."},
-});
-
 constexpr auto kLegendItems = std::to_array<PresentationScatterRow>({
     {.code = quantapSpectrumLegendItemTap, .persist = "tap", .r = 0.04, .g = 0.52, .b = 1},
     {.code = quantapSpectrumLegendItemDSP, .persist = "dsp", .r = 0.19, .g = 0.69, .b = 0.78},
@@ -228,54 +208,6 @@ QUANTAP_PRESENTATION_PARSE_TABLE_BRIDGE(quantap_spectrum_smoothing, QuantapSpect
 
 int32_t quantap_spectrum_source_out_clamped_bits(int32_t bits) {
     return bits <= 16 ? 16 : 24;
-}
-
-void quantap_spectrum_source_out_presentation(
-    int32_t bits, char* picker, int pickerCap, char* help, int helpCap) {
-    const int32_t code = bits <= 16 ? 16 : 24;
-    char discard[1];
-    presentationScatter(code, std::span{kSourceOut},
-                        discard, 0,
-                        picker, pickerCap > 0 ? std::size_t(pickerCap) : 0,
-                        help, helpCap > 0 ? std::size_t(helpCap) : 0,
-                        nullptr, nullptr, nullptr);
-}
-
-double quantap_spectrum_source_out_scale(int32_t bits) {
-    return bits <= 16 ? quantap::pcm::kInt16FullScale : quantap::pcm::kInt24FullScale;
-}
-
-void quantap_spectrum_dsp_align_presentation(
-    int32_t code, char* persist, int persistCap, char* help, int helpCap) {
-    presentationScatter(code, std::span{kDSPAlign},
-                        persist, persistCap > 0 ? std::size_t(persistCap) : 0,
-                        nullptr, 0,
-                        help, helpCap > 0 ? std::size_t(helpCap) : 0,
-                        nullptr, nullptr, nullptr,
-                        presentationFindByCode(std::span{kDSPAlign}, quantapSpectrumDSPAlignFIRPeak));
-}
-
-int32_t quantap_spectrum_dsp_align_parse(const char* raw) {
-    return presentationParse(raw, std::span{kDSPAlign});
-}
-
-int32_t quantap_spectrum_dsp_align_uses_hold_feed(int32_t code) {
-    return code == quantapSpectrumDSPAlignFIRPeak ? 1 : 0;
-}
-
-int32_t quantap_spectrum_dsp_align_tap_lane(int32_t dspLive, uint64_t holdPublished) {
-    return (dspLive != 0 && holdPublished > 0) ? quantapSpectrumDSPAlignFIRPeak : quantapSpectrumDSPAlignTapNow;
-}
-
-int32_t quantap_spectrum_dsp_align_dsp_hop_frames(int32_t tapHop, int32_t multiplier) {
-    const int32_t hop = tapHop > 1 ? tapHop : 1;
-    const int32_t L = multiplier > 1 ? multiplier : 1;
-    const int64_t prod = static_cast<int64_t>(hop) * static_cast<int64_t>(L);
-    return static_cast<int32_t>(std::min<int64_t>(prod, quantap::pcm::kInt32Max));
-}
-
-int32_t quantap_spectrum_dsp_align_hold_hop_frames(int32_t tapHop) {
-    return tapHop > 1 ? tapHop : 1;
 }
 
 double quantap_spectrum_hold_dsp_sample_rate(double tapRate, int32_t multiplier, int32_t tapRateLive) {
@@ -414,10 +346,6 @@ QUANTAP_SCATTER_PRESENTATION_PARSE_BRIDGE(quantap_spectrum_last_stage_view, kLas
 int32_t quantap_spectrum_last_stage_view_resolve(int32_t mayShow, int32_t shaped) {
     if (mayShow == 0) return quantapSpectrumLastStageViewOff;
     return shaped != 0 ? quantapSpectrumLastStageViewHPTPDFShaped : quantapSpectrumLastStageViewHPTPDF;
-}
-
-int32_t quantap_spectrum_last_stage_view_shows_noise_shaping(int32_t code) {
-    return code == quantapSpectrumLastStageViewHPTPDFShaped ? 1 : 0;
 }
 
 double quantap_spectrum_image_split_delta_db(double hold, double dsp, double clipDb) {

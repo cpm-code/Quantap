@@ -293,8 +293,4 @@ const char* quantap_soap_action_wire(int code) {
     return nullptr;
 }
 
-int quantap_soap_action_is_wire(int code) {
-    return ((quantap_soap_action_wire(code) != nullptr) ? 1 : 0);
-}
-
 } // extern "C"

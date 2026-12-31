@@ -339,7 +339,7 @@ extension SpectrumPolicyTests {
             for multiplier in [1, 2, 4, 8, 16] {
                 let dspRate = tap * Double(multiplier)
                 let dspPlan = SpectrumUsagePlan.resolve(sampleRate: dspRate)
-                #expect(dspPlan.hopFrames == SpectrumDSPAlign.dspHopFrames(tapHop: tapPlan.hopFrames, multiplier: multiplier), "\(tap) × \(multiplier)")
+                #expect(dspPlan.hopFrames == tapPlan.hopFrames * multiplier, "\(tap) × \(multiplier)")
                 let scaled = tapPlan.fftSize.rawValue * multiplier
                 let expect = scaled <= SpectrumFFTSize.max.rawValue ? scaled : SpectrumFFTSize.max.rawValue
                 #expect(dspPlan.fftSize.rawValue == expect, "\(tap) × \(multiplier)")
@@ -388,6 +388,5 @@ extension SpectrumPolicyTests {
         #expect(!(quantap_spectrum_hop_should(100, 200, 2_048) != 0))
         #expect(quantap_spectrum_hop_should(100, 2_148, 2_048) != 0)
         #expect(quantap_spectrum_hop_should(5, 6, 0) != 0)
-        #expect(SpectrumDSPAlign.allCases == [.tapNow, .firPeak])
     }
 }

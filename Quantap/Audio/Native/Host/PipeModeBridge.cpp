@@ -85,10 +85,6 @@ int quantap_pipe_mode_may_configure_on(int sourceConfirmed) {
     return ((sourceConfirmed != 0) ? 1 : 0);
 }
 
-int quantap_pipe_mode_may_configure_without_source(int streaming) {
-    return ((streaming == 0) ? 1 : 0);
-}
-
 int quantap_pipe_mode_arms_session_before_source_confirm(
     int turningOn, int streaming, int preview) {
     return ((turningOn == 0 || streaming == 0 || preview != 0) ? 1 : 0);
@@ -96,25 +92,6 @@ int quantap_pipe_mode_arms_session_before_source_confirm(
 
 int quantap_pipe_mode_may_open(int dacReady, int playZeroWipeDone) {
     return ((dacReady != 0 && playZeroWipeDone != 0) ? 1 : 0);
-}
-
-int quantap_pipe_mode_may_perform(
-    int step, uint32_t completedMask, int sourceConfirmed, int dacReady) {
-    const auto has = [completedMask](int s) -> bool {
-        return (completedMask & (uint32_t{1} << static_cast<uint32_t>(s))) != 0;
-    };
-    switch (step) {
-    case quantapPipeModeStepWaitSourceRate:
-        return ((completedMask == 0) ? 1 : 0);
-    case quantapPipeModeStepConfigure:
-        return ((has(quantapPipeModeStepWaitSourceRate) && sourceConfirmed != 0) ? 1 : 0);
-    case quantapPipeModeStepWaitDACReadyHeld:
-        return ((has(quantapPipeModeStepConfigure)) ? 1 : 0);
-    case quantapPipeModeStepPlayZeroWipeOpen:
-        return ((has(quantapPipeModeStepWaitDACReadyHeld) && dacReady != 0) ? 1 : 0);
-    default:
-        return 0;
-    }
 }
 
 double quantap_pipe_mode_egress_rate(double mixHz, int multiplierL, int wantsDSPOn) {
@@ -160,19 +137,6 @@ int quantap_pipe_ready_dac_fail_leaves_live(
 
 int quantap_pipe_mode_should_assert_ready_quad(double usb, double client) {
     return ((usb > 0 || client > 0) ? 1 : 0);
-}
-
-int quantap_pipe_mode_programmed_triple_matches(
-    double clock, double client, double ring) {
-    return ((
-                clock >= quantap_pcm_min_rate() && quantap_pipe_mode_all_match(clock, ring, clock, client) != 0)
-                ? 1
-                : 0);
-}
-
-int quantap_pipe_mode_may_request_confirm_adopt_egress(
-    int pipeReady, int holdsUntilLock) {
-    return ((pipeReady != 0 && holdsUntilLock == 0) ? 1 : 0);
 }
 
 int quantap_pipe_mode_may_program_pipe_ready_usb(int holdsUntilLock) {
@@ -344,8 +308,6 @@ int32_t quantap_pipe_mode_code_from_product(int32_t productOrdinal) {
         return quantapPipeModeMixReady;
     }
 }
-
-int quantap_pipe_mode_rates_match(double a, double b) { return ratesMatch(a, b); }
 
 int32_t quantap_pipe_mode_product_from_code(int32_t code) {
     return quantap_pipe_mode_code_from_product(code);

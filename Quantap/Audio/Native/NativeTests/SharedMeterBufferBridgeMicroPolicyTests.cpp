@@ -8,15 +8,6 @@
 #include <cstring>
 #include <vector>
 
-#include "NativeTestAssert.hpp"
-#include "SharedMeterBufferBridge.h"
-#include "SpectrumFFT.h"
-#include "SpectrumFFTRing.h"
-#include "SpectrumSharedBufferBridge.h"
-
-#include <cstring>
-#include <vector>
-
 namespace SharedMeterBufferBridgeMicroPolicyTestsSupport {
 
 inline void publishTapSpectrumFixture(QuantapSpectrumStore* store) {

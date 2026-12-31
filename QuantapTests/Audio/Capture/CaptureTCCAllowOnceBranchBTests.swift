@@ -323,12 +323,6 @@ extension CaptureTCCTests {
         #expect(MixDumpHAL.write(isMixDumpDevice: true, tapMinted: true, ioStartArmed: true) == .nominalOnly)
         #expect(quantap_tap_io_start_gate_may_arm(0) != 0, "Music play-log retired — first Start may arm without a native log")
         #expect(!(quantap_tap_io_start_gate_may_arm(1) != 0))
-        #expect(!(MixHuntReady.localDACMayUnmute(tapCadenceMatches: true, cadenceLost: true, measuredHz: StreamFormat.cdRate)))
-        #expect(!(MixHuntReady.localDACMayUnmute(
-            tapCadenceMatches: true,
-            cadenceLost: false,
-            measuredHz: 0
-        )), "Start hog unmeasured cadence is not TAP IO")
         #expect(quantap_listen_start_action(1, 1, StreamFormat.cdRate, 1, 1) == Int32(quantapListenHoldMuted))
         #expect(quantap_listen_start_action(
             0,
@@ -344,25 +338,5 @@ extension CaptureTCCTests {
         }
         #expect(!(AllowOnce.requires(.mixNominalSampleRate, during: .bitExactDiagnostic)))
         #expect(!(AllowOnce.requires(.tellApplicationMusic, during: .bitExactDiagnostic)))
-    }
-
-    @Test func tapTeardownAdmit() async {
-        #expect(!(CaptureHALWorker.isCurrent))
-        #expect(!(TapTeardownAdmit.admits(caller: TapTeardownAdmit.worker)))
-        #expect(TapTeardownAdmit.admits(caller: TapTeardownAdmit.terminate))
-        #expect(!(TapTeardownAdmit.admits(caller: -1)))
-        #expect(!(TapTeardownAdmit.admits(caller: 2)))
-        let onWorker = await withCheckedContinuation { continuation in
-            CaptureHALWorker.async {
-                continuation.resume(returning: (
-                    TapTeardownAdmit.admits(caller: TapTeardownAdmit.worker),
-                    TapTeardownAdmit.admits(caller: TapTeardownAdmit.terminate),
-                    TapTeardownAdmit.admits(caller: -1)
-                ))
-            }
-        }
-        #expect(onWorker.0 == true)
-        #expect(onWorker.1 == true)
-        #expect(onWorker.2 == false)
     }
 }

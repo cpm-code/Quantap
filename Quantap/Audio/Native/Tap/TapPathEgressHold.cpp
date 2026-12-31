@@ -134,9 +134,29 @@ void ablPeaks(const AudioBufferList* abl, const QuantapTapPathPlan& plan, int fr
     const int step = plan.planar ? 1 : channels;
     const int rOff = !plan.planar && channels > 1 ? 1 : 0;
     if (base != nullptr && frames > 0 && plan.isFloat && plan.containerBytes >= 4) {
-        const auto n = (vDSP_Length)frames;
-        vDSP_maxmgv(reinterpret_cast<const float*>(base), step, &pl, n);
-        vDSP_maxmgv(reinterpret_cast<const float*>(right) + rOff, step, &pr, n);
+        if (!plan.planar && channels == 2) {
+            const auto* f = reinterpret_cast<const float*>(base);
+            float32x4_t maxL = vdupq_n_f32(0.0f);
+            float32x4_t maxR = vdupq_n_f32(0.0f);
+            int i = 0;
+            for (; i + 4 <= frames; i += 4) {
+                const float32x4x2_t s = vld2q_f32(f + static_cast<size_t>(i) * 2);
+                maxL = vmaxq_f32(maxL, vabsq_f32(s.val[0]));
+                maxR = vmaxq_f32(maxR, vabsq_f32(s.val[1]));
+            }
+            pl = vmaxvq_f32(maxL);
+            pr = vmaxvq_f32(maxR);
+            for (; i < frames; ++i) {
+                const float al = std::fabs(f[i * 2]);
+                const float ar = std::fabs(f[i * 2 + 1]);
+                if (al > pl) pl = al;
+                if (ar > pr) pr = ar;
+            }
+        } else {
+            const auto n = (vDSP_Length)frames;
+            vDSP_maxmgv(reinterpret_cast<const float*>(base), step, &pl, n);
+            vDSP_maxmgv(reinterpret_cast<const float*>(right) + rOff, step, &pr, n);
+        }
     } else if (base != nullptr && frames > 0 && !plan.isFloat) {
         const int c = std::max((int)plan.containerBytes, 1);
         uint32_t maxL = 0;

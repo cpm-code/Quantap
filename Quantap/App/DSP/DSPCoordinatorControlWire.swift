@@ -144,5 +144,7 @@ extension StreamSession {
             postControlSettings: true
         )
         syncReplayGainForActiveTrack()
+        localLibrary.syncPreArmedNext()
+        stageSourceToSinkTrackPreGain()
     }
 }

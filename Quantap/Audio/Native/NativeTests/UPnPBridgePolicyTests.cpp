@@ -118,8 +118,6 @@ void testSOAPActionAndError() {
     QUANTAP_NATIVE_EXPECT(std::strcmp(quantap_soap_action_wire(quantapSOAPActionPlay), "Play") == 0);
     QUANTAP_NATIVE_EXPECT(quantap_soap_action_wire(quantapSOAPActionNone) == nullptr);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_soap_action_parse("GetCurrentTransportActions"), quantapSOAPActionGetCurrentTransportActions);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_soap_action_is_content_directory_query(quantapSOAPActionBrowse), 1);
 
     QUANTAP_NATIVE_EXPECT_EQ(quantap_upnp_error_code(quantapUPnPErrorInvalidAction), 401);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_upnp_error_code(quantapUPnPErrorInvalidInstanceID), 718);
@@ -385,9 +383,6 @@ void testDMRStreamURIandLAN() {
         quantap_lan_interface_eligible("en0", static_cast<int32_t>(IFF_UP | IFF_LOOPBACK | IFF_MULTICAST)),
         0);
 
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dmr_transport_state_parse("PLAYING"), quantapDMRStatePlaying);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dmr_transport_state_parse(""), quantapDMRStateStopped);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dmr_transport_state_parse("weird"), quantapDMRStateOther);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dmr_transport_state_is_playing(quantapDMRStatePlaying), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dmr_transport_state_is_idle_stopped(quantapDMRStateStopped, nullptr), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dmr_transport_state_is_idle_stopped(quantapDMRStateOther, "  "), 1);

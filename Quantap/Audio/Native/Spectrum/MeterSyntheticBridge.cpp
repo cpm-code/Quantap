@@ -6,9 +6,11 @@
 
 #include <Accelerate/Accelerate.h>
 #include <AudioToolbox/AudioToolbox.h>
+#include <arm_neon.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 
 namespace {
 
@@ -230,6 +232,25 @@ QuantapMeterPeaks quantap_meter_float_peaks(
         }
         return out;
     }
+    if (ch == 2) {
+        float32x4_t maxL = vdupq_n_f32(0.0f);
+        float32x4_t maxR = vdupq_n_f32(0.0f);
+        int i = 0;
+        for (; i + 4 <= n; i += 4) {
+            const float32x4x2_t s = vld2q_f32(leftOrInterleaved + static_cast<size_t>(i) * 2);
+            maxL = vmaxq_f32(maxL, vabsq_f32(s.val[0]));
+            maxR = vmaxq_f32(maxR, vabsq_f32(s.val[1]));
+        }
+        out.l = vmaxvq_f32(maxL);
+        out.r = vmaxvq_f32(maxR);
+        for (; i < n; ++i) {
+            const float al = std::fabs(leftOrInterleaved[i * 2]);
+            const float ar = std::fabs(leftOrInterleaved[i * 2 + 1]);
+            if (al > out.l) out.l = al;
+            if (ar > out.r) out.r = ar;
+        }
+        return out;
+    }
     const vDSP_Stride stride = static_cast<vDSP_Stride>(ch);
     vDSP_maxmgv(leftOrInterleaved, stride, &out.l, len);
     if (ch > 1) {
@@ -243,8 +264,33 @@ void quantap_meter_copy_float(
     if (src == nullptr || dst == nullptr || count <= 0 || srcStride <= 0 || dstStride <= 0) {
         return;
     }
-    float one = 1.0f;
-    vDSP_vsmul(src, srcStride, &one, dst, dstStride, static_cast<vDSP_Length>(count));
+    if (srcStride == 1 && dstStride == 1) {
+        std::memmove(dst, src, static_cast<size_t>(count) * sizeof(float));
+        return;
+    }
+    if (srcStride == 2 && dstStride == 1) {
+        int i = 0;
+        for (; i + 4 <= count; i += 4) {
+            vst1q_f32(dst + i, vld2q_f32(src + static_cast<size_t>(i) * 2).val[0]);
+        }
+        for (; i < count; ++i) dst[i] = src[i * 2];
+        return;
+    }
+    if (srcStride == 1 && dstStride == 2) {
+        int i = 0;
+        for (; i + 4 <= count; i += 4) {
+            const float32x4_t v = vld1q_f32(src + i);
+            const float32x4x2_t prev = vld2q_f32(dst + static_cast<size_t>(i) * 2);
+            const float32x4x2_t pair = {v, prev.val[1]};
+            vst2q_f32(dst + static_cast<size_t>(i) * 2, pair);
+        }
+        for (; i < count; ++i) dst[i * 2] = src[i];
+        return;
+    }
+    for (int i = 0; i < count; ++i) {
+        dst[static_cast<size_t>(i) * static_cast<size_t>(dstStride)] =
+            src[static_cast<size_t>(i) * static_cast<size_t>(srcStride)];
+    }
 }
 
 void quantap_spectrum_solo_subtract_interleaved(
@@ -253,14 +299,6 @@ void quantap_spectrum_solo_subtract_interleaved(
         return;
     }
     vDSP_vsub(fir, 1, hold, 1, dest, 1, static_cast<vDSP_Length>(sampleCount));
-}
-
-int quantap_synthetic_ingest_accept(int diagnosticActive, int synthetic) {
-    return (diagnosticActive != 0) == (synthetic != 0) ? 1 : 0;
-}
-
-int quantap_synthetic_ingest_feed_spectrum(int synthetic, int tapSpectrumBound) {
-    return (synthetic || !tapSpectrumBound) ? 1 : 0;
 }
 
 float quantap_dsp_meter_magnitude(float x) {

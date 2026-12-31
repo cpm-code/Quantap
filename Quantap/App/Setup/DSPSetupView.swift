@@ -59,8 +59,8 @@ struct DSPSetupView: View {
             DSPKernelGuideView(session: session)
         }
         .presetSaveAlerts(
-            title: "Save DSP preset",
-            message: "Saves the current parameters. Shipped names are reserved.",
+            title: loc("Save DSP preset"),
+            message: loc("Saves the current parameters. Shipped names are reserved."),
             gateKey: "dspPresetName",
             maxCount: DSPUserConfig.maxCount,
             isPresented: $showSaveDSPConfig,
@@ -95,7 +95,7 @@ struct DSPSetupView: View {
                 Image(systemName: "questionmark.circle")
             }
             .buttonStyle(.bordered)
-            .infoHover("Delay, ring, and cutoff — longer guide.", title: "DSP guide")
+            .infoHover(loc("Delay, ring, and cutoff — longer guide."), title: loc("DSP guide"))
             .accessibilityLabel("DSP kernel guide")
         }
     }
@@ -138,7 +138,7 @@ struct DSPSetupView: View {
         .frame(width: 112)
         .labelsHidden()
         .disabled(!session.dspAB.abArmed)
-        .infoHover("Switch between A|B and blind ABX (arm A|B first).", title: "Compare mode")
+        .infoHover(loc("Switch between A|B and blind ABX (arm A|B first)."), title: loc("Compare mode"))
     }
 
     func abSection(state: DSPSectionBody) -> some View {
@@ -213,7 +213,7 @@ struct DSPSetupView: View {
                 set: { session.setDSPLoudness(enabled: $0) }
             ),
             help: LoudnessChrome.toggleHelp(showsDAC: session.showsDAC),
-            title: "ISO 226 Equal-Loudness"
+            title: loc("ISO 226 Equal-Loudness")
         )
         .disabled(!LoudnessChrome.toggleEnabled(
             dspOn: BitExactChrome.dspControlsLive(
@@ -233,30 +233,24 @@ struct DSPSetupView: View {
     static func loudnessStatusLine(session: StreamSession) -> String {
         let dsp = session.dsp
         if !dsp.isUpsamplingEnabled {
-            return "Off (DSP off)"
+            return loc("Off (DSP off)")
         }
         if !dsp.dspLoudnessEnabled {
-            return "Off"
+            return loc("Off")
         }
         if !session.showsDAC {
-            return "Inactive (external renderer volume)"
+            return loc("Inactive (external renderer volume)")
         }
         if dsp.dspLoudnessStrength <= 0 {
-            return "Strength 0% — flat (0.0 dB)"
+            return loc("Strength 0% — flat (0.0 dB)")
         }
         let rate = max(session.resolvedTapHz, StreamFormat.cdRate)
         var design = QuantapLoudnessDesign()
         quantap_loudness_design(session.currentLoudnessCode(), rate, &design)
         if design.active == 0 {
-            return "At or above reference — flat (0.0 dB)"
+            return loc("At or above reference — flat (0.0 dB)")
         }
-        return String(
-            format: "−%.1f dB below ref · +%.1f dB bass · +%.1f dB treble (%.1f dB headroom)",
-            design.attenDb,
-            design.bassBoostDb,
-            design.trebleBoostDb,
-            design.headroomDb
-        )
+        return loc("−\(String(format: "%.1f", design.attenDb)) dB below ref · +\(String(format: "%.1f", design.bassBoostDb)) dB bass · +\(String(format: "%.1f", design.trebleBoostDb)) dB treble (\(String(format: "%.1f", design.headroomDb)) dB headroom)")
     }
 
     var loudnessSection: some View {
@@ -349,8 +343,8 @@ struct DSPSetupView: View {
                     }
                 }
             ),
-            help: "For headphones. Blends a subtle delayed share of each channel into the other for a more natural front soundstage. Saved per output.",
-            title: "Crossfeed"
+            help: loc("For headphones. Blends a subtle delayed share of each channel into the other for a more natural front soundstage. Saved per output."),
+            title: loc("Crossfeed")
         )
         .disabled(!BitExactChrome.dspControlsLive(
             dspOn: dsp.isUpsamplingEnabled,
@@ -359,13 +353,13 @@ struct DSPSetupView: View {
     }
 
     func crossfeedHeaderSummary(preset: Int32, bassCentre: Bool) -> some View {
-        let label = DSPCrossfeedCode.presets.first { $0.code == preset }?.label ?? "Off"
+        let label = DSPCrossfeedCode.presets.first { $0.code == preset }?.label ?? loc("Off")
         let text: String = if !dsp.isUpsamplingEnabled {
-            "Off (DSP off)"
+            loc("Off (DSP off)")
         } else if preset == 0 {
-            "Off"
+            loc("Off")
         } else if bassCentre {
-            "\(label) · Bass centre"
+            loc("\(label) · Bass centre")
         } else {
             label
         }
@@ -404,11 +398,8 @@ struct DSPSetupView: View {
                 .labelsHidden()
                 .disabled(preset == 0)
                 .infoHover(
-                    "Subtle: minimal fatigue relief (−9 dB, 220 µs).\n"
-                        + "Natural: Meier-style ~30° studio monitors (−6.5 dB, 261 µs).\n"
-                        + "Speaker: stronger nearfield acoustic blend (−5 dB, 310 µs).\n"
-                        + "2nd-order head-shadow filter; mono passes unchanged.",
-                    title: "Crossfeed presets"
+                    loc("Subtle: minimal fatigue relief (−9 dB, 220 µs).\nNatural: Meier-style ~30° studio monitors (−6.5 dB, 261 µs).\nSpeaker: stronger nearfield acoustic blend (−5 dB, 310 µs).\n2nd-order head-shadow filter; mono passes unchanged."),
+                    title: loc("Crossfeed presets")
                 )
                 Toggle(isOn: .mainActor(
                     get: { bassCentre },
@@ -419,9 +410,8 @@ struct DSPSetupView: View {
                 .toggleStyle(.checkbox)
                 .disabled(preset == 0)
                 .infoHover(
-                    "For hard-panned old stereo: moves deep bass toward the centre (about −11 dB of side at 20 Hz, "
-                        + "−3 dB at 100 Hz, flat above 500 Hz). Mono-safe.",
-                    title: "Centre vintage bass"
+                    loc("For hard-panned old stereo: moves deep bass toward the centre (about −11 dB of side at 20 Hz, −3 dB at 100 Hz, flat above 500 Hz). Mono-safe."),
+                    title: loc("Centre vintage bass")
                 )
             }
             .disabled(!BitExactChrome.dspControlsLive(
@@ -432,7 +422,7 @@ struct DSPSetupView: View {
     }
 
     var oversamplingLPicker: some View {
-        pickerColumn(title: "How much (L)") {
+        pickerColumn(title: loc("How much (L)")) {
             Picker("", selection: .mainActor(
                 get: { dsp.upsampleMultiplierMode },
                 set: { session.setUpsampleMultiplierMode($0) }
@@ -467,9 +457,9 @@ private struct DSPFillRowView: View {
                 .textSelection(.disabled)
                 .infoHover(
                     session.dsp.dspSoloDelta
-                        ? "Diagnostic: you hear the ring difference, not the music."
-                        : "Hear the ringing difference between the two interpolator paths, not the music.",
-                    title: "Hear ring only"
+                        ? loc("Diagnostic: you hear the ring difference, not the music.")
+                        : loc("Hear the ringing difference between the two interpolator paths, not the music."),
+                    title: loc("Hear ring only")
                 )
             }
         }

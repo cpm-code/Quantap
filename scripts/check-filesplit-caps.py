@@ -21,7 +21,7 @@ TEST_CAP_RE = re.compile(r"^#\s*TEST_CAP\s+(\d+)\s*$")
 
 
 def is_test_path(path: str) -> bool:
-    return path.startswith(("QuantapTests/", "Quantap/Audio/Native/NativeTests/"))
+    return path.startswith(("QuantapTests/", "QuantapCoreTests/", "Quantap/Audio/Native/NativeTests/"))
 
 
 def parse_caps(

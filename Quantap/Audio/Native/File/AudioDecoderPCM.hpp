@@ -47,20 +47,6 @@ inline uint64_t readBE64(const uint8_t* p) {
            static_cast<uint64_t>(readBE32(p + 4));
 }
 
-inline int32_t floatToS32(float f) {
-    if (!std::isfinite(f)) {
-        return 0;
-    }
-    const double clamped = std::max(-1.0, std::min(1.0, static_cast<double>(f)));
-    if (clamped <= -1.0) {
-        return quantap::pcm::kInt32Min;
-    }
-    if (clamped >= 1.0) {
-        return quantap::pcm::kInt32Max;
-    }
-    return static_cast<int32_t>(std::llround(clamped * quantap::pcm::kInt32MaxD));
-}
-
 inline std::string trimNullTerminated(const uint8_t* data, size_t len) {
     size_t end = len;
     while (end > 0 && data[end - 1] == '\0') {

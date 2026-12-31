@@ -222,7 +222,7 @@ extension PackedPipeTests {
 
 extension PackedPipeTests {
     @Test func unconfirmedTapVoteDoesNotHideAlways24Handoff() {
-        let music16 = PackedPipe.hopNativeBits(tapBadge: "INT24", tapConfirmed: false, tapModified: false, musicBits: 16)
+        let music16 = PackedPipe.hopNativeBits(kind: .int24, tapConfirmed: false, tapModified: false, musicBits: 16)
         #expect(music16 == 16)
         let off = PackedPipe.handoffDepth(nativeBits: music16, dspOn: false, lock24: false, rendererMax: 24)
         _ = PackedPipe.handoffDepth(nativeBits: music16, dspOn: false, lock24: true, rendererMax: 24)
@@ -230,8 +230,8 @@ extension PackedPipeTests {
         #expect(PackedPipe.packedHopWidth(
             nativeBits: music16, dspOn: false, lock24: true, rendererMax: 24
         ).label == "16-in-int32")
-        #expect(PackedPipe.hopNativeBits(tapBadge: "INT16", tapConfirmed: true, tapModified: false, musicBits: 16) == 16)
-        #expect(PackedPipe.hopNativeBits(tapBadge: "INT24", tapConfirmed: true, tapModified: false, musicBits: 16) == 24)
+        #expect(PackedPipe.hopNativeBits(kind: .int16, tapConfirmed: true, tapModified: false, musicBits: 16) == 16)
+        #expect(PackedPipe.hopNativeBits(kind: .int24, tapConfirmed: true, tapModified: false, musicBits: 16) == 24)
         let packedFromMusic = PackedPipe.packedNativeBits(musicBits: 16)
         #expect(packedFromMusic == 16)
         #expect(HopWidth.packedContainer(
@@ -312,33 +312,6 @@ extension PackedPipeTests {
         #expect(widen(16, .int24, confirm: bar, modified: true) == 24)
         #expect(widen(16, .modified24, confirm: bar, modified: true) == 24)
         #expect(widen(16, .int16, confirm: bar, modified: true) == nil)
-    }
-
-    @MainActor
-    @Test func confirmAdoptRefreshesPackWithoutOpeningEgressDuringTransition() {
-        let session = StreamSession(preview: .streaming)
-        defer {
-            session.http.stop()
-            session.setIsStreaming(false)
-        }
-        session.gridHuntState = .playing
-        session.setIsStreaming(true)
-        session.pipeMode = .mixReady
-        session.pipeMode = .transitioningOff
-        #expect(!(session.analyser.confirmAdoptOpensEgress()))
-
-        session.pipeMode = .transitioningOn
-        #expect(!(session.analyser.confirmAdoptOpensEgress()))
-
-        for phase in [GridSessionPhase.hunting, .held] {
-            session.gridHuntState = phase
-            session.pipeMode = .mixReady
-            #expect(!(session.analyser.confirmAdoptOpensEgress()), "\(phase)")
-        }
-
-        session.gridHuntState = .playing
-        session.pipeMode = .mixReady
-        #expect(session.analyser.confirmAdoptOpensEgress(), "proven Play may request egress when PipeMode is ready")
     }
 
     @MainActor

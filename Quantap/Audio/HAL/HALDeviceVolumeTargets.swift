@@ -77,15 +77,6 @@ extension HALDeviceVolume {
         return caps
     }
 
-    static func looksLikeFiiOKAFamily(name: String, uid: String = "") -> Bool {
-        let n = name.lowercased()
-        let u = uid.lowercased()
-        let blob = n + " " + u
-        return blob.contains("fiio") || blob.contains("jade")
-            || blob.contains("ka3") || blob.contains("ka5") || blob.contains("ka11")
-            || blob.contains("ka13") || blob.contains("ka15") || blob.contains("ka17")
-    }
-
     static func probeExtras(
         _ device: AudioObjectID,
         caps precomputed: HALVolumeCaps? = nil,
@@ -94,14 +85,11 @@ extension HALDeviceVolume {
     ) -> HALDeviceExtras {
         guard device != 0 else { return .none }
         let caps = precomputed ?? probe(device, name: name, uid: uid)
-        let family = looksLikeFiiOKAFamily(name: name, uid: uid)
         return HALDeviceExtras(
             hasVolume: caps.canSetVolume,
             hasMute: caps.canMute,
             hasStereoPan: hasStereoPan(device),
-            clockSourceCount: clockSourceCount(device),
-            fiioKAFamily: family,
-            fiioHID: family ? FiiOHID.probe(matchingProduct: name) : nil
+            clockSourceCount: clockSourceCount(device)
         )
     }
 

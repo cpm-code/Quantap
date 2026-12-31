@@ -23,9 +23,6 @@ struct CaptureChromeTests {
             "holdCause",
             "stateKind",
             "streaming",
-            "reclockPhase",
-            "halPressure",
-            "tapAllowed",
             "musicSource",
             "musicPlaying",
             "musicTrackKnown",
@@ -124,7 +121,6 @@ struct CaptureChromeTests {
         #expect(CaptureChrome.GridVoteHop.allCases == [.sourceOut, .tapOutAlias])
         #expect(CaptureChrome.RateOrigin.allCases == [.db, .discovered, .file])
         #expect(ReclockPhase.allCases == [.matching, .reclocking, .pipeRebuild, .ready])
-        #expect(TapCardHuntLabel.allCases == [.holding, .reclocking, .matching])
         #expect(TapPayloadKind.allCases.count == 6)
         #expect(Set(CaptureChrome.Tone.allCases.map(\.rawValue)).count == CaptureChrome.Tone.allCases.count)
         #expect(Set(CaptureChrome.Match.allCases.map(\.rawValue)).count == CaptureChrome.Match.allCases.count)
@@ -163,54 +159,6 @@ extension CaptureChromeTests {
             }
         }
 
-        #expect(CaptureChrome.RateOrigin.resolve(seedHz: nil, lockedHz: 0) == nil)
-        #expect(CaptureChrome.RateOrigin.resolve(seedHz: StreamFormat.cdRate, lockedHz: 7_999) == nil)
-        #expect(CaptureChrome.RateOrigin.resolve(seedHz: StreamFormat.cdRate, lockedHz: .nan) == nil)
-        #expect(CaptureChrome.RateOrigin.resolve(seedHz: nil, lockedHz: 8_000) == nil)
-
-        #expect(CaptureChrome.RateOrigin.resolve(seedHz: nil, lockedHz: StreamFormat.cdRate) == .discovered, "cold park lock is Discovered")
-        #expect(CaptureChrome.RateOrigin.resolve(seedHz: 96_000, lockedHz: StreamFormat.cdRate) == .discovered, "seed rejected / walked away is Discovered")
-        #expect(CaptureChrome.RateOrigin.resolve(seedHz: 96_000, lockedHz: 96_000, historyEnabled: true) == .db, "matching track-rate seed is DB")
-        #expect(CaptureChrome.RateOrigin.resolve(
-            seedHz: 96_000,
-            lockedHz: 96_000,
-            historyEnabled: false
-        ) == .discovered, "history off never claims DB origin")
-        #expect(CaptureChrome.RateOrigin.resolve(
-            seedHz: 96_000,
-            lockedHz: 96_000,
-            historyEnabled: false,
-            fileSeed: true
-        ) == .file, "matching Music file seed is File even with history off")
-        #expect(CaptureChrome.RateOrigin.resolve(
-            seedHz: 96_000,
-            lockedHz: 96_000,
-            fileSeed: true
-        ) == .file, "file seed wins over a would-be DB match")
-        #expect(CaptureChrome.RateOrigin.resolve(
-            seedHz: nil,
-            lockedHz: StreamFormat.cdRate,
-            historyEnabled: false
-        ) == .discovered)
-        for rate in GridSession.huntRates {
-            #expect(CaptureChrome.RateOrigin.resolve(
-                seedHz: rate,
-                lockedHz: rate,
-                historyEnabled: false
-            ) == .discovered, "history off \(rate)")
-        }
-        #expect(CaptureChrome.RateOrigin.resolve(seedHz: 44_100.4, lockedHz: StreamFormat.cdRate, historyEnabled: true) == .db, "walk-rate snap still DB")
-        #expect(CaptureChrome.RateOrigin.resolve(seedHz: StreamFormat.dvdRate, lockedHz: 48_000.2, historyEnabled: true) == .db)
-        for rate in GridSession.huntRates {
-            #expect(CaptureChrome.RateOrigin.resolve(seedHz: rate, lockedHz: rate, historyEnabled: true) == .db, "\(rate)")
-            #expect(CaptureChrome.RateOrigin.resolve(seedHz: nil, lockedHz: rate) == .discovered, "cold \(rate)")
-        }
-        for seed in GridSession.huntRates {
-            for locked in GridSession.huntRates where locked != seed {
-                #expect(CaptureChrome.RateOrigin.resolve(seedHz: seed, lockedHz: locked) == .discovered, "seed=\(seed) lock=\(locked)")
-            }
-        }
-
         #expect(CaptureChrome.default.rateOrigin == nil)
         var snap = CaptureChrome.default
         snap.rateOrigin = .db
@@ -233,7 +181,6 @@ extension CaptureChromeTests {
         #expect(snap.audioFormat == io)
         snap.inputFormat = StreamFormat(sampleRate: StreamFormat.dvdRate, bitDepth: 16, channels: 2)
         snap.stateKind = .running
-        #expect(snap.match == .src, "loopback Match uses tapIOFormat, not tapSampleRate")
         #expect(snap.matchRow.hasPrefix("Resampled"))
     }
 }

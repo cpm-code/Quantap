@@ -2,6 +2,7 @@
 
 #include "AudioDeadlineShared.h"
 #include "QuantapAtomic.h"
+#include "QuantapStereoConvert.hpp"
 #include "SpectrumFFT.h"
 
 namespace quantapSpectrumRingDetail {
@@ -248,8 +249,7 @@ inline void spectrumRingWritePlanarDoubleImpl(
     if (ring == nullptr || left == nullptr || right == nullptr || frames <= 0 || quantap_atomic_load32(&ring->armedFlag) == 0) return;
     spectrumRingMutate(ring, [&]() {
         spectrumRingAppendConverted(ring, frames, sampleRate, [&](float* dst, int offset, int n) {
-            vDSP_vdpsp(left + offset, 1, dst, 2, static_cast<vDSP_Length>(n));
-            vDSP_vdpsp(right + offset, 1, dst + 1, 2, static_cast<vDSP_Length>(n));
+            quantap::stereo::interleavePlanarDoubleToFloatNeon(left + offset, right + offset, dst, n);
         });
         spectrumRingCommitStamp(ring, std::min(frames, ring->capacity), hasSourceCursorEnd, sourceCursorEnd);
     });

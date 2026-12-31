@@ -108,23 +108,10 @@ enum DSPIntentTruth {
         ) != 0
     }
 
-    static func readyMirrorsMatch(sessionOn: Bool, pipeMode: PipeModeState) -> Bool {
-        quantap_dsp_intent_ready_mirrors_match(sessionOn ? 1 : 0, pipeMode.isReady ? 1 : 0, pipeMode.isDSPOnReady ? 1 : 0) != 0
-    }
-
     static let captureIsDownstreamMirror = true
 }
 
 enum PipeModeReadyHandoff {
-    enum Step: String, CaseIterable, Equatable, Sendable {
-        case waitSourceRate
-        case configure
-        case waitDACReadyHeld
-        case playZeroWipeOpen
-    }
-
-    static let steps: [Step] = Step.allCases
-
     static func sourceRateConfirmed(
         ownsLockRate: Bool,
         lockedHz: Double,
@@ -135,10 +122,6 @@ enum PipeModeReadyHandoff {
 
     static func mayConfigureOn(sourceConfirmed: Bool) -> Bool {
         quantap_pipe_mode_may_configure_on(sourceConfirmed ? 1 : 0) != 0
-    }
-
-    static func mayConfigureWithoutSource(streaming: Bool) -> Bool {
-        quantap_pipe_mode_may_configure_without_source(streaming ? 1 : 0) != 0
     }
 
     static func armsSessionBeforeSourceConfirm(
@@ -152,28 +135,11 @@ enum PipeModeReadyHandoff {
     static func mayOpen(dacReady: Bool, playZeroWipeDone: Bool) -> Bool {
         quantap_pipe_mode_may_open(dacReady ? 1 : 0, playZeroWipeDone ? 1 : 0) != 0
     }
-
-    static func mayPerform(
-        _ step: Step,
-        completed: Set<Step>,
-        sourceConfirmed: Bool = false,
-        dacReady: Bool = false
-    ) -> Bool {
-        var mask: UInt32 = 0
-        for s in completed {
-            mask |= UInt32(1) << UInt32(policyCode(s))
-        }
-        return quantap_pipe_mode_may_perform(policyCode(step), mask, sourceConfirmed ? 1 : 0, dacReady ? 1 : 0) != 0
-    }
 }
 
 enum PipeModeEgress {
     static func rate(mixHz: Double, multiplier L: Int, target: PipeModeTarget) -> Double {
         quantap_pipe_mode_egress_rate(mixHz, Int32(L), target.wantsDSPOn ? 1 : 0)
-    }
-
-    static func ratesMatch(_ a: Double, _ b: Double) -> Bool {
-        quantap_pipe_mode_rates_match(a, b) != 0
     }
 
     static func allMatch(pack: Double, ring: Double, usb: Double, client: Double) -> Bool {
@@ -205,14 +171,6 @@ enum PipeModeEgress {
     /// That is a DSP toggle still moving the speaker, not a broken ready quad.
     static func isDSPRateHop(pack: Double, ring: Double, usb: Double, client: Double) -> Bool {
         quantap_pipe_mode_is_dsp_rate_hop(pack, ring, usb, client) != 0
-    }
-
-    static func programmedTripleMatches(clock: Double, client: Double, ring: Double) -> Bool {
-        quantap_pipe_mode_programmed_triple_matches(clock, client, ring) != 0
-    }
-
-    static func mayRequestConfirmAdoptEgress(pipeReady: Bool, holdsUntilLock: Bool) -> Bool {
-        quantap_pipe_mode_may_request_confirm_adopt_egress(pipeReady ? 1 : 0, holdsUntilLock ? 1 : 0) != 0
     }
 
     static func mayProgramPipeReadyUSB(holdsUntilLock: Bool) -> Bool {

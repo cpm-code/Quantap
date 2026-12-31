@@ -86,7 +86,10 @@ struct DSPABOutlineBox: View {
             .labelsHidden()
             .fixedSize()
             .disabled(!armed)
-            .infoHover("Switch live listening between A, B, or X (during blind ABX). Keys: A, B, X.", title: "Listen")
+            .infoHover(
+                loc("Switch live listening between A, B, or X (during blind ABX). Keys: A, B, X."),
+                title: loc("Listen")
+            )
             .background {
                 Group {
                     Button("") { session.setDSPABListen(.a) }
@@ -205,7 +208,7 @@ struct DSPABOutlineBox: View {
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
                     .disabled(!armed)
-                    .infoHover("Runs a blind ABX session comparing System A and System B.", title: "ABX")
+                    .infoHover(loc("Runs a blind ABX session comparing System A and System B."), title: "ABX")
                 Spacer(minLength: 0)
             }
         }
@@ -315,12 +318,12 @@ struct DSPABOutlineBox: View {
             (factory + user).first { $0.id == id }?.menuDisplayLabel
         }
         let label = switch slot {
-        case .live: "\(prefix): Same"
-        case .bypass: "\(prefix): Bypass"
-        case .preset: "\(prefix): \(selectedMenuLabel ?? session.dspAB.dspABPresetName(bank) ?? "Preset")"
+        case .live: loc("\(prefix): Same")
+        case .bypass: loc("\(prefix): Bypass")
+        case .preset: "\(prefix): \(selectedMenuLabel ?? session.dspAB.dspABPresetName(bank) ?? loc("Preset"))"
         }
         return Menu(label) {
-            CheckmarkMenuButton(title: "Same as A", selected: slot == .live) {
+            CheckmarkMenuButton(title: loc("Same as A"), selected: slot == .live) {
                 session.setDSPABBankSlot(bank, .live)
             }
             CheckmarkMenuButton(title: bypassTitle, selected: slot == .bypass) {
@@ -339,18 +342,21 @@ struct DSPABOutlineBox: View {
         }
         .controlSize(.small)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .infoHover("Choose System B's \(prefix) setting (Same as A, Bypass, or a saved preset).", title: "System B \(prefix)")
+        .infoHover(
+            loc("Choose System B's \(prefix) setting (Same as A, Bypass, or a saved preset)."),
+            title: loc("System B \(prefix)")
+        )
     }
 
     private var crossfeedBMenu: some View {
         let code = session.dspAB.abCompareCrossfeedCode
         let label = if code < 0 {
-            "Xfeed: Same"
+            loc("Xfeed: Same")
         } else {
-            "Xfeed: \(DSPCrossfeedCode.presets.first { $0.code == code }?.label ?? "Off")"
+            loc("Xfeed: \(DSPCrossfeedCode.presets.first { $0.code == code }?.label ?? loc("Off"))")
         }
         return Menu(label) {
-            CheckmarkMenuButton(title: "Same as A", selected: code < 0) {
+            CheckmarkMenuButton(title: loc("Same as A"), selected: code < 0) {
                 session.setDSPABCompareCrossfeed(-1)
             }
             Divider()
@@ -362,7 +368,10 @@ struct DSPABOutlineBox: View {
         }
         .controlSize(.small)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .infoHover("Choose System B's Crossfeed setting (Same as A or an independent preset).", title: "System B Crossfeed")
+        .infoHover(
+            loc("Choose System B's Crossfeed setting (Same as A or an independent preset)."),
+            title: loc("System B Crossfeed")
+        )
     }
 
     private func bGainTrimControls() -> some View {
@@ -371,26 +380,26 @@ struct DSPABOutlineBox: View {
             Button("Auto") { session.autoLevelMatchDSPAB() }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .infoHover("Matches System B loudness to System A.", title: "Auto B Trim")
+                .infoHover(loc("Matches System B loudness to System A."), title: loc("Auto B Trim"))
             Button("−1.0") { session.setDSPABCompareGainDb(gain - 1.0) }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .infoHover("Lower System B level by 1.0 dB.", title: "B Trim −1.0 dB")
+                .infoHover(loc("Lower System B level by 1.0 dB."), title: loc("B Trim −1.0 dB"))
             Button("−0.1") { session.setDSPABCompareGainDb(gain - 0.1) }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .infoHover("Lower System B level by 0.1 dB.", title: "B Trim −0.1 dB")
+                .infoHover(loc("Lower System B level by 0.1 dB."), title: loc("B Trim −0.1 dB"))
             Text(String(format: "%+.1f dB", gain))
                 .font(.caption.monospacedDigit())
                 .frame(width: 54, alignment: .center)
             Button("+0.1") { session.setDSPABCompareGainDb(gain + 0.1) }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .infoHover("Raise System B level by 0.1 dB.", title: "B Trim +0.1 dB")
+                .infoHover(loc("Raise System B level by 0.1 dB."), title: loc("B Trim +0.1 dB"))
             Button("+1.0") { session.setDSPABCompareGainDb(gain + 1.0) }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .infoHover("Raise System B level by 1.0 dB.", title: "B Trim +1.0 dB")
+                .infoHover(loc("Raise System B level by 1.0 dB."), title: loc("B Trim +1.0 dB"))
             if abs(gain) >= 0.05 {
                 Button("Reset") { session.setDSPABCompareGainDb(0.0) }
                     .buttonStyle(.borderless)

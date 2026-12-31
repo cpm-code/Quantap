@@ -226,9 +226,10 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     (void)quantap_http_status_code_parse(raw.c_str());
     (void)quantap_upnp_http_route_parse(raw.c_str());
     (void)quantap_soap_action_parse(raw.c_str());
-    (void)quantap_dmr_transport_state_parse(raw.c_str());
-    QuantapHTTPMethod method{};
-    quantap_http_method_parse(raw.c_str(), &method);
+    char dmrStateOut[128] = {};
+    (void)quantap_dmr_transport_state_is_idle_stopped(static_cast<int>(data[0] % 6u), raw.c_str());
+    (void)quantap_dmr_transport_state_soap(
+        static_cast<int>(data[0] % 6u), raw.c_str(), dmrStateOut, static_cast<int>(sizeof(dmrStateOut)));
     (void)quantap_dmr_stream_uri_allows(
         raw.c_str(), raw.c_str(), (data[0] & 1u) != 0 ? 1 : 0,
         static_cast<int>(data[0]) * 257, "192.168.1.5", 8080);

@@ -106,8 +106,8 @@ struct LocalLibraryPlayerBar: View {
                             .foregroundStyle(library.shuffleEnabled ? Color.accentColor : Color.secondary)
                     }
                     .buttonStyle(.plain)
-                    .infoHover(library.shuffleEnabled ? "Shuffle On" : "Shuffle Off")
-                    .accessibilityLabel(library.shuffleEnabled ? "Shuffle On" : "Shuffle Off")
+                    .infoHover(library.shuffleEnabled ? loc("Shuffle On") : loc("Shuffle Off"))
+                    .accessibilityLabel(library.shuffleEnabled ? loc("Shuffle On") : loc("Shuffle Off"))
 
                     Button {
                         library.cycleRepeatMode()
@@ -128,7 +128,7 @@ struct LocalLibraryPlayerBar: View {
                     artworkThumbnail
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text(library.currentTrack?.displayTitle ?? "Not Playing")
+                            Text(library.currentTrack?.displayTitle ?? loc("Not Playing"))
                                 .font(.caption.weight(.semibold))
                                 .lineLimit(1)
                             if let subtitle = nowPlayingSubtitle, !subtitle.isEmpty {

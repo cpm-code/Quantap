@@ -31,6 +31,8 @@ extension LocalLibraryController {
         }
         if st.transitionGen != lastObservedTransitionGen, startTask == nil {
             setLastObservedTransitionGen(st.transitionGen)
+            // C++ GaplessFileStream has consumed mNext and promoted next pre-gain; clear before re-arming.
+            preArmedNext = nil
             if let idx = currentIndex, let nextIdx = nextAutoAdvanceIndex(after: idx) {
                 currentIndex = nextIdx
                 setCurrentCoverData(queue[nextIdx].metadata?.coverData)
@@ -85,6 +87,7 @@ extension LocalLibraryController {
                     adjacentSameAlbum: isTrackInAlbumSequence(at: stageIdx),
                     isDecimatedDSD: queue[stageIdx].info?.isDSD == true && !nextCfg.dopEnabled
                 )
+                session?.stageSourceToSinkTrackPreGain(nextOverride: (hasNext: false, nextDb: nil))
                 let bridge = fileBridge
                 var switched = await runFileControl {
                     bridge.advanceFormatSwitch(nextCfg.endpointBits, nextCfg.multiplier, nextCfg.dopEnabled)
@@ -95,6 +98,10 @@ extension LocalLibraryController {
                         await runFileControl { bridge.stop() }
                     }
                     return
+                }
+                if switched {
+                    // advanceFormatSwitch consumed mNext; clear so syncPreArmedNext re-arms even same-path next tracks.
+                    preArmedNext = nil
                 }
                 var resolvedCfg = nextCfg
                 if nextCfg.dopEnabled, !switched,
@@ -109,6 +116,9 @@ extension LocalLibraryController {
                         logPrefix: "DoP format-switch failed"
                     ), let postStageIdx = queue.firstIndex(where: { $0.id == nextItemID }) else { return }
                     let nextArm = resolveNextPreArm(forCurrentItem: nextItem, currentIndex: postStageIdx)
+                    session?.stageSourceToSinkTrackPreGain(
+                        nextOverride: (hasNext: nextArm != nil, nextDb: nextArm?.preGainDb)
+                    )
                     let startFrame = nextItem.info?.frame(atSeconds: nextItem.cueOffsetSeconds) ?? 0
                     let pausedNow = isPaused
                     switched = await runFileControl {
@@ -153,6 +163,7 @@ extension LocalLibraryController {
                     setPlaybackActive(playing: false, paused: false, config: nil)
                     preArmedNext = nil
                     session?.syncReplayGainForActiveTrack()
+                    session?.stageSourceToSinkTrackPreGain()
                     session?.playbackEngine.noteSourceStopped(.localFiles)
                 } else {
                     let failureIdx = queue.firstIndex(where: { $0.id == nextItemID }) ?? nextIdx

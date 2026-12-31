@@ -10,8 +10,8 @@ enum InputSourceMode: String, CaseIterable, Identifiable, Sendable {
 
     var label: String {
         switch self {
-        case .appleMusic: "Music"
-        case .localFiles: "Library"
+        case .appleMusic: loc("Music")
+        case .localFiles: loc("Library")
         }
     }
 

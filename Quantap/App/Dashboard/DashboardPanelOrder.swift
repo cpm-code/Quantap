@@ -34,24 +34,24 @@ enum DashboardPanelID: String, CaseIterable, Sendable {
         case .dsp: "DSP"
         case .abCompare: "A|B"
         case .tone: "PEQ"
-        case .loudness: "Loudness"
-        case .crossfeed: "Crossfeed"
-        case .interpolator: "Interpolator"
-        case .dspOutput: "Output"
-        case .profiles: String(localized: "Profiles")
-        case .outputs: String(localized: "Outputs")
-        case .remoteRenderers: String(localized: "Remote renderers")
-        case .outputsDoP: String(localized: "DSD")
-        case .outputsSync: String(localized: "Sync")
-        case .diagnostics: String(localized: "Diagnostics")
-        case .tapProbe: String(localized: "Tap probe")
-        case .diagCapture: String(localized: "Audio path")
-        case .diagChrome: String(localized: "UI")
-        case .diagBitExact: String(localized: "Bit tests")
-        case .diagTrace: String(localized: "PCM trace")
-        case .diagLogging: String(localized: "Logging")
-        case .analyser: String(localized: "Analyser")
-        case .analyserCompare: String(localized: "Compare")
+        case .loudness: loc("Loudness")
+        case .crossfeed: loc("Crossfeed")
+        case .interpolator: loc("Interpolator")
+        case .dspOutput: loc("Output")
+        case .profiles: loc("Profiles")
+        case .outputs: loc("Outputs")
+        case .remoteRenderers: loc("Remote renderers")
+        case .outputsDoP: loc("DSD")
+        case .outputsSync: loc("Sync")
+        case .diagnostics: loc("Diagnostics")
+        case .tapProbe: loc("Tap probe")
+        case .diagCapture: loc("Audio path")
+        case .diagChrome: loc("UI")
+        case .diagBitExact: loc("Bit tests")
+        case .diagTrace: loc("PCM trace")
+        case .diagLogging: loc("Logging")
+        case .analyser: loc("Analyser")
+        case .analyserCompare: loc("Compare")
         }
     }
 
@@ -113,10 +113,10 @@ enum DashboardPanelMove: String, Equatable, Sendable, CaseIterable {
 
     var title: String {
         switch self {
-        case .up: String(localized: "Move Up")
-        case .down: String(localized: "Move Down")
-        case .top: String(localized: "Move to Top")
-        case .bottom: String(localized: "Move to Bottom")
+        case .up: loc("Move Up")
+        case .down: loc("Move Down")
+        case .top: loc("Move to Top")
+        case .bottom: loc("Move to Bottom")
         }
     }
 }

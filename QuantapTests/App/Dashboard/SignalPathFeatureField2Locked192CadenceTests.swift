@@ -20,9 +20,6 @@ extension SignalPathFeatureTests {
     }
 
     @Test func field3bDSPOffRestampBudgetMixNotLive() {
-        #expect(Int(quantap_dsp_off_restamp_usb_sets_per_off_toggle(0)) == 1)
-        let h = SignalPathFeatureHarness(layout: .streaming)
-        #expect(h.usbSetsForDSPOffToggle(mixLive: false) == 1)
         #expect(Int(quantap_dsp_off_restamp_rebuild_usb_sets(0, 1)) == 0)
     }
 

@@ -4,9 +4,9 @@ import SwiftUI
 
 /// Titled Notes window; must not keep the tap alive after the dashboard closes (`QuantapWindowClose`).
 enum MusicInsightWindow {
-    static let title = String(localized: "Insights")
+    static let title = loc("Insights")
     static let id = "track-insight"
-    static let openHint = String(localized: "Open track insights")
+    static let openHint = loc("Open track insights")
     static let artHoverTitle = title
 
     static func isDashboard(title: String, identifier: String?) -> Bool {

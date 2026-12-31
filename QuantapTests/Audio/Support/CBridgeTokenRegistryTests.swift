@@ -108,7 +108,7 @@ struct CBridgeTokenRegistryTests {
             let renderer = LocalMediaRenderer()
             weakRenderer = renderer
             try renderer.start()
-            await renderer.stop(reason: .serverShutdown)
+            await renderer.stop()
 
             let advertiser = SSDPAdvertiser()
             weakAdvertiser = advertiser

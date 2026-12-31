@@ -15,7 +15,7 @@ struct ProfileSettingsInspectorView: View {
     }
 
     private var headerTitle: String {
-        guard let profile else { return "Live Settings" }
+        guard let profile else { return loc("Live Settings") }
         return OutputProfileDisplay.displayName(for: profile, session: session)
     }
 
@@ -87,19 +87,21 @@ struct ProfileSettingsInspectorView: View {
             Spacer(minLength: 8)
             if let profile {
                 DashboardCapsuleBadge(
-                    text: profile.endpointKey == nil ? "Shared" : "Bound",
+                    text: profile.endpointKey == nil ? loc("Shared") : loc("Bound"),
                     color: .secondary,
                     fillOpacity: 0.14
                 )
                 if diffCount > 0 {
                     DashboardCapsuleBadge(
-                        text: "\(diffCount) differ\(diffCount == 1 ? "s" : "")",
+                        text: diffCount == 1
+                            ? loc("1 differs")
+                            : loc("\(diffCount) differ"),
                         color: .orange,
                         fillOpacity: 0.18
                     )
                 } else {
                     DashboardCapsuleBadge(
-                        text: "Matches live",
+                        text: loc("Matches live"),
                         color: .green,
                         fillOpacity: 0.16
                     )

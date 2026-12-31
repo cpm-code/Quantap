@@ -1,4 +1,5 @@
 #include "SpectrumFFTInternal.hpp"
+#include "QuantapStereoConvert.hpp"
 #include "SpectrumFFTInternal.h"
 #include <memory>
 #include "MixPlaybackBridge.h"
@@ -56,12 +57,7 @@ void quantap_spectrum_meter_kernel_push(
     double* planarR = kernel->planarR.data();
     double* tpL = kernel->truePeakL.data();
     double* tpR = kernel->truePeakR.data();
-    // Widen via Accelerate (NEON), scrub NaN/Inf; EMAs/K-weighting stay serial per sample.
-    const vDSP_Length n = static_cast<vDSP_Length>(frames);
-    vDSP_vspdp(interleaved, 2, planarL, 1, n);
-    vDSP_vspdp(interleaved + 1, 2, planarR, 1, n);
-    spectrumScrubNonFinite(planarL, frames);
-    spectrumScrubNonFinite(planarR, frames);
+    quantap::stereo::deinterleaveFloatToPlanarDoubleScrubNeon(interleaved, planarL, planarR, frames);
     kernel->tpL.pushBlock(planarL, frames, tpL, kernel->truePeakWork.data());
     kernel->tpR.pushBlock(planarR, frames, tpR, kernel->truePeakWork.data());
     // Hoist K-weighting biquad states into NEON registers across the frame loop.

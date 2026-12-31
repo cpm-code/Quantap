@@ -209,24 +209,43 @@ struct QuantapDSPToneGraphicFFT {
                 vDSP_fft_zripD(lane.setup, &fdlSlot, 1, static_cast<vDSP_Length>(log2n), FFT_FORWARD);
                 accumulateParts(lane, fdlSlot, lane.fdlHead, s);
                 vDSP_fft_zripD(lane.setup, &s, 1, static_cast<vDSP_Length>(log2n), FFT_INVERSE);
-                vDSP_ztocD(
-                    &s,
-                    1,
-                    reinterpret_cast<DSPDoubleComplex*>(lane.padded.data()),
-                    2,
-                    static_cast<vDSP_Length>(half));
-                vDSP_vaddD(
-                    lane.padded.data() + lane.partFill,
-                    1,
-                    tail + lane.partFill,
-                    1,
-                    x + done,
-                    1,
-                    static_cast<vDSP_Length>(take));
+                const int startIdx = lane.partFill;
+                const int endIdx = startIdx + take;
+                int idx = startIdx;
+                int dstIdx = done;
+                if ((idx & 1) != 0 && idx < endIdx) {
+                    x[dstIdx++] = s.imagp[idx >> 1] + tail[idx];
+                    ++idx;
+                }
+                // Keep fused NEON unpack+add instead of vDSP_ztocD + vDSP_vaddD (avoids intermediate buffer pass).
+                for (; idx + 4 <= endIdx; idx += 4, dstIdx += 4) {
+                    const int k = idx >> 1;
+                    const float64x2x2_t prev = vld2q_f64(tail + idx);
+                    const float64x2x2_t out = {{vaddq_f64(vld1q_f64(s.realp + k), prev.val[0]),
+                                                vaddq_f64(vld1q_f64(s.imagp + k), prev.val[1])}};
+                    vst2q_f64(x + dstIdx, out);
+                }
+                for (; idx < endIdx; ++idx, ++dstIdx) {
+                    const double val = (idx & 1) == 0 ? s.realp[idx >> 1] : s.imagp[idx >> 1];
+                    x[dstIdx] = val + tail[idx];
+                }
                 lane.partFill += take;
                 if (lane.partFill == block) {
                     lane.fdlHead = nextHead;
-                    std::memcpy(tail, lane.padded.data() + block, static_cast<size_t>(block) * bytes);
+                    const int halfBlock = block / 2;
+                    int k = 0;
+                    for (; k + 1 < halfBlock; k += 2) {
+                        const float64x2x2_t nextTail = {{vld1q_f64(s.realp + halfBlock + k),
+                                                         vld1q_f64(s.imagp + halfBlock + k)}};
+                        vst2q_f64(tail + static_cast<size_t>(k) * 2, nextTail);
+                    }
+                    for (; k < halfBlock; ++k) {
+                        tail[k * 2] = s.realp[halfBlock + k];
+                        tail[k * 2 + 1] = s.imagp[halfBlock + k];
+                    }
+                    if ((block & 1) != 0) {
+                        tail[block - 1] = s.realp[halfBlock + (block >> 1)];
+                    }
                     lane.partFill = 0;
                 }
                 done += take;
@@ -252,23 +271,59 @@ struct QuantapDSPToneGraphicFFT {
         s.realp[0] = dc;
         s.imagp[0] = nyq;
         vDSP_fft_zripD(lane.setup, &s, 1, static_cast<vDSP_Length>(log2n), FFT_INVERSE);
-        vDSP_ztocD(
-            &s,
-            1,
-            reinterpret_cast<DSPDoubleComplex*>(lane.padded.data()),
-            2,
-            static_cast<vDSP_Length>(half));
-        // Head plus the previous tail is this chunk; the spill is the next tail.
+        // Fused split-complex unpack + overlap-add directly into x and tail (no lane.padded round-trip).
+        auto unpackAdd = [&](int srcOffset, double* dst, int len) {
+            int j = 0;
+            int idx = srcOffset;
+            if ((idx & 1) != 0 && j < len) {
+                dst[j] += s.imagp[idx >> 1];
+                ++j;
+                ++idx;
+            }
+            for (; j + 4 <= len; j += 4, idx += 4) {
+                const int kp = idx >> 1;
+                const float64x2x2_t prev = vld2q_f64(dst + j);
+                const float64x2x2_t out = {{vaddq_f64(prev.val[0], vld1q_f64(s.realp + kp)),
+                                            vaddq_f64(prev.val[1], vld1q_f64(s.imagp + kp))}};
+                vst2q_f64(dst + j, out);
+            }
+            for (; j < len; ++j, ++idx) {
+                dst[j] += (idx & 1) == 0 ? s.realp[idx >> 1] : s.imagp[idx >> 1];
+            }
+        };
+        auto unpackStore = [&](int srcOffset, double* dst, int len) {
+            int j = 0;
+            int idx = srcOffset;
+            if ((idx & 1) != 0 && j < len) {
+                dst[j] = s.imagp[idx >> 1];
+                ++j;
+                ++idx;
+            }
+            for (; j + 4 <= len; j += 4, idx += 4) {
+                const int kp = idx >> 1;
+                const float64x2x2_t out = {{vld1q_f64(s.realp + kp), vld1q_f64(s.imagp + kp)}};
+                vst2q_f64(dst + j, out);
+            }
+            for (; j < len; ++j, ++idx) {
+                dst[j] = (idx & 1) == 0 ? s.realp[idx >> 1] : s.imagp[idx >> 1];
+            }
+        };
         if (count >= histN) {
-            vDSP_vaddD(lane.padded.data(), 1, tail, 1, x, 1, static_cast<vDSP_Length>(histN));
-            std::memcpy(x + histN, lane.padded.data() + histN, static_cast<size_t>(count - histN) * bytes);
-            std::memcpy(tail, lane.padded.data() + count, static_cast<size_t>(histN) * bytes);
+            for (int j = 0; j < histN; ++j) {
+                x[j] = tail[j];
+            }
+            unpackAdd(0, x, histN);
+            unpackStore(histN, x + histN, count - histN);
+            unpackStore(count, tail, histN);
         } else {
-            vDSP_vaddD(lane.padded.data(), 1, tail, 1, x, 1, static_cast<vDSP_Length>(count));
+            for (int j = 0; j < count; ++j) {
+                x[j] = tail[j];
+            }
+            unpackAdd(0, x, count);
             const int keep = histN - count;
             std::memmove(tail, tail + count, static_cast<size_t>(keep) * bytes);
-            vDSP_vaddD(tail, 1, lane.padded.data() + count, 1, tail, 1, static_cast<vDSP_Length>(keep));
-            std::memcpy(tail + keep, lane.padded.data() + histN, static_cast<size_t>(count) * bytes);
+            unpackAdd(count, tail, keep);
+            unpackStore(histN, tail + keep, count);
         }
     }
 

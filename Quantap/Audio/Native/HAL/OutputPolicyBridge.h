@@ -23,8 +23,6 @@ typedef struct QuantapOutputRouterPlan {
     int32_t remoteSelected;
 } QuantapOutputRouterPlan;
 
-int quantap_output_policy_hog_exclusive(int localMode);
-int quantap_output_policy_may_combine_local_dac_and_local_renderer(void);
 int quantap_output_policy_can_start_tap(
     int rendererReady,
     int selectedMonitor,
@@ -36,12 +34,6 @@ int quantap_output_policy_can_start_tap(
     int isLocalDACMode,
     int outputIsUnsafe);
 int quantap_output_policy_needs_fanout(int localMode, int remoteSelected);
-int quantap_output_policy_hog_released(int fromMode, int toMode);
-int quantap_output_policy_fanout_starts(
-    int fromLocalMode, int fromRemote, int toLocalMode, int toRemote);
-int quantap_output_policy_fanout_stops(
-    int fromLocalMode, int fromRemote, int toLocalMode, int toRemote);
-int quantap_output_policy_default_volume_is_software(void);
 QuantapOutputRouterPlan quantap_output_policy_router(
     int outputMode, int lanMonitorEnabled, int remoteSelected);
 

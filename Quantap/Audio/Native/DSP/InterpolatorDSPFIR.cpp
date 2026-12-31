@@ -17,11 +17,20 @@ namespace {
 constexpr int kFIRWorkers = 3;
 constexpr int kFIRLanes = 4;
 
+enum class FIRLaneKind : uint8_t {
+    kProcess,
+    kProcessDual,
+    kPrepareInput,
+    kApplyPrimary,
+    kApplySecondary,
+};
+
 struct FIRLane {
     InterpolatorDSP* dsp = nullptr;
     const double* in = nullptr;
     double* outA = nullptr;
     double* outB = nullptr;
+    FIRLaneKind kind = FIRLaneKind::kProcess;
 };
 
 struct FIRFanout;
@@ -50,11 +59,24 @@ std::atomic<FIRFanout*> held{nullptr};
 std::once_flag firInitOnce;
 
 void firRunLane(const FIRLane& lane) {
-    if (lane.dsp == nullptr || lane.in == nullptr || lane.outA == nullptr) return;
-    if (lane.outB != nullptr)
-        lane.dsp->processDual(lane.in, lane.outA, lane.outB);
-    else
-        lane.dsp->process(lane.in, lane.outA);
+    if (lane.dsp == nullptr) return;
+    switch (lane.kind) {
+    case FIRLaneKind::kProcess:
+        if (lane.in != nullptr && lane.outA != nullptr) lane.dsp->process(lane.in, lane.outA);
+        break;
+    case FIRLaneKind::kProcessDual:
+        if (lane.in != nullptr && lane.outA != nullptr) lane.dsp->processDual(lane.in, lane.outA, lane.outB);
+        break;
+    case FIRLaneKind::kPrepareInput:
+        if (lane.in != nullptr) lane.dsp->prepareInput(lane.in);
+        break;
+    case FIRLaneKind::kApplyPrimary:
+        if (lane.outA != nullptr) lane.dsp->applyPrimary(lane.outA);
+        break;
+    case FIRLaneKind::kApplySecondary:
+        if (lane.outA != nullptr) lane.dsp->applySecondary(lane.outA);
+        break;
+    }
 }
 
 void* firWorker(void* rawArg) {
@@ -259,11 +281,24 @@ void quantap_fir_dual(
     const double* inL, const double* inR,
     double* outLinL, double* outMinL, double* outLinR, double* outMinR) {
     if (!left || !right || !inL || !inR || !outLinL || !outMinL || !outLinR || !outMinR) return;
-    const FIRLane lanes[2] = {
-        {left, inL, outLinL, outMinL},
-        {right, inR, outLinR, outMinR},
+    if (left == right) {
+        left->processDual(inL, outLinL, outMinL);
+        right->processDual(inR, outLinR, outMinR);
+        return;
+    }
+    FIRFanout* fan = firFanout();
+    const FIRLane prepLanes[2] = {
+        {left, inL, nullptr, nullptr, FIRLaneKind::kPrepareInput},
+        {right, inR, nullptr, nullptr, FIRLaneKind::kPrepareInput},
     };
-    firPublishRun(firFanout(), lanes, 2);
+    firPublishRun(fan, prepLanes, 2);
+    const FIRLane applyLanes[4] = {
+        {left, nullptr, outLinL, nullptr, FIRLaneKind::kApplyPrimary},
+        {right, nullptr, outLinR, nullptr, FIRLaneKind::kApplyPrimary},
+        {left, nullptr, outMinL, nullptr, FIRLaneKind::kApplySecondary},
+        {right, nullptr, outMinR, nullptr, FIRLaneKind::kApplySecondary},
+    };
+    firPublishRun(fan, applyLanes, 4);
 }
 
 } // extern "C"

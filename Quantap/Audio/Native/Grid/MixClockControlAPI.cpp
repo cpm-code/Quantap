@@ -5,7 +5,6 @@
 #include <atomic>
 #include <cstring>
 #include "MixClockWriteExecutionBridge.h"
-#include "GridHuntMixExecutionBridge.h"
 #include "SessionExecutionHostRunBridge.h"
 #include "SessionExecutionPlayPath.h"
 #include "AudioDeadlinePolicy.h"
@@ -61,38 +60,7 @@ void pushMixClockNote(const char* text) {
     quantap_rt_log_push_note(quantapLogAmountGeneral, quantapLogComponentMixClock, text);
 }
 
-namespace {
-
-void push(QuantapMixClockWriteExecutionPlan* plan, int op) {
-    if (plan == nullptr || plan->count >= quantapMixClockWriteExecMaxOps) {
-        return;
-    }
-    plan->ops[plan->count++] = op;
-}
-
-} // namespace
-
 extern "C" {
-
-void quantap_write_mix_clock_execution_plan(
-    int authorityCode,
-    QuantapMixClockWriteExecutionPlan* outPlan) {
-    if (outPlan == nullptr) return;
-    std::memset(outPlan, 0, sizeof(*outPlan));
-    const int maySet = quantap_mix_clock_authority_may_set(authorityCode);
-    outPlan->maySetAuthority = maySet;
-    push(outPlan, quantapMixClockWriteOpWriteMixClock);
-}
-
-void quantap_write_mix_clock_execution_plan_for_playback(
-    int authorityCode,
-    QuantapMixClockWriteExecutionPlan* outPlan) {
-    if (outPlan == nullptr) {
-        return;
-    }
-    quantap_write_mix_clock_execution_plan(
-        authorityCode, outPlan);
-}
 
 int quantap_mix_clock_log_due(
     QuantapMixClockLogState* state,
@@ -111,29 +79,6 @@ int quantap_mix_clock_log_due(
     state->lastAuthority = authorityCode;
     state->lastDidSet = didSet != 0 ? 1 : 0;
     return 1;
-}
-
-void quantap_mix_nominal_write_plan(
-    int hasCurrent,
-    double currentRate,
-    double requested,
-    const double* available,
-    int availableCount,
-    QuantapMixNominalWritePlan* outPlan) {
-    if (outPlan == nullptr) return;
-    std::memset(outPlan, 0, sizeof(*outPlan));
-    outPlan->requested = requested;
-    const double target = quantap_stream_cap_rate(requested, available, availableCount);
-    outPlan->target = target;
-    if (hasCurrent != 0 && quantap_hal_rate_matches(currentRate, target) != 0) {
-        outPlan->kind = quantapMixNominalWriteAlreadyMatches;
-        return;
-    }
-    if (available != nullptr && availableCount > 0 && quantap_hal_rate_matches(target, requested) == 0) {
-        outPlan->kind = quantapMixNominalWriteRefusedUnavailable;
-        return;
-    }
-    outPlan->kind = quantapMixNominalWriteWrite;
 }
 
 void quantap_mix_clock_follow_publish(QuantapMixClockFollowState* state, int followsMusic) {

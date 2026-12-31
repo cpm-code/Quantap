@@ -207,6 +207,7 @@ double quantap_tone_audible_max_hz(double sampleRate);
 /// Option-drag Q (`dy` pixels down, clamped 0.05..40 matching Swift NaN behavior).
 double quantap_dsp_tone_q_from_option_drag(double base, double dy);
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Log-spaced |H| trace (`count+1` points, `count` clamped >= 2); returns points written.
 int quantap_tone_magnitude_trace(
     int bypass,
@@ -247,6 +248,7 @@ void quantap_tone_magnitude_peak(
     int count,
     double* _Nullable outHz,
     double* _Nullable outDb);
+#endif
 
 double quantap_tone_analog_lowpass(double omega, double omega0, double q);
 double quantap_tone_analog_highpass(double omega, double omega0, double q);

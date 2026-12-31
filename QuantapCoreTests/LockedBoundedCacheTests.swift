@@ -2,14 +2,13 @@ import Foundation
 @testable import QuantapCore
 import Testing
 
-@Suite
 struct LockedBoundedCacheTests {
-    @Test func testMissingKeyReadsNil() {
+    @Test func missingKeyReadsNil() {
         let cache = LockedBoundedCache<String, Int>(capacity: 2)
         #expect(cache.value(for: "a") == nil)
     }
 
-    @Test func testReplaceKeepsInsertionOrderSoTheOldestKeyIsEvicted() {
+    @Test func replaceKeepsInsertionOrderSoTheOldestKeyIsEvicted() {
         let cache = LockedBoundedCache<String, Int>(capacity: 2)
         cache.store(1, for: "oldest")
         cache.store(2, for: "newer")
@@ -20,7 +19,7 @@ struct LockedBoundedCacheTests {
         #expect(cache.value(for: "third") == 3)
     }
 
-    @Test func testCapacityOneKeepsOnlyTheLatestNewKey() {
+    @Test func capacityOneKeepsOnlyTheLatestNewKey() {
         let cache = LockedBoundedCache<Int, String>(capacity: 1)
         cache.store("a", for: 1)
         cache.store("b", for: 2)
@@ -30,7 +29,7 @@ struct LockedBoundedCacheTests {
         #expect(cache.value(for: 2) == "c")
     }
 
-    @Test func testStoreIfAbsentKeepsTheFirstValue() {
+    @Test func storeIfAbsentKeepsTheFirstValue() {
         let cache = LockedBoundedCache<String, Int>(capacity: 1)
         #expect(cache.storeIfAbsent(1, for: "a") == 1)
         #expect(cache.storeIfAbsent(2, for: "a") == 1)
@@ -40,7 +39,7 @@ struct LockedBoundedCacheTests {
         #expect(cache.value(for: "b") == 3)
     }
 
-    @Test func testRemoveDropsTheKeyAndFreesCapacity() {
+    @Test func removeDropsTheKeyAndFreesCapacity() {
         let cache = LockedBoundedCache<String, Int>(capacity: 1)
         cache.store(1, for: "a")
         cache.remove("missing")
@@ -51,7 +50,7 @@ struct LockedBoundedCacheTests {
         #expect(cache.value(for: "a") == nil)
     }
 
-    @Test func testRemoveWhereDropsMatchingKeys() {
+    @Test func removeWhereDropsMatchingKeys() {
         let cache = LockedBoundedCache<String, Int>(capacity: 4)
         cache.store(1, for: "keep")
         cache.store(2, for: "drop-a")
@@ -65,14 +64,14 @@ struct LockedBoundedCacheTests {
         #expect(cache.value(for: "next") == 4)
     }
 
-    @Test func testRemoveWhereOnAnEmptyMatchLeavesEntries() {
+    @Test func removeWhereOnAnEmptyMatchLeavesEntries() {
         let cache = LockedBoundedCache<String, Int>(capacity: 2)
         cache.store(1, for: "a")
         cache.remove { $0 == "nope" }
         #expect(cache.value(for: "a") == 1)
     }
 
-    @Test func testRemoveAllClearsEveryKey() {
+    @Test func removeAllClearsEveryKey() {
         let cache = LockedBoundedCache<String, Int>(capacity: 2)
         cache.store(1, for: "a")
         cache.store(2, for: "b")

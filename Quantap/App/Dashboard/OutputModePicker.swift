@@ -246,38 +246,8 @@ enum RemoteHTTPIdleGate {
 }
 
 enum OutputPolicy {
-    static func hogExclusive(_ mode: LocalMonitorMode) -> Bool {
-        quantap_output_policy_hog_exclusive(mode.policyCode) != 0
-    }
-
-    static func mayCombineLocalDACAndLocalRenderer() -> Bool {
-        quantap_output_policy_may_combine_local_dac_and_local_renderer() != 0
-    }
-
     static func needsFanout(localMode: LocalMonitorMode, remoteSelected: Bool) -> Bool {
         quantap_output_policy_needs_fanout(localMode.policyCode, remoteSelected ? 1 : 0) != 0
-    }
-
-    static func hogReleased(from: LocalMonitorMode, to: LocalMonitorMode) -> Bool {
-        quantap_output_policy_hog_released(from.policyCode, to.policyCode) != 0
-    }
-
-    static func fanoutStarts(from: OutputRouter, to: OutputRouter) -> Bool {
-        quantap_output_policy_fanout_starts(
-            from.localMode.policyCode,
-            from.remoteSelected ? 1 : 0,
-            to.localMode.policyCode,
-            to.remoteSelected ? 1 : 0
-        ) != 0
-    }
-
-    static func fanoutStops(from: OutputRouter, to: OutputRouter) -> Bool {
-        quantap_output_policy_fanout_stops(
-            from.localMode.policyCode,
-            from.remoteSelected ? 1 : 0,
-            to.localMode.policyCode,
-            to.remoteSelected ? 1 : 0
-        ) != 0
     }
 
     static func router(
@@ -287,10 +257,6 @@ enum OutputPolicy {
     ) -> OutputRouter {
         let plan = quantap_output_policy_router(mode.policyCode, lanMonitorEnabled ? 1 : 0, remoteSelected ? 1 : 0)
         return OutputRouter(localMode: LocalMonitorMode.fromPolicyCode(plan.localMode), remoteSelected: plan.remoteSelected != 0)
-    }
-
-    static func defaultVolumeIsSoftware() -> Bool {
-        quantap_output_policy_default_volume_is_software() != 0
     }
 }
 
@@ -333,10 +299,10 @@ struct UISpectrumMetricsGrid: View {
             }
             .font(.system(size: 11).monospacedDigit())
             .lineLimit(1)
-            Text(String(localized: "CPU load \(String(format: "%.1f%%", core)) of one core, not of the block-time \("%") above"))
+            Text(loc("CPU load \(String(format: "%.1f%%", core)) of one core, not of the block-time \("%") above"))
                 .font(.caption.weight(.semibold))
                 .padding(.top, 4)
-                .accessibilityLabel(String(localized: "CPU load \(String(format: "%.1f", core)) percent of one core, not of the time-allowance percent above"))
+                .accessibilityLabel(loc("CPU load \(String(format: "%.1f", core)) percent of one core, not of the time-allowance percent above"))
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("UI")

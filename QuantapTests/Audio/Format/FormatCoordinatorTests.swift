@@ -3,35 +3,6 @@ import Testing
 
 /// `playerInfo` parse only. No `tell application "Music"`.
 final class FormatCoordinatorTests {
-    @Test func trackKeyJoinsArtistAndName() {
-        let key = MusicPlayerInfo.trackKey(userInfo: [
-            "Name": "Song",
-            "Artist": "Band",
-        ])
-        // Concrete RS join — not trackKey == makeTrackKey (trackKey calls makeTrackKey).
-        #expect(key == "Band\u{1e}Song")
-        #expect(key?.contains("\u{1e}") == true)
-    }
-
-    @Test func trackKeyIgnoresEmptyName() {
-        #expect(MusicPlayerInfo.trackKey(userInfo: ["Artist": "Band"]) == nil)
-        #expect(MusicPlayerInfo.trackKey(userInfo: ["Name": ""]) == nil)
-    }
-
-    @Test func playingFromPlayerState() {
-        #expect(MusicPlayerInfo.playing(userInfo: ["Player State": "Playing"]) == true)
-        #expect(MusicPlayerInfo.playing(userInfo: ["Player State": "Paused"]) == false)
-        #expect(MusicPlayerInfo.playing(userInfo: ["Name": "Song"]) == nil)
-    }
-
-    @Test func albumComesFromPlayerInfo() {
-        #expect(MusicPlayerInfo.album(userInfo: ["Album": " Abbey Road (2019 Mix) "]) == "Abbey Road (2019 Mix)")
-        #expect(MusicPlayerInfo.album(userInfo: ["album": "Revolver"]) == "Revolver")
-        #expect(MusicPlayerInfo.album(userInfo: ["Album": " "]) == nil)
-        #expect(MusicPlayerInfo.album(userInfo: ["Album": "—"]) == nil)
-        #expect(MusicPlayerInfo.album(userInfo: ["Name": "Song"]) == nil)
-    }
-
     @Test func playbackPositionKeys() {
         #expect(MusicPlayerInfo.playbackPosition(userInfo: ["Playback Position": 14.2]) == 14.2)
         #expect(MusicPlayerInfo.playbackPosition(userInfo: ["Player Position": NSNumber(value: 0.0)]) == 0)
@@ -43,48 +14,11 @@ final class FormatCoordinatorTests {
         #expect(MusicPlayerInfo.playbackPosition(userInfo: ["Name": "Song"]) == nil)
     }
 
-    @Test func postScrubOkLogsCachedPosition() {
+    @Test func notePlaybackPositionCachesAndClearsPosition() {
         MusicPlayerInfo.notePlaybackPosition(14.2)
-        let cached = testPostScrubLine(
-            tag: "ok",
-            positionSeconds: nil,
-            measuredHz: StreamFormat.cdRate,
-            matches: true,
-            lost: false,
-            musicIO: true,
-            hold: 0,
-            splice: 1,
-            sinceScrubSeconds: 0.2
-        )
-        #expect(cached.contains("post-lock post-scrub ok"))
-        #expect(cached.contains("pos=14.20"), "\(cached)")
-        #expect(!(cached.contains("pos=-")), "\(cached)")
-        let probed = testPostScrubLine(
-            tag: "ok",
-            positionSeconds: 1.5,
-            measuredHz: StreamFormat.cdRate,
-            matches: true,
-            lost: false,
-            musicIO: true,
-            hold: 0,
-            splice: 0,
-            sinceScrubSeconds: 0
-        )
-        #expect(probed.contains("pos=1.50"), "\(probed)")
+        #expect(abs(quantap_music_player_position() - 14.2) < 1e-6)
         MusicPlayerInfo.notePlaybackPosition(nil)
         #expect(!(quantap_music_player_position() >= 0))
-        let missing = testPostScrubLine(
-            tag: "ok",
-            positionSeconds: nil,
-            measuredHz: StreamFormat.cdRate,
-            matches: true,
-            lost: false,
-            musicIO: true,
-            hold: 0,
-            splice: 0,
-            sinceScrubSeconds: 0
-        )
-        #expect(missing.contains("pos=-"), "\(missing)")
     }
 
     @Test func equality() {
@@ -94,41 +28,6 @@ final class FormatCoordinatorTests {
         #expect(a == b)
         #expect(a != c)
     }
-}
-
-private func testPostScrubLine(
-    tag: String,
-    positionSeconds: Double?,
-    measuredHz: Double,
-    matches: Bool,
-    lost: Bool,
-    musicIO: Bool,
-    hold: Int,
-    splice: Int,
-    sinceScrubSeconds: Double
-) -> String {
-    let cached = quantap_music_player_position()
-    let shown = positionSeconds.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
-        ?? (cached.isFinite && cached >= 0 ? cached : nil)
-    var buf = [CChar](repeating: 0, count: 256)
-    buf.withUnsafeMutableBufferPointer { ptr in
-        if let shown {
-            quantap_post_scrub_line(
-                tag, 1, shown, measuredHz,
-                matches ? 1 : 0, lost ? 1 : 0, musicIO ? 1 : 0,
-                Int32(hold), Int32(splice), sinceScrubSeconds,
-                ptr.baseAddress, Int32(ptr.count)
-            )
-        } else {
-            quantap_post_scrub_line(
-                tag, 0, 0, measuredHz,
-                matches ? 1 : 0, lost ? 1 : 0, musicIO ? 1 : 0,
-                Int32(hold), Int32(splice), sinceScrubSeconds,
-                ptr.baseAddress, Int32(ptr.count)
-            )
-        }
-    }
-    return QuantapCString.decode(buf)
 }
 
 enum SRCPack {

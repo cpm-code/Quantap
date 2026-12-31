@@ -34,14 +34,6 @@ constexpr auto kGridVerdictPersist = std::to_array<PersistRow>({
     {quantapMixClockHuntGridVerdictDark, "dark"},
 });
 
-constexpr auto kLocalDACFactPersist = std::to_array<PersistRow>({
-    {quantapMixClockLocalDACFactKeep, "keep"},
-    {quantapMixClockLocalDACFactLevel, "level"},
-    {quantapMixClockLocalDACFactRestamp, "restamp"},
-    {quantapMixClockLocalDACFactHold, "hold"},
-    {quantapMixClockLocalDACFactSkip, "skip"},
-});
-
 void persistEnum(int32_t code, std::span<const PersistRow> rows, char* out, int cap, const char* fallback) {
     if (out == nullptr || cap <= 0) return;
     const PersistRow* row = presentationFindByCode(rows, code);
@@ -55,29 +47,9 @@ namespace {
 
 constexpr int c(bool value) { return value ? 1 : 0; }
 
-int tapMissVsWant(double measuredHz, double tapNativeHz, double wantS, int behind) {
-    const double minR = quantap_pcm_min_rate();
-    const auto mismatch = behind ? quantap_tap_hunt_is_behind : quantap_tap_hunt_is_ahead;
-    if (mismatch(measuredHz, wantS) != 0) {
-        return behind ? quantapMixCadenceMissTapBehind : quantapMixCadenceMissTapAhead;
-    }
-    if (tapNativeHz >= minR && mismatch(tapNativeHz, wantS) != 0) {
-        return behind ? quantapMixCadenceMissTapBehind : quantapMixCadenceMissTapAhead;
-    }
-    return quantapMixCadenceMissCadenceMismatch;
-}
-
 } // namespace
 
 extern "C" {
-
-int quantap_mix_hunt_unmute_action(int liveAction, int heldLocalDAC) {
-    if (heldLocalDAC == 0) return liveAction;
-    if (liveAction == quantapMixSwitchKeepPlaying) {
-        return quantapMixSwitchRestoreLevel;
-    }
-    return liveAction;
-}
 
 namespace {
 
@@ -232,29 +204,6 @@ int quantap_cancelled_wait_step(int cancelled) {
     return cancelled != 0 ? quantapCancelledWaitStop : quantapCancelledWaitProceed;
 }
 
-int quantap_mix_cadence_wait_miss_why(
-    double wantHz,
-    double mixHz,
-    double measuredHz,
-    int lost,
-    int ioStartArmed,
-    double tapNativeHz) {
-    const double minR = quantap_pcm_min_rate();
-    const double wantS = wantHz >= minR ? quantap_sanitized_rate(wantHz, kPCMMinRate) : 0.0;
-    if (ioStartArmed == 0) return quantapMixCadenceMissIONotArmed;
-    if (lost != 0) return quantapMixCadenceMissCadenceLost;
-    if (measuredHz < minR) return quantapMixCadenceMissCadenceUnset;
-    if (wantS < minR) return quantapMixCadenceMissCadenceMismatch;
-    if (mixHz < minR || quantap_hal_rate_matches(mixHz, wantS) == 0) {
-        return quantapMixCadenceMissMixNotAtWant;
-    }
-    const int behind = tapMissVsWant(measuredHz, tapNativeHz, wantS, 1);
-    if (behind != quantapMixCadenceMissCadenceMismatch) {
-        return behind;
-    }
-    return tapMissVsWant(measuredHz, tapNativeHz, wantS, 0);
-}
-
 double quantap_mix_cadence_wait_budget_seconds(double wantHz) {
     const double minR = quantap_pcm_min_rate();
     const double want = wantHz >= minR ? quantap_sanitized_rate(wantHz, minR) : minR;
@@ -298,14 +247,6 @@ void quantap_mix_clock_hunt_grid_verdict_persist(int32_t code, char* out, int ca
 
 int32_t quantap_mix_clock_hunt_grid_verdict_parse(const char* raw) {
     return presentationParse(raw, std::span{kGridVerdictPersist});
-}
-
-void quantap_mix_clock_local_dac_fact_persist(int32_t code, char* out, int cap) {
-    persistEnum(code, std::span{kLocalDACFactPersist}, out, cap, "hold");
-}
-
-int32_t quantap_mix_clock_local_dac_fact_parse(const char* raw) {
-    return presentationParse(raw, std::span{kLocalDACFactPersist});
 }
 
 double quantap_grid_hunt_rate_hz(int32_t code) {

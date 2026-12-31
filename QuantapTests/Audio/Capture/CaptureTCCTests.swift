@@ -48,16 +48,6 @@ struct CaptureTCCTests {
         #expect(NativeCommitKind.allCases.count == 3)
         #expect(NativeCommitAction.allCases.count == 3)
         #expect(NativeCommitAction.allCases == [.none, .rebuildHandoff, .reclockMix])
-        #expect(MixSwitchPlaybackAction.allCases.count == 4)
-        let names: [MixSwitchPlaybackAction: String] = [
-            .keepPlaying: "keep",
-            .restoreLevel: "level",
-            .restampOutput: "restamp",
-            .holdMuted: "hold",
-        ]
-        for action in MixSwitchPlaybackAction.allCases {
-            #expect(action.logName == names[action], "\(action)")
-        }
 
         let cd = StreamFormat(sampleRate: StreamFormat.cdRate, bitDepth: 16, channels: 2)
         #expect(NativeCommit.kind(previous: cd, next: cd) == .unchanged)
@@ -99,50 +89,6 @@ struct CaptureTCCTests {
 }
 
 extension CaptureTCCTests {
-    @Test func mixSwitchPlaybackCartesianIncludingSubFloor() {
-        #expect(MixSwitchPlaybackAction.allCases == [.keepPlaying, .restoreLevel, .restampOutput, .holdMuted])
-        let rates: [Double] = [0, 7_999, 8_000, StreamFormat.cdRate, .nan, .infinity]
-        for outputLive in [false, true] {
-            for pipeMatches in [false, true] {
-                for clockMatches in [false, true] {
-                    for tapCadenceMatches in [false, true] {
-                        for dacRendering in [false, true] {
-                            for digitallySilent in [false, true] {
-                                for cadenceLost in [false, true] {
-                                    for packMatches in [false, true] {
-                                        for hz in rates {
-                                            let unmute = MixHuntReady.localDACMayUnmute(
-                                                tapCadenceMatches: tapCadenceMatches,
-                                                cadenceLost: cadenceLost,
-                                                measuredHz: hz
-                                            )
-                                            let want: MixSwitchPlaybackAction = if !unmute || !packMatches {
-                                                .holdMuted
-                                            } else if !outputLive || !pipeMatches || !clockMatches {
-                                                .restampOutput
-                                            } else if dacRendering, !digitallySilent {
-                                                .keepPlaying
-                                            } else if dacRendering {
-                                                .restoreLevel
-                                            } else {
-                                                .restampOutput
-                                            }
-                                            #expect(MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(
-                                                tapCadenceMatches: tapCadenceMatches,
-                                                cadenceLost: cadenceLost,
-                                                measuredHz: hz
-                                            ), packMatch: packMatches, outputLive: outputLive, pipeMatch: pipeMatches, clockMatch: clockMatches, dacRendering: dacRendering, silent: digitallySilent) == want, "live=\(outputLive) pipe=\(pipeMatches) clock=\(clockMatches) tap=\(tapCadenceMatches) dac=\(dacRendering) silent=\(digitallySilent) lost=\(cadenceLost) pack=\(packMatches) hz=\(hz)")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     static var allowOnceSnapshots: [(String, TapLifecycleSnapshot)] {
         var busy = TapLifecycleSnapshot.beforeMint
         busy.tapHALBusy = true

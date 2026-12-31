@@ -41,7 +41,6 @@ MAX_CALL_DEPTH = 16
 # in this list: overlap waits and a control lock still sit on that path.
 REQUIRED_RT_ROOTS = (
     "quantapTapIOProc",
-    "quantapLoopbackAURender",
     "quantapLocalDACAURender",
     "quantap_tap_path_on_buffer",
     "packReadySlots",

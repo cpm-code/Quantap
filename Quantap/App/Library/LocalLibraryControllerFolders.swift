@@ -4,7 +4,7 @@ extension LocalLibraryController {
     static let maxMetadataCacheEntries = 512
 
     func addFolderViaPanel() {
-        QuantapFilePanel.openDirectory(prompt: "Add Folder") { [weak self] url in
+        QuantapFilePanel.openDirectory(prompt: loc("Add Folder")) { [weak self] url in
             guard let self, let added = bookmarks.addRoot(url) else { return }
             markRootsMutated()
             roots = bookmarks.roots()

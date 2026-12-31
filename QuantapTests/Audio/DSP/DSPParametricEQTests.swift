@@ -366,4 +366,47 @@ struct DSPParametricEQTests {
         #expect(packedAB == packedDry)
         #expect(packedWet != packedAB)
     }
+
+    @Test func toneResponseUnifiedSpecMatchesDesignAcrossShapes() {
+        var peq = DSPToneCurve.default
+        peq.on = true
+        peq.trimDb = -2.0
+        peq.bands = DSPToneCurve.defaultGrid
+        peq.bands[5] = DSPToneBand(enabled: true, kind: .peak, frequency: 1_000, gainDb: 6, q: 1.2)
+        let peqDesign = DSPToneDesign.make(curve: peq, sampleRate: StreamFormat.dvdRate, synthesizeFIR: false)
+
+        let trace = DSPToneResponse.magnitudeTrace(peq, sampleRate: StreamFormat.dvdRate, minHz: 20, maxHz: 20_000, count: 32)
+        #expect(trace.count == 33)
+        for pt in trace {
+            #expect(abs(pt.db - peqDesign.magnitudeDb(atHz: pt.hz)) <= 1e-4)
+        }
+        let peak = DSPToneResponse.peakMagnitude(peq, sampleRate: StreamFormat.dvdRate, minHz: 20, maxHz: 20_000, count: 128)
+        #expect(abs(peak.db - 4.0) < 0.35)
+
+        let meanDb = DSPToneResponse.meanLevelDb(peq, sampleRate: StreamFormat.dvdRate, minHz: 20, maxHz: 20_000, count: 32)
+        #expect(meanDb.isFinite)
+
+        let graphic = DSPToneCurve(
+            on: true,
+            trimDb: -1.5,
+            bands: [],
+            graphicNodes: [
+                DSPToneGraphicNode(hz: 60, db: 2),
+                DSPToneGraphicNode(hz: 1_000, db: -3),
+                DSPToneGraphicNode(hz: 16_000, db: 1),
+            ]
+        )
+        #expect(abs(DSPToneResponse.magnitudeDb(graphic, sampleRate: StreamFormat.cdRate, atHz: 1_000) - -4.5) < 0.05)
+
+        var halfIR = [Double](repeating: 0, count: 16)
+        halfIR[0] = 0.5
+        let irPeak = DSPToneResponse.convolutionPeakMagnitudeDb(
+            ir: halfIR,
+            sampleRate: StreamFormat.dvdRate,
+            minHz: 20,
+            maxHz: 20_000,
+            count: 64
+        )
+        #expect(abs(irPeak - -6.0206) < 0.15)
+    }
 }

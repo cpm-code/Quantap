@@ -157,28 +157,6 @@ extension SignalPathSnapshotTests {
             soundVolume: 100
         )
         #expect(clean.looksConfirmedLossless)
-        #expect(SignalPathSnapshot.musicHygieneDetail(clean) == "", "looksConfirmedLossless → no Lossless · 100% subtitle")
-        let lossy = MusicPlaybackSnapshot(
-            losslessEnabled: false,
-            streamQuality: .highQuality,
-            downloadQuality: .highQuality,
-            atmos: .off,
-            soundCheck: false,
-            eqEnabled: false,
-            soundVolume: 100
-        )
-        #expect(SignalPathSnapshot.musicHygieneDetail(lossy) == "Lossy · 100%")
-        let quiet = MusicPlaybackSnapshot(
-            losslessEnabled: true,
-            streamQuality: .lossless,
-            downloadQuality: .lossless,
-            atmos: .off,
-            soundCheck: false,
-            eqEnabled: false,
-            soundVolume: 80
-        )
-        #expect(SignalPathSnapshot.musicHygieneDetail(quiet) == "Lossless · 80%")
-        #expect(SignalPathSnapshot.musicHygieneDetail(nil) == "")
     }
 
     @Test func signalPathDSPHonestyRequiresLivePipeline() {

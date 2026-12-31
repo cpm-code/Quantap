@@ -40,7 +40,6 @@ extension StreamSession {
 
     func mixClockSessionSnapshot(musicIO _: Bool) -> MixClockSessionSnapshot {
         MixClockSessionSnapshot(
-            reclockPhase: reclockPhase,
             holdCause: mixLocalDACHoldCause,
             huntCadence: captureModel.huntCadenceChrome
         )
@@ -80,9 +79,6 @@ extension StreamSession {
             holdCause: mixClock.holdCause,
             stateKind: CaptureChrome.stateKind(captureModel.captureState),
             streaming: enginePlaying,
-            reclockPhase: mixClock.reclockPhase,
-            halPressure: telemetry.halPressure,
-            tapAllowed: captureModel.isTapAllowed,
             musicSource: playbackEngine.usesTapCapture,
             musicPlaying: isSourcePlaying,
             musicTrackKnown: CaptureChrome.musicTrackKnown(cardName: cardName),

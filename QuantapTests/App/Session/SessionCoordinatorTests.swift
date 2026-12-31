@@ -1,4 +1,6 @@
+import Dispatch
 @testable import Quantap
+import Synchronization
 import Testing
 
 /// Pipe / Hunt / DSP / Egress / Fanout coordinator surfaces.
@@ -64,16 +66,6 @@ struct SessionCoordinatorTests {
         #expect(DSPCoordinator.pipeIntentFiles == PipeCoordinator.applyCallers.subtracting(["StreamSessionDiagnostic.swift"]))
     }
 
-    @Test func egressCoordinatorSurfaces() {
-        // Concrete allow-list membership; do not assert alias == alias.
-        #expect(EgressCoordinatorSurface.requestAPI == "requestEgress")
-        #expect(EgressCoordinatorSurface.clockOnlyAPI == "requestEgressClockOnly")
-        #expect(EgressCoordinatorSurface.writerFiles.contains("StreamSessionEgressClock.swift"))
-        #expect(EgressCoordinatorSurface.requestCallers.contains("SessionOutputControllerMonitor.swift"))
-        #expect(EgressCoordinatorSurface.requestCallers.contains("StreamSessionPipeMode.swift"))
-        #expect(!(EgressCoordinatorSurface.requestCallers.contains("PipeCoordinatorCommit.swift")))
-    }
-
     @Test func fanoutCoordinatorSurfaces() {
         #expect(FanoutCoordinator.barrierAPI == "wipePlayPathWithBarrier")
         #expect(FanoutCoordinator.resetBarrierAPI == "resetPlayPathWithBarrier")
@@ -101,47 +93,43 @@ struct SessionCoordinatorTests {
         #expect(FanoutCoordinator.barrierAPI == "wipePlayPathWithBarrier")
     }
 
-    @Test func wipeFromFirstOffTakesFanoutBarrier() {
-        #expect(quantap_fanout_off_tail_barrier_before_stop() == 1)
-        #expect(FanoutCoordinator.offTailBarrierBeforeStopPolicy == "quantap_fanout_off_tail_barrier_before_stop")
-    }
+    @MainActor
+    @Test func hostPipeSwiftDispatchNeverBlocksMainFromOffMainQueue() {
+        let session = StreamSession(preview: .idle)
+        let ctxBits = UInt(bitPattern: session.hostPipeCommitCtx())
 
-    @Test func livePackWipeRequiresFanoutBarrierBelt() {
-        #expect(quantap_fanout_live_pack_wipe_requires_barrier() == 1)
-        #expect(FanoutCoordinator.livePackWipeBarrierPolicy == "quantap_fanout_live_pack_wipe_requires_barrier")
-        #expect(FanoutCoordinator.livePackWipeBarrierCheckScript == "scripts/check-fanout-live-pack-wipe-barrier.py")
-        #expect(String(cString: quantap_fanout_live_pack_wipe_barrier_check_script()) == FanoutCoordinator.livePackWipeBarrierCheckScript)
-    }
-
-    @Test func dSPLivePipelineAccessRequiresSnapshotBelt() {
-        #expect(quantap_dsp_live_pipeline_access_requires_snapshot() == 1)
-        #expect(DSPCoordinator.livePipelineAccessPolicy == "quantap_dsp_live_pipeline_access_requires_snapshot")
-        #expect(DSPCoordinator.livePipelineAccessCheckScript == "scripts/check-dsp-pipeline-access.py")
-        #expect(String(cString: quantap_dsp_live_pipeline_access_check_script()) == DSPCoordinator.livePipelineAccessCheckScript)
-    }
-
-    @Test func hostPipeRunInlineHopsFromPipeCommitQueueToMainActor() async {
-        final class Seen: @unchecked Sendable {
-            var ran = 0
-            var onMain = false
-            var onFlowQueue = true
+        // On MainActor, dispatchSample runs inline synchronously.
+        var mainMute = QuantapPipeMuteSwitchSession()
+        withUnsafeMutablePointer(to: &mainMute) { ptr in
+            HostPipeSwiftDispatch.dispatchSample(
+                ctx: UnsafeMutableRawPointer(bitPattern: ctxBits)!,
+                kind: Int32(quantapHostSampleMuteSwitch),
+                facts: ptr
+            )
         }
-        let seen = Seen()
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            hostPipeCommitFlowQueue.async {
-                hostPipeRunInline {
-                    seen.ran += 1
-                    seen.onMain = Thread.isMainThread
-                    seen.onFlowQueue = hostPipeCommitFlowQueue.isCurrentQuantapSerial
-                }
-                continuation.resume()
+        #expect(mainMute.packRing != nil)
+
+        // Off-main, dispatchSample and dispatchPerform must return without blocking even while MainActor is synchronously waiting.
+        let done = DispatchSemaphore(value: 0)
+        let ok = Mutex(false)
+        hostPipeCommitFlowQueue.async {
+            var offMainMute = QuantapPipeMuteSwitchSession()
+            withUnsafeMutablePointer(to: &offMainMute) { ptr in
+                HostPipeSwiftDispatch.dispatchSample(
+                    ctx: UnsafeMutableRawPointer(bitPattern: ctxBits)!,
+                    kind: Int32(quantapHostSampleMuteSwitch),
+                    facts: ptr
+                )
             }
+            HostPipeSwiftDispatch.dispatchPerform(
+                ctx: UnsafeMutableRawPointer(bitPattern: ctxBits)!,
+                action: Int32(quantapDSPMultiplierHostApplyEffect)
+            )
+            ok.withLock { $0 = offMainMute.packRing == nil && !Thread.isMainThread }
+            done.signal()
         }
-        #expect(seen.ran == 1)
-        #expect(seen.onMain)
-        #expect(!(seen.onFlowQueue))
-        hostPipeRunInline { seen.ran += 1 }
-        #expect(seen.ran == 2)
+        #expect(done.wait(timeout: .now() + 2.0) == .success)
+        #expect(ok.withLock { $0 })
     }
 
     @MainActor

@@ -61,11 +61,12 @@ void collectPairs(const char* packed, int bytes, PairList* out) {
         while (p < end && *p) ++p;
         if (p >= end) return;
         ++p;
-        if (p > end) return;
+        if (p >= end) return;
         const char* v = p;
         while (p < end && *p) ++p;
+        if (p >= end) return;
         out->push(Pair{k, v});
-        if (p < end && *p == 0) ++p;
+        ++p;
     }
 }
 
@@ -170,30 +171,6 @@ extern "C" int quantap_music_player_make_track_key(
     std::memcpy(out + la + 1, n, ln);
     out[la + 1 + ln] = 0;
     return static_cast<int>(la + 1 + ln);
-}
-
-extern "C" int quantap_music_player_info_track_key(const char* packed, int bytes, char* out, int cap) {
-    PairList pairs;
-    collectPairs(packed, bytes, &pairs);
-    return trackKeyFromPairs(pairs, out, cap);
-}
-
-extern "C" int quantap_music_player_info_album(const char* packed, int bytes, char* out, int cap) {
-    PairList pairs;
-    collectPairs(packed, bytes, &pairs);
-    return albumFromPairs(pairs, out, cap);
-}
-
-extern "C" int quantap_music_player_info_persistent_id(const char* packed, int bytes, char* out, int cap) {
-    PairList pairs;
-    collectPairs(packed, bytes, &pairs);
-    return persistentIDFromPairs(pairs, out, cap);
-}
-
-extern "C" int quantap_music_player_info_playing(const char* packed, int bytes) {
-    PairList pairs;
-    collectPairs(packed, bytes, &pairs);
-    return playingFromPairs(pairs);
 }
 
 extern "C" int quantap_music_player_info_playback_position(

@@ -1,8 +1,6 @@
 import Foundation
 import Synchronization
 
-typealias HTTPRearmReason = QuantapHTTPRearmReason
-
 typealias HTTPMethod = QuantapHTTPMethod
 
 extension QuantapHTTPMethod: Equatable {
@@ -34,18 +32,8 @@ extension QuantapHTTPMethod {
         return method
     }
 
-    var token: String {
-        QuantapCString.fill(48) { quantap_http_method_token_presentation(self, $0, $1) }
-    }
-
     var isPost: Bool {
         kind == 2
-    }
-
-    static func parse(_ raw: String) -> HTTPMethod {
-        var method = HTTPMethod()
-        raw.withCString { quantap_http_method_parse($0, &method) }
-        return method
     }
 }
 

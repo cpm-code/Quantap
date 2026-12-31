@@ -5,48 +5,48 @@ import Foundation
 import os
 
 enum SpectrumCopy {
-    static let panelTitle = String(localized: "Analyser")
+    static let panelTitle = loc("Analyser")
     static let offStateHelp =
-        String(localized: "Analyser is off. Turn it on for the live spectrum and loudness meters.")
+        loc("Analyser is off. Turn it on for the live spectrum and loudness meters.")
     static let offStateSymbol = "power"
     static let bitFloorSubtitle =
-        String(localized: "Bit floors · 16 · 20 · 24")
+        loc("Bit floors · 16 · 20 · 24")
     static let bitFloorSubtitleHelp =
-        String(localized: "Theoretical quantization noise floors for 16-, 20-, and 24-bit audio (−96.3, −120.4, and −144.5 dBFS).")
-    static let holdHelp = String(localized: "Freeze the live traces for comparison. Meters keep moving. Channel switches resume.")
-    static let resetHelp = String(localized: "Clear all-time max, clip counts, crest, and integrated loudness.")
-    static let tallHelp = String(localized: "Hide the pickers and meters so the plot is taller. Spectrum stays as configured. Click again to show them.")
+        loc("Theoretical quantization noise floors for 16-, 20-, and 24-bit audio (−96.3, −120.4, and −144.5 dBFS).")
+    static let holdHelp = loc("Freeze the live traces for comparison. Meters keep moving. Channel switches resume.")
+    static let resetHelp = loc("Clear all-time max, clip counts, crest, and integrated loudness.")
+    static let tallHelp = loc("Hide the pickers and meters so the plot is taller. Spectrum stays as configured. Click again to show them.")
 
     static func tallToggle(on: Bool) -> (symbol: String, title: String) {
         on
-            ? ("arrow.down.right.and.arrow.up.left", String(localized: "Show controls"))
-            : ("arrow.up.left.and.arrow.down.right", String(localized: "Expand plot"))
+            ? ("arrow.down.right.and.arrow.up.left", loc("Show controls"))
+            : ("arrow.up.left.and.arrow.down.right", loc("Expand plot"))
     }
 
-    static let csvHelp = String(localized: "Save frequency (Hz, linear) and power (dB) of every shown trace, one block per trace. If none have data, the Source lane is saved. Not the log-frequency display.")
-    static let pngHelp = String(localized: "Save the current spectrum panel as PNG.")
-    static let exportHelp = String(localized: "CSV: \(csvHelp)\nPNG: \(pngHelp)")
+    static let csvHelp = loc("Save frequency (Hz, linear) and power (dB) of every shown trace, one block per trace. If none have data, the Source lane is saved. Not the log-frequency display.")
+    static let pngHelp = loc("Save the current spectrum panel as PNG.")
+    static let exportHelp = loc("CSV: \(csvHelp)\nPNG: \(pngHelp)")
     static let holdSymbol = "pause.fill"
     static let resetSymbol = "arrow.counterclockwise"
     static let exportSymbol = "square.and.arrow.down"
     static let cursorHelp =
-        String(localized: "Hover for Source / DSP / Hold / Δ at one Hz. Nyquist lines are Source (solid) and DSP (dashed). Shaded bands are the kernel.")
-    static let channelChipHelp = String(localized: "Click to cycle: L+R → L → R → L&R (R underneath) → L−R (stereo difference)")
+        loc("Hover for Source / DSP / Hold / Δ at one Hz. Nyquist lines are Source (solid) and DSP (dashed). Shaded bands are the kernel.")
+    static let channelChipHelp = loc("Click to cycle: L+R → L → R → L&R (R underneath) → L−R (stereo difference)")
     static let metersHelp =
-        String(localized: "Sample peak per channel is on the Source and DSP meters. The first slot is RMS, or LUFS when the meter is LUFS ML or SL. Gated integrated LUFS, crest, and clip counts for the Analyser Source. TP is the BS.1770-4 Annex 2 4× true peak. TP clip is intersample ≥ 0 dBFS. Sample clip is a full-scale sample.")
+        loc("Sample peak per channel is on the Source and DSP meters. The first slot is RMS, or LUFS when the meter is LUFS ML or SL. Gated integrated LUFS, crest, and clip counts for the Analyser Source. TP is the BS.1770-4 Annex 2 4× true peak. TP clip is intersample ≥ 0 dBFS. Sample clip is a full-scale sample.")
 
     static let nyquistHelp =
-        String(localized: "Solid = Source Nyquist (Music). Dashed = DSP Nyquist (Source×L). A lane stops at its own Nyquist. The shaded band is Hold and real DSP images, not a copy of the passband.")
+        loc("Solid = Source Nyquist (Music). Dashed = DSP Nyquist (Source×L). A lane stops at its own Nyquist. The shaded band is Hold and real DSP images, not a copy of the passband.")
     static let deltaHelp =
-        String(localized: "Signed dB. A minus B, whichever sides the menus pick. 0 = match. Positive means A has more energy than B.")
+        loc("Signed dB. A minus B, whichever sides the menus pick. 0 = match. Positive means A has more energy than B.")
     static let zoomHelp =
-        String(localized: "Drag on the plot to lock a range. Images is Source Nyquist→DSP Nyquist. Purple Hold is the Bypass staircase at Source×L. Double-click Full.")
+        loc("Drag on the plot to lock a range. Images is Source Nyquist→DSP Nyquist. Purple Hold is the Bypass staircase at Source×L. Double-click Full.")
     static let overlayHelp =
-        String(localized: "Solid = \(CaptureChrome.GridVoteHop.hopTitle) packed grid (int16/int24), not float Source In. \(CaptureChrome.GridVoteHop.aliasRule) Teal = DSP Unshaped, before the quantizer (FIR-peak aligned while DSP is live). Green = DSP Shaped, the packed words after HP-TPDF+NS. Purple Hold is the Bypass ZOH. Indigo PEQ is Source after PEQ. Pink Solo Δ is Hold minus DSP Unshaped. Energy between the Nyquist lines is interpolator vs hold images.")
+        loc("Solid = \(CaptureChrome.GridVoteHop.hopTitle) packed grid (int16/int24), not float Source In. \(CaptureChrome.GridVoteHop.aliasRule) Teal = DSP Unshaped, before the quantizer (FIR-peak aligned while DSP is live). Green = DSP Shaped, the packed words after HP-TPDF+NS. Purple Hold is the Bypass ZOH. Indigo PEQ is Source after PEQ. Pink Solo Δ is Hold minus DSP Unshaped. Energy between the Nyquist lines is interpolator vs hold images.")
     static let kernelHelp =
-        String(localized: "Shaded bands are the live kernel: passband, transition, Images (Source→DSP Nyquist), and NS pile at L≥4.")
+        loc("Shaded bands are the live kernel: passband, transition, Images (Source→DSP Nyquist), and NS pile at L≥4.")
     static let deltaPaneHelp =
-        String(localized: "Available while DSP is live. Two menus: A minus B. Source, DSP Unshaped, DSP Shaped, Hold, or Compare. The main plot still overlays Source / DSP Unshaped / Hold when zoomed.")
+        loc("Available while DSP is live. Two menus: A minus B. Source, DSP Unshaped, DSP Shaped, Hold, or Compare. The main plot still overlays Source / DSP Unshaped / Hold when zoomed.")
 
     static func overlayLegendLine(
         _ chrome: SpectrumChrome,
@@ -167,36 +167,6 @@ extension QuantapSpectrumSourceOut: CaseIterable, Equatable {
         Int(rawValue)
     }
 
-    var scale: Double {
-        quantap_spectrum_source_out_scale(Int32(rawValue))
-    }
-
-    var minWord: Int32 {
-        Int32(-scale)
-    }
-
-    var maxWord: Int32 {
-        Int32(scale - 1)
-    }
-
-    private func paint() -> (picker: String, help: String) {
-        QuantapCString.fillPair(16, 240) { p, pn, h, hn in
-            quantap_spectrum_source_out_presentation(Int32(rawValue), p, pn, h, hn)
-        }
-    }
-
-    var pickerLabel: String {
-        paint().picker
-    }
-
-    var chromeLabel: String {
-        "\(CaptureChrome.GridVoteHop.hopTitle) · \(pickerLabel)"
-    }
-
-    var help: String {
-        "\(CaptureChrome.GridVoteHop.hopTitle) \(paint().help) \(CaptureChrome.GridVoteHop.aliasRule)"
-    }
-
     static func depth(
         kind: TapPayloadKind,
         confirmed: Bool,
@@ -204,51 +174,6 @@ extension QuantapSpectrumSourceOut: CaseIterable, Equatable {
         musicBits: Int
     ) -> SpectrumSourceOut {
         clamped(CaptureChrome.nativeBits(kind: kind, confirmed: confirmed, modified: modified, musicBits: musicBits))
-    }
-}
-
-typealias SpectrumDSPAlign = QuantapSpectrumDSPAlign
-
-extension QuantapSpectrumDSPAlign: CaseIterable, Equatable {
-    public static var allCases: [QuantapSpectrumDSPAlign] {
-        [.tapNow, .firPeak]
-    }
-
-    static let `default`: SpectrumDSPAlign = .firPeak
-
-    private func paint() -> (persist: String, help: String) {
-        QuantapCString.fillPair(16, 160) { p, pn, h, hn in
-            quantap_spectrum_dsp_align_presentation(Int32(rawValue), p, pn, h, hn)
-        }
-    }
-
-    var persistName: String {
-        paint().persist
-    }
-
-    var help: String {
-        paint().help
-    }
-
-    var usesHoldFeed: Bool {
-        quantap_spectrum_dsp_align_uses_hold_feed(Int32(rawValue)) != 0
-    }
-
-    static func tapLane(dspLive: Bool, holdPublished: UInt64 = 0) -> SpectrumDSPAlign {
-        let code = quantap_spectrum_dsp_align_tap_lane(dspLive ? 1 : 0, holdPublished)
-        return SpectrumDSPAlign(rawValue: RawValue(code)) ?? .tapNow
-    }
-
-    static func dspHopFrames(tapHop: Int, multiplier: Int) -> Int {
-        Int(quantap_spectrum_dsp_align_dsp_hop_frames(Int32(tapHop), Int32(multiplier)))
-    }
-
-    static func holdHopFrames(tapHop: Int) -> Int {
-        Int(quantap_spectrum_dsp_align_hold_hop_frames(Int32(tapHop)))
-    }
-
-    static func clamped(_ raw: String) -> SpectrumDSPAlign {
-        knownCase(Int(quantap_spectrum_dsp_align_parse(raw))) ?? .default
     }
 }
 

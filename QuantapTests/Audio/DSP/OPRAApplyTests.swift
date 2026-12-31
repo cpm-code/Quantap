@@ -195,13 +195,6 @@ struct OPRAApplyTests {
         #expect(DSPToneSOS.kindCode(.bandStop) == 7)
     }
 
-    @Test func emptyBrowseKeepsHeadphonesPastTheOldCap() {
-        #expect(quantap_opra_search_keep("", "hd 800", "audeze", "p80", "over_the_ear", "", 80) != 0)
-        #expect(quantap_opra_search_keep("", "hd 800", "audeze", "p80", "over_the_ear", "", -1) == 0)
-        #expect(quantap_opra_search_keep("earbuds", "quiet", "sony", "wf", "earbuds", "", 120) != 0)
-        #expect(quantap_opra_search_keep("planar", "hd 800", "audeze", "p", "over_the_ear", "open", 0) == 0)
-    }
-
     @MainActor
     @Test func searchFoldsDiacriticsSpacesAndSorts() async throws {
         let lines = [

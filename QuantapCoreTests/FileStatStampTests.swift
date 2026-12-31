@@ -2,9 +2,8 @@ import Foundation
 @testable import QuantapCore
 import Testing
 
-@Suite
 struct FileStatStampTests {
-    @Test func testReadReturnsNilForMissingPathAndMatchesExistingFile() throws {
+    @Test func readReturnsNilForMissingPathAndMatchesExistingFile() throws {
         #expect(FileStatStamp.read(path: "/nonexistent/quantap/missing-\(UUID().uuidString)") == nil)
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("quantap-stat-\(UUID().uuidString).tmp")

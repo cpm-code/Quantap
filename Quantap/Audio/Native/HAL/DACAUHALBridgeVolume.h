@@ -129,7 +129,9 @@ enum {
     quantapDACVolumeBumpBumped = 4
 };
 double quantap_dac_volume_bump_epsilon_db(void);
+#if defined(__cplusplus) || !defined(__OBJC__)
 double quantap_dac_volume_bump_level_db(const double* _Nullable db, int count);
+#endif
 double quantap_dac_volume_bump_peq_lowers_db(double levelDb);
 double quantap_dac_volume_bump_headroom_db(
     double currentDb, double ceilingDb);

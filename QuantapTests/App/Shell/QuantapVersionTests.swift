@@ -9,24 +9,14 @@ struct QuantapVersionTests: @unchecked Sendable {
 
     @Test func appleFieldsAreThreeIntegersAndTheBuildCounter() {
         #expect(sample.shortVersion == "0.1.1")
-        #expect(sample.buildNumber == "1")
         #expect(sample.maturity == .alpha)
         #expect(sample.markedVersion == "0.1.1 α")
         #expect(sample.display == "0.1.1 α · \(stamped)")
         #expect(sample.shortVersion.split(separator: ".").count == 3)
         #expect(!(sample.shortVersion.contains(stamped)))
-        #expect(!(sample.buildNumber.contains(":")))
-        #expect(!(sample.buildNumber.contains("T")))
-        #expect(sample.gitTag == "v0.1.1")
-        #expect(!(sample.gitTag.contains("+")))
-        #expect(!(sample.gitTag.contains(stamped)))
-        #expect(!(sample.gitTag.contains("α")))
         #expect(!(sample.shortVersion.contains("α")))
-        #expect(!(sample.semver.contains("α")))
-        #expect(sample.semver == "0.1.1+20260924T091405.p0800")
         #expect(sample.aboutBuildLine == "")
         #expect(!(sample.aboutBuildLine.contains(stamped)))
-        #expect(!(sample.aboutBuildLine.contains(sample.buildNumber)))
         #expect(QuantapVersion.aboutCommitLine("abc1234") == "abc1234")
         #expect(QuantapVersion.aboutCommitLine(nil) == "")
         #expect(QuantapVersion.aboutCommitLine("") == "")
@@ -37,17 +27,7 @@ struct QuantapVersionTests: @unchecked Sendable {
         let bare = QuantapVersion(major: 0, minor: 0, revision: 0, built: nil)
         #expect(bare.display == "0.0.0 α")
         #expect(bare.markedVersion == "0.0.0 α")
-        #expect(bare.semver == "0.0.0")
         #expect(bare.aboutBuildLine == "")
-        #expect(bare.gitTag == "v0.0.0")
-        #expect(QuantapVersion.semverMetadata(from: "unstamped") == nil)
-    }
-
-    @Test func semverMetadataEncodesTheOffsetSign() {
-        #expect(QuantapVersion.semverMetadata(from: "2024-02-29T00:00:00Z") == "20240229T000000.Z")
-        #expect(QuantapVersion.semverMetadata(from: "2026-01-01T23:59:59-0530") == "20260101T235959.m0530")
-        #expect(QuantapVersion.semverMetadata(from: "nope") == nil)
-        #expect(QuantapVersion.semverMetadata(from: "") == nil)
     }
 
     @Test func parseAcceptsAMatchingBuildAndOptionalDate() {
@@ -71,7 +51,7 @@ struct QuantapVersionTests: @unchecked Sendable {
         var missing = info
         missing.removeValue(forKey: "QuantapBuildDate")
         #expect(QuantapVersion.decode(missing)?.built == nil)
-        #expect(QuantapVersion.parse(short: "2.0.9", build: "9", built: "2024-02-29T00:00:00Z", maturity: "beta")?.gitTag == "v2.0.9")
+        #expect(QuantapVersion.parse(short: "2.0.9", build: "9", built: "2024-02-29T00:00:00Z", maturity: "beta")?.shortVersion == "2.0.9")
     }
 
     @Test func parseRejectsShapeAndRangeErrors() {
@@ -94,15 +74,6 @@ struct QuantapVersionTests: @unchecked Sendable {
         #expect(QuantapVersion.parse(short: "0.1.1", build: "1", built: nil, maturity: "Alpha") == nil)
         #expect(QuantapVersion.parse(short: "0.1.1", build: "1", built: nil, maturity: "α") == nil)
         #expect(QuantapVersion.parse(short: "0.1.1", build: "1", built: nil, maturity: "") == nil)
-        #expect(QuantapVersion.component("0") == 0)
-        #expect(QuantapVersion.component("999999999") == 999_999_999)
-        #expect(QuantapVersion.component("1000000000") == nil)
-        #expect(QuantapVersion.component("") == nil)
-        #expect(QuantapVersion.component("00") == nil)
-        #expect(QuantapVersion.component("-1") == nil)
-        #expect(QuantapVersion.component("+1") == nil)
-        #expect(QuantapVersion.component("1 ") == nil)
-        #expect(QuantapVersion.component("1.0") == nil)
     }
 
     @Test func decodeRejectsMissingOrMistypedKeys() {
@@ -271,7 +242,7 @@ struct QuantapVersionTests: @unchecked Sendable {
 
     @Test func aboutVersionLineShowsMarketingAndCommit() {
         #expect(QuantapAbout.versionLine(sample) == "Version 0.1.1 α")
-        #expect(!(QuantapAbout.versionLine(sample).contains("(\(sample.buildNumber))")))
+        #expect(!(QuantapAbout.versionLine(sample).contains("(1)")))
 
         let stampedCommit = QuantapVersion(major: 0, minor: 1, revision: 1, built: stamped, gitCommit: "abc1234")
         #expect(QuantapAbout.versionLine(stampedCommit) == "Version 0.1.1 α (abc1234)")
@@ -291,7 +262,6 @@ struct QuantapVersionTests: @unchecked Sendable {
             #expect(!(maturity.expectation.isEmpty))
             #expect(version.markedVersion == "0.1.102 \(maturity.mark)")
             #expect(version.aboutBuildLine == "deadbeef")
-            #expect(version.gitTag == "v0.1.102")
         }
     }
 

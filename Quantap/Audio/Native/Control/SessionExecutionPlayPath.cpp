@@ -1,4 +1,5 @@
 #include "SessionExecutionPlayPath.h"
+#include "Control.h"
 #include "ReadyOutputSession.h"
 #include "MixClockControl.h"
 #include "SessionExecutionControlState.h"
@@ -267,6 +268,14 @@ void quantap_play_path_hold_count_reset(void) {
 
 void quantap_play_path_publish_hunt_sensors(void) {
     publishEngineHuntSensors();
+}
+
+void quantap_play_path_nudge_main(void) {
+    quantap::support::UnfairLockGuard lock(gPlayPathMu);
+    if (gPlayPathStack.empty() || gPlayPathStack.back().control == nullptr) {
+        return;
+    }
+    quantap_control_nudge_main(static_cast<QuantapControl*>(gPlayPathStack.back().control));
 }
 
 int quantap_play_path_copy(QuantapSessionExecutionPlayBindings* out) {

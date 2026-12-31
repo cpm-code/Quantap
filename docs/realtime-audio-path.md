@@ -75,8 +75,7 @@ If AppKit starvation ever returns under always-on, fix the chrome / QoS owners â
 | `TapPath.cpp` | TAP path, sliding grid (reset mailbox applied at the next pack window), probe, egress wire, hunt wire into deadline | Pack |
 | `TapPathHandoff.cpp` | IOProc slot copy, capture-ordered pack thread, slot holders (pack + probe borrow) | IOProc / Pack |
 | `LoopbackPull.cpp` | Input AUHAL pull; copy into TAP handoff | Capture |
-| `PCMFanoutRT.cpp` | Fanout thread + PCM ring peaks | Fanout RT |
-| `PCMFanoutRTSink.cpp` | HTTP/file sink: read int32 pipe frames, narrow to content BPS | Fanout / HTTP |
+| `PCMFanoutRT.cpp` | Fanout thread, PCM ring peaks, and HTTP/file sink read (`quantap_pcm_ring_read_sink`) | Fanout RT / HTTP |
 | `AudioDeadlinePolicyPCM.cpp` | Rate label / DAC-follow width policy | **Not RT** |
 | `AudioDeadlinePolicyPacked.cpp` | Packed content vs container vs sink depth + hop codes (`quantap_sink_content_depth`; Always-24 / Always-32 sink-only) | **Not RT** |
 | `ReclockState.cpp` | Reclock POD + tap-card labels | Policy / chrome |

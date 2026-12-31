@@ -66,23 +66,6 @@ constexpr std::array kLoopPressedRows{
     LoopPressedRow{0.4, 40, 0, 0, 0.0, 0.2, 2.0, 0},
 };
 
-struct LoopWarnLatchRow {
-    double usage;
-    uint64_t blocks;
-    int priorWarned;
-    int expectFire;
-    int expectWarned;
-};
-
-constexpr std::array kLoopWarnLatchRows{
-    LoopWarnLatchRow{0.45, 20, 0, 0, 0},
-    LoopWarnLatchRow{0.90, 3, 0, 0, 0},
-    LoopWarnLatchRow{0.90, 20, 0, 1, 1},
-    LoopWarnLatchRow{0.90, 21, 1, 0, 1},
-    LoopWarnLatchRow{0.40, 22, 1, 0, 0},
-    LoopWarnLatchRow{0.90, 23, 0, 1, 1},
-};
-
 void testPressureConstants() {
     QUANTAP_NATIVE_EXPECT_DBL(quantap_dsp_loop_pressure_usage_floor(), 0.85);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_loop_pressure_settle_blocks(), (uint64_t)8);
@@ -111,27 +94,12 @@ void testLoadPressedOnly() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_loop_pressure_load_pressed(0.85, 8), 1);
 }
 
-void testLoadWarnConstantsAndLiveUsage() {
-    QUANTAP_NATIVE_EXPECT_DBL(quantap_dsp_loop_load_warn_fire_at(), 0.85);
-    QUANTAP_NATIVE_EXPECT_DBL(quantap_dsp_loop_load_warn_clear_at(), 0.55);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_loop_load_warn_min_blocks(), (uint64_t)8);
-
+void testLoadWarnLiveUsage() {
     const double budget = 1000.0;
     const uint64_t liveNs = 400;
     const uint64_t holdNs = 600;
     QUANTAP_NATIVE_EXPECT_NEAR_EXCL_EPS(
         quantap_dsp_loop_load_warn_live_usage(liveNs + holdNs, holdNs, budget), 0.40, 0.02);
-}
-
-// Mirrors testLoopLoadWarnIgnoresHoldSpikeAndLatchesOnEMA rows.
-void testLoopNextWarnStateLatch() {
-    int fire = 0;
-    int warned = 0;
-    for (const auto& row : kLoopWarnLatchRows) {
-        quantap_dsp_loop_load_warn_next_state(row.usage, row.blocks, row.priorWarned, &fire, &warned);
-        QUANTAP_NATIVE_EXPECT_EQ(fire, row.expectFire);
-        QUANTAP_NATIVE_EXPECT_EQ(warned, row.expectWarned);
-    }
 }
 
 void testStageEMAUsageCapAndRTLogGate() {
@@ -201,13 +169,12 @@ void testStarveNoteCountsLateBlocksOncePerPeriod() {
 QUANTAP_NATIVE_TEST_VOID(HALPressureBridgePolicyTests) {
     testConstants();
     testIsPressedStartupSkipAndUsageOverload();
-    testLoopNextWarnStateLatch();
     testStageEMAUsageCapAndRTLogGate();
     testStageEMABank();
     testPressureConstants();
     testIsPressedStartupOverflowAndCap();
     testLoadPressedOnly();
-    testLoadWarnConstantsAndLiveUsage();
+    testLoadWarnLiveUsage();
     testStarveIsGap();
     testStarveNoteCountsLateBlocksOncePerPeriod();
 }

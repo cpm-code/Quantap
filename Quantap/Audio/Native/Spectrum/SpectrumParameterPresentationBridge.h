@@ -78,7 +78,6 @@ int32_t quantap_spectrum_channel_fft_kernel(int32_t code);
 
 void quantap_spectrum_enable_presentation(int32_t code, QuantapSpectrumParameterPresentation* _Nullable out);
 int32_t quantap_spectrum_enable_parse(const char* _Nullable raw);
-void quantap_spectrum_push_work_presentation(int32_t code, QuantapSpectrumParameterPresentation* _Nullable out);
 void quantap_spectrum_fft_job_presentation(int32_t code, QuantapSpectrumParameterPresentation* _Nullable out);
 int32_t quantap_spectrum_fft_job_parse(const char* _Nullable raw);
 void quantap_spectrum_fft_fanout_presentation(int32_t code, QuantapSpectrumParameterPresentation* _Nullable out);
@@ -94,12 +93,6 @@ typedef enum QuantapSpectrumEnable : int32_t {
     quantapSpectrumEnableOff __attribute__((swift_name("off"))) = 0,
     quantapSpectrumEnableOn __attribute__((swift_name("on"))) = 1
 } __attribute__((enum_extensibility(open))) QuantapSpectrumEnable;
-
-typedef enum QuantapSpectrumPushWork : int32_t {
-    quantapSpectrumPushWorkMetersAndFFT __attribute__((swift_name("metersAndFFT"))) = 0,
-    quantapSpectrumPushWorkFFTOnly __attribute__((swift_name("fftOnly"))) = 1,
-    quantapSpectrumPushWorkMetersOnly __attribute__((swift_name("metersOnly"))) = 2
-} __attribute__((enum_extensibility(open))) QuantapSpectrumPushWork;
 
 typedef enum QuantapSpectrumFFTJob : int32_t {
     quantapSpectrumFFTJobTap __attribute__((swift_name("tap"))) = 0,
@@ -138,22 +131,6 @@ typedef enum QuantapSpectrumSourceOut : int32_t {
 } __attribute__((enum_extensibility(open))) QuantapSpectrumSourceOut;
 
 int32_t quantap_spectrum_source_out_clamped_bits(int32_t bits);
-void quantap_spectrum_source_out_presentation(
-    int32_t bits, char* _Nullable picker, int pickerCap, char* _Nullable help, int helpCap);
-double quantap_spectrum_source_out_scale(int32_t bits);
-
-typedef enum QuantapSpectrumDSPAlign : int32_t {
-    quantapSpectrumDSPAlignTapNow __attribute__((swift_name("tapNow"))) = 0,
-    quantapSpectrumDSPAlignFIRPeak __attribute__((swift_name("firPeak"))) = 1
-} __attribute__((enum_extensibility(open))) QuantapSpectrumDSPAlign;
-
-void quantap_spectrum_dsp_align_presentation(
-    int32_t code, char* _Nullable persist, int persistCap, char* _Nullable help, int helpCap);
-int32_t quantap_spectrum_dsp_align_parse(const char* _Nullable raw);
-int32_t quantap_spectrum_dsp_align_uses_hold_feed(int32_t code);
-int32_t quantap_spectrum_dsp_align_tap_lane(int32_t dspLive, uint64_t holdPublished);
-int32_t quantap_spectrum_dsp_align_dsp_hop_frames(int32_t tapHop, int32_t multiplier);
-int32_t quantap_spectrum_dsp_align_hold_hop_frames(int32_t tapHop);
 
 double quantap_spectrum_hold_dsp_sample_rate(double tapRate, int32_t multiplier, int32_t tapRateLive);
 int32_t quantap_spectrum_hold_tap_frames_for_fft(int32_t fftSize, int32_t multiplier);
@@ -253,7 +230,6 @@ void quantap_spectrum_last_stage_view_presentation(
     char* _Nullable label, int labelCap, char* _Nullable help, int helpCap);
 int32_t quantap_spectrum_last_stage_view_parse(const char* _Nullable raw);
 int32_t quantap_spectrum_last_stage_view_resolve(int32_t mayShow, int32_t shaped);
-int32_t quantap_spectrum_last_stage_view_shows_noise_shaping(int32_t code);
 
 double quantap_spectrum_image_split_delta_db(double hold, double dsp, double clipDb);
 

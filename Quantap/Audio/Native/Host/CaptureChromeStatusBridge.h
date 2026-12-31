@@ -14,17 +14,6 @@ enum {
     quantapCaptureStateFailed = 3
 };
 
-/// `CaptureChrome.Tone` CaseIterable order.
-enum {
-    quantapCaptureToneSecondary = 0,
-    quantapCaptureToneOrange = 1,
-    quantapCaptureToneYellow = 2,
-    quantapCaptureToneGreen = 3,
-    quantapCaptureToneGray = 4,
-    quantapCaptureToneBlue = 5,
-    quantapCaptureToneRed = 6
-};
-
 /// `CaptureChrome.Match` CaseIterable order. -1 means no match to paint.
 enum {
     quantapCaptureMatchNone = -1,
@@ -44,23 +33,6 @@ void quantap_capture_quality_tail_help(
     int32_t floatPCMUnitDyadic,
     char* buf,
     int32_t cap);
-
-void quantap_capture_status_line(
-    int32_t stateKind,
-    int32_t halPressure,
-    int32_t streaming,
-    int32_t tapAllowed,
-    char* buf,
-    int32_t cap);
-
-int32_t quantap_capture_status_tone(
-    int32_t forcesYellow,
-    int32_t forcesOrange,
-    int32_t stateKind,
-    int32_t halPressure,
-    int32_t streaming,
-    int32_t tapAllowed,
-    int32_t pipeBitPerfect);
 
 int32_t quantap_capture_rate_match(double musicHz, double tapHz, double minRate);
 

@@ -414,20 +414,10 @@ enum SessionCoordinatorKind: String, Equatable, Sendable, CaseIterable {
     case fanout
 }
 
-enum EgressCoordinatorSurface {
-    static let requestAPI = "requestEgress"
-    static let clockOnlyAPI = "requestEgressClockOnly"
-    static let writerFiles: Set<String> = EgressClock.sessionAllowList
-    static let requestCallers: Set<String> = EgressClock.requestEgressCallers
-}
-
 enum FanoutCoordinator {
     static let barrierAPI = "wipePlayPathWithBarrier"
     static let resetBarrierAPI = "resetPlayPathWithBarrier"
     static let attachAPI = "attachOutputRings"
-    static let offTailBarrierBeforeStopPolicy = "quantap_fanout_off_tail_barrier_before_stop"
-    static let livePackWipeBarrierPolicy = "quantap_fanout_live_pack_wipe_requires_barrier"
-    static let livePackWipeBarrierCheckScript = "scripts/check-fanout-live-pack-wipe-barrier.py"
 
     static let writerFiles: Set<String> = [
         "SessionOutputControllerRings.swift",
@@ -473,8 +463,6 @@ enum FanoutCoordinator {
 enum DSPCoordinator {
     static let settingsAPI = "applyDSPSettings"
     static let reconcileAPI = "reconcileDSPWithEndpoint"
-    static let livePipelineAccessPolicy = "quantap_dsp_live_pipeline_access_requires_snapshot"
-    static let livePipelineAccessCheckScript = "scripts/check-dsp-pipeline-access.py"
     static let writerFiles: Set<String> = [
         "DSPCoordinatorSettings.swift",
         "DSPCoordinatorEndpoint.swift",
@@ -592,17 +580,6 @@ enum SpectrumPanelBadge {
     static func resolve(enable: SpectrumEnable, dspLive: Bool, title: String) -> String? {
         guard enable.runsFFT, dspLive, !title.isEmpty else { return nil }
         return title
-    }
-}
-
-final class DSPABAlignPlan: Sendable {
-    let padB: Int
-    let needTapFrames: Int
-
-    init(groupDelayA: Int, groupDelayB: Int) {
-        let padB = DSPABCompare.livePadB(groupDelayA: groupDelayA, groupDelayB: groupDelayB)
-        self.padB = padB
-        needTapFrames = max(groupDelayB, 0) + padB
     }
 }
 

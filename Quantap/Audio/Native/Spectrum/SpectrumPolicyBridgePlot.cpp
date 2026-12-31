@@ -154,17 +154,6 @@ double quantap_spectrum_plot_floor_resolved(
     }
 }
 
-double quantap_spectrum_bit_floor_exact_level_db(int bits) {
-    const int clamped = quantap_spectrum_source_out_clamped_bits(bits > 0 ? bits : 1);
-    return quantap::bitFloorExactDb(clamped);
-}
-
-double quantap_spectrum_bit_floor_db_per_bit(void) { return kDbPerBitExact; }
-
-double quantap_spectrum_bit_floor_legend_level_db(int bits) {
-    return quantap::bitFloorExactDb(bits);
-}
-
 int quantap_spectrum_recording_floor_is_slam(
     double db, double gridExcludeDb, double silenceFloorDb, double nearFloorMarginDb) {
     return recordingFloorSlam(db, gridExcludeDb, silenceFloorDb, nearFloorMarginDb) ? 1 : 0;

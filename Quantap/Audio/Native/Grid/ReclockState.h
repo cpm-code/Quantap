@@ -23,8 +23,9 @@ typedef struct QuantapReclockState {
     int streaming;
 } QuantapReclockState;
 
-uint64_t quantap_reclock_bump(QuantapReclockState* state);
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_reclock_begin(QuantapReclockState* state, double targetRate, uint64_t expected);
+uint64_t quantap_reclock_bump(QuantapReclockState* state);
 uint64_t quantap_reclock_begin_pipe(QuantapReclockState* state, double tapRate, double minRate);
 int quantap_reclock_mark_ready(
     QuantapReclockState* state,
@@ -37,6 +38,7 @@ void quantap_reclock_disable_ingest(QuantapReclockState* state);
 void quantap_reclock_park(QuantapReclockState* state);
 void quantap_reclock_set_streaming(QuantapReclockState* state, int streaming);
 int quantap_reclock_ingest_on(const QuantapReclockState* state);
+#endif
 
 /// In-flight mix hunt stays hunting. Every other phase becomes pipe rebuild.
 int quantap_reclock_begin_phase(int current);
@@ -67,6 +69,8 @@ void quantap_reclock_box_park(QuantapReclockBox* _Nullable box);
 void quantap_reclock_box_set_streaming(QuantapReclockBox* _Nullable box, int streaming);
 int quantap_reclock_box_ingest_on(QuantapReclockBox* _Nullable box);
 int quantap_reclock_box_export(QuantapReclockBox* _Nullable box, QuantapReclockState* _Nullable out);
+#if defined(__cplusplus) || !defined(__OBJC__)
 uint64_t quantap_reclock_box_generation(QuantapReclockBox* _Nullable box);
+#endif
 
 QUANTAP_C_BRIDGE_END

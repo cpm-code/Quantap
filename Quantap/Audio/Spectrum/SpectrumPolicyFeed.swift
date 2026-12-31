@@ -132,28 +132,6 @@ extension QuantapSpectrumMetering: CaseIterable, Equatable, SpectrumParameterPer
     }
 }
 
-typealias SpectrumPushWork = QuantapSpectrumPushWork
-
-extension QuantapSpectrumPushWork: CaseIterable, Equatable {
-    public static var allCases: [QuantapSpectrumPushWork] {
-        [.metersAndFFT, .fftOnly, .metersOnly]
-    }
-
-    static func paint(code: Int32) -> QuantapSpectrumParameterPresentation {
-        var out = QuantapSpectrumParameterPresentation()
-        quantap_spectrum_push_work_presentation(code, &out)
-        return out
-    }
-
-    var runsMeters: Bool {
-        Self.paint(code: Int32(rawValue)).flagA != 0
-    }
-
-    var runsFFT: Bool {
-        Self.paint(code: Int32(rawValue)).flagB != 0
-    }
-}
-
 typealias SpectrumFFTJob = QuantapSpectrumFFTJob
 
 extension QuantapSpectrumFFTJob: CaseIterable, Equatable, SpectrumParameterPersisted {

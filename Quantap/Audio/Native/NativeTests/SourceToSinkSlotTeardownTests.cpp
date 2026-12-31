@@ -676,33 +676,22 @@ void testFilePlaybackFeederSeqlockStatusConsistency() {
     QUANTAP_NATIVE_EXPECT(reads.load(std::memory_order_relaxed) > 0u);
 }
 
-void testCompareToneDoesNotFallbackOnRateMismatch() {
-    const double liveSOS[5] = {2.0, 0.0, 0.0, 0.0, 0.0};
-    QuantapToneBlob liveBlob{};
-    liveBlob.sos = liveSOS;
-    liveBlob.nSections = 1;
-    liveBlob.trimGain = 1.0;
-    liveBlob.bypass = 0;
-    liveBlob.kind = "peq";
-    quantap_source_to_sink_stage_tone(&liveBlob, 48000.0);
-
-    const double cmpSOS[5] = {0.5, 0.0, 0.0, 0.0, 0.0};
-    QuantapToneBlob cmpBlob{};
-    cmpBlob.sos = cmpSOS;
-    cmpBlob.nSections = 1;
-    cmpBlob.trimGain = 1.0;
-    cmpBlob.bypass = 0;
-    cmpBlob.kind = "peq";
-    quantap_source_to_sink_stage_compare_tone(&cmpBlob, 96000.0);
+void testCompareToneDoesNotFallbackToLiveWhenUnstaged() {
+    QuantapToneSpec liveSpec{};
+    liveSpec.on = 1;
+    liveSpec.trimDb = 6.0;
+    quantap_source_to_sink_stage_tone_spec(0, &liveSpec);
+    quantap_source_to_sink_stage_tone_spec(1, nullptr);
 
     QuantapToneEQ* eq = quantap::sourcesink::halCompareTone(48000.0, false, true);
     QUANTAP_NATIVE_EXPECT(eq != nullptr);
     double l = 1.0;
     double r = 1.0;
     quantap_tone_eq_process(eq, &l, &r, 1);
-    QUANTAP_NATIVE_EXPECT(std::abs(l - 2.0) > 0.5);
+    QUANTAP_NATIVE_EXPECT(std::abs(l - 1.0) < 1e-6);
     quantap::sourcesink::halDetachCompareTone(eq);
-    quantap_source_to_sink_stage_compare_tone(nullptr, 0.0);
+    QuantapToneSpec off{};
+    quantap_source_to_sink_stage_tone_spec(0, &off);
 }
 
 } // namespace
@@ -720,5 +709,5 @@ QUANTAP_NATIVE_TEST_VOID(SourceToSinkSlotTeardownTests) {
     testDoPRestoreGainHonorsMuteAndPanicMute();
     testDACControlSoftwareZeroSliderAndHandoffDuringDoP();
     testFilePlaybackFeederSeqlockStatusConsistency();
-    testCompareToneDoesNotFallbackOnRateMismatch();
+    testCompareToneDoesNotFallbackToLiveWhenUnstaged();
 }

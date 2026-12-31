@@ -33,18 +33,6 @@ struct FixedLineLog {
         return false;
     }
 
-    [[nodiscard]] bool containsSubstring(const char* needle) const {
-        if (needle == nullptr) {
-            return false;
-        }
-        for (int i = 0; i < count; ++i) {
-            if (std::strstr(lines[static_cast<std::size_t>(i)], needle) != nullptr) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     [[nodiscard]] int indexOf(const char* text) const {
         if (text == nullptr) {
             return -1;

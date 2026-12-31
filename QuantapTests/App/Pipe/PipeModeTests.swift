@@ -55,11 +55,6 @@ struct PipeModeTests {
                 ), "trap path \(c.label)")
             }
         }
-        // ratesMatch edge: <1 Hz matches; exactly 1 Hz does not.
-        #expect(PipeModeEgress.ratesMatch(StreamFormat.dvdRate, 48_000.999))
-        #expect(!(PipeModeEgress.ratesMatch(StreamFormat.dvdRate, 48_001)))
-        #expect(!(PipeModeEgress.ratesMatch(.nan, StreamFormat.dvdRate)))
-        #expect(!(PipeModeEgress.ratesMatch(StreamFormat.dvdRate, .infinity)))
         #expect(PipeModeEgress.isDSPRateHop(pack: 705_600, ring: 705_600, usb: StreamFormat.cdRate, client: StreamFormat.cdRate))
         #expect(!(PipeModeEgress.isDSPRateHop(pack: StreamFormat.dvdRate, ring: StreamFormat.dvdRate, usb: StreamFormat.cdRate, client: StreamFormat.cdRate)))
         #expect(!(PipeModeEgress.debugFailUnlessAllMatch(
@@ -126,7 +121,6 @@ struct PipeModeTests {
     /// Source confirm → configure → DAC Ready held → open.
     /// A held lock at the Source rate does not seek Music.
     @Test func pipeModeReadyHandoffSequenceLocked() {
-        #expect(PipeModeReadyHandoff.steps == [.waitSourceRate, .configure, .waitDACReadyHeld, .playZeroWipeOpen])
         #expect(PipeModeReadyHandoff.sourceRateConfirmed(
             ownsLockRate: true,
             lockedHz: StreamFormat.cdRate,
@@ -139,23 +133,9 @@ struct PipeModeTests {
         )), "hunting must not claim Source confirmed")
         #expect(!(PipeModeReadyHandoff.mayConfigureOn(sourceConfirmed: false)), "must not send to DSP before Source confirms")
         #expect(PipeModeReadyHandoff.mayConfigureOn(sourceConfirmed: true))
-        #expect(PipeModeReadyHandoff.mayConfigureWithoutSource(streaming: false))
-        #expect(!(PipeModeReadyHandoff.mayConfigureWithoutSource(streaming: true)))
         #expect(!(PipeModeReadyHandoff.mayOpen(dacReady: true, playZeroWipeDone: false)), "must not open before Play-0 flush")
         #expect(!(PipeModeReadyHandoff.mayOpen(dacReady: false, playZeroWipeDone: true)), "must not open before DAC Ready")
         #expect(PipeModeReadyHandoff.mayOpen(dacReady: true, playZeroWipeDone: true))
-
-        var done: Set<PipeModeReadyHandoff.Step> = []
-        #expect(PipeModeReadyHandoff.mayPerform(.waitSourceRate, completed: done))
-        #expect(!(PipeModeReadyHandoff.mayPerform(.configure, completed: done, sourceConfirmed: true)))
-        done.insert(.waitSourceRate)
-        #expect(!(PipeModeReadyHandoff.mayPerform(.configure, completed: done, sourceConfirmed: false)))
-        #expect(PipeModeReadyHandoff.mayPerform(.configure, completed: done, sourceConfirmed: true))
-        done.insert(.configure)
-        #expect(PipeModeReadyHandoff.mayPerform(.waitDACReadyHeld, completed: done))
-        done.insert(.waitDACReadyHeld)
-        #expect(!(PipeModeReadyHandoff.mayPerform(.playZeroWipeOpen, completed: done, dacReady: false)))
-        #expect(PipeModeReadyHandoff.mayPerform(.playZeroWipeOpen, completed: done, dacReady: true))
     }
 
     @Test func streamingOnDefersSessionFlagAndClockArmUntilSourceConfirms() {
@@ -194,8 +174,6 @@ struct PipeModeTests {
     }
 
     @Test func coldLaunchOneReconcilePolicy() {
-        #expect(!(quantap_dsp_cold_multiplier_before_reconcile() != 0), "handshake must reconcile before multiplier (no clamp→restore race)")
-        #expect(!(quantap_dsp_cold_reconfigure_before_first_handshake() != 0), "init must not Task reconfigureDSP before first handshake")
         #expect(quantap_dsp_cold_should_reconfigure_after_reconcile(1, 1) != 0, "keep-on may warm FIR after reconcile")
         #expect(!(quantap_dsp_cold_should_reconfigure_after_reconcile(0, 1) != 0), "restore-on: applyPipeMode owns rebuild — no second reconfigure")
         #expect(!(quantap_dsp_cold_should_reconfigure_after_reconcile(1, 0) != 0), "clamp-off: applyPipeMode owns Off prepare")

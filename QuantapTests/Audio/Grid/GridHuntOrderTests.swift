@@ -15,7 +15,6 @@ final class GridHuntOrderTests {
         #expect(GridHuntOrderPreset.allCases.count == 5)
         for preset in GridHuntOrderPreset.allCases {
             #expect(!(preset.title.isEmpty), "\(preset)")
-            #expect(!(preset.help.isEmpty), "\(preset)")
             if preset != .custom {
                 #expect(preset.fixedRates?.count == 6, "\(preset)")
             } else {

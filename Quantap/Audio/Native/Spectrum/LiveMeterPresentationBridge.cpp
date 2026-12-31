@@ -112,11 +112,7 @@ void appendVUFill(MeterSink& sink, float level, float hold, const QuantapMeterTr
 
 extern "C" {
 
-double quantap_live_meter_max_frame_hertz(void) { return kMaxFrameHertz; }
-
 float quantap_live_meter_silence(void) { return kMeterSilence; }
-
-float quantap_live_meter_presentation_quantum(void) { return kPaintQuantum; }
 
 float quantap_live_meter_preferred_frame_hertz(int32_t screenMaximum, int32_t choice) {
     return quantap_display_paint_preferred_hertz(choice, screenMaximum, kMaxFrameHertz);

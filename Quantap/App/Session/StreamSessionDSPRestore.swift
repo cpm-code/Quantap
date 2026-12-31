@@ -85,6 +85,8 @@ extension StreamSession {
             localLibrary.pendingDeferredVolumeSync = true
             volume.applyPanAndPublishDecibels()
         }
+        stageSourceToSinkHearingTone()
+        stageSourceToSinkTrackPreGain()
         postSourceToSinkControlSettingsIfOwned()
         if !deferLocalLibraryGainRaise {
             if enteringDSPSoftVol {
@@ -332,7 +334,7 @@ extension StreamSession {
     }
 
     func applyDSPMultiplierHostEffect(_ effect: QuantapHostEffect? = nil) {
-        guard let active = effect ?? currentHostEffect() else { return }
+        guard let active = effect ?? Self.currentHostEffect() else { return }
         let duties = Int(active.duties)
         if (duties & quantapDSPMultiplierDutyClamp) != 0 {
             noteHostEffectClamped(dsp.applyDSPClamp())

@@ -242,19 +242,6 @@ void testBufferFramesDoublePeriodTable() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_hal_buffer_frames(kPCMRate44100), 512u);
 }
 
-void testTapTeardownAdmits() {
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_tap_teardown_admits(quantapTapTeardownCallerWorker, 0), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_tap_teardown_admits(quantapTapTeardownCallerWorker, 1), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_tap_teardown_admits(quantapTapTeardownCallerTerminate, 0), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_tap_teardown_admits(quantapTapTeardownCallerTerminate, 1), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_teardown_admits(-1, 1), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_tap_teardown_admits(2, 1), 0);
-}
-
 void testTapInstallCreateRejectsNull() {
     QuantapTapInstallCreateResult result{};
     result.tap = 7;
@@ -289,7 +276,6 @@ static int runTapHALBridgePolicyTestsBase() {
     testTapIOMayConsume();
     testBufferFramesDoublePeriodTable();
     testTapInstallCreateRejectsNull();
-    testTapTeardownAdmits();
     testTapAllowOnceGateForwarders();
     return quantap::native_test::failureCount() - start;
 }

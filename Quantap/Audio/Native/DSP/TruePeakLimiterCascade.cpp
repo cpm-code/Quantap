@@ -516,10 +516,39 @@ double TruePeakLimiter::limitOS(double* left, double* right, int nOS, double& mi
     if (tpMax <= brick && !slewingBrick && mG == 1.0 && dequeUnity && boxesSteady) {
         double fp = mFastPeak;
         double sp = mSlowPeak;
-        for (int i = 0; i < nOS; ++i) {
+        const double fd = mFastDecay;
+        const double sd = mSlowDecay;
+        const double fd2 = fd * fd, fd3 = fd2 * fd, fd4 = fd2 * fd2;
+        const double fd5 = fd4 * fd, fd6 = fd4 * fd2, fd7 = fd4 * fd3, fd8 = fd4 * fd4;
+        const double sd2 = sd * sd, sd3 = sd2 * sd, sd4 = sd2 * sd2;
+        const double sd5 = sd4 * sd, sd6 = sd4 * sd2, sd7 = sd4 * sd3, sd8 = sd4 * sd4;
+        const float64x2_t vf0 = {fd7, fd6};
+        const float64x2_t vf1 = {fd5, fd4};
+        const float64x2_t vf2 = {fd3, fd2};
+        const float64x2_t vf3 = {fd, 1.0};
+        const float64x2_t vs0 = {sd7, sd6};
+        const float64x2_t vs1 = {sd5, sd4};
+        const float64x2_t vs2 = {sd3, sd2};
+        const float64x2_t vs3 = {sd, 1.0};
+        int i = 0;
+        for (; i + 8 <= nOS; i += 8) {
+            const float64x2_t p0 = vld1q_f64(peak + i);
+            const float64x2_t p1 = vld1q_f64(peak + i + 2);
+            const float64x2_t p2 = vld1q_f64(peak + i + 4);
+            const float64x2_t p3 = vld1q_f64(peak + i + 6);
+            const float64x2_t mf = vmaxq_f64(
+                vmaxq_f64(vmulq_f64(p0, vf0), vmulq_f64(p1, vf1)),
+                vmaxq_f64(vmulq_f64(p2, vf2), vmulq_f64(p3, vf3)));
+            const float64x2_t ms = vmaxq_f64(
+                vmaxq_f64(vmulq_f64(p0, vs0), vmulq_f64(p1, vs1)),
+                vmaxq_f64(vmulq_f64(p2, vs2), vmulq_f64(p3, vs3)));
+            fp = std::max(fp * fd8, vmaxvq_f64(mf));
+            sp = std::max(sp * sd8, vmaxvq_f64(ms));
+        }
+        for (; i < nOS; ++i) {
             const double tp = peak[i];
-            fp = std::max(tp, fp * mFastDecay);
-            sp = std::max(tp, sp * mSlowDecay);
+            fp = std::max(tp, fp * fd);
+            sp = std::max(tp, sp * sd);
         }
         mFastPeak = fp;
         mSlowPeak = sp;

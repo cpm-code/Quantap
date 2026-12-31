@@ -3,7 +3,7 @@
 #
 #   scripts/format-sources.sh                 # Native C/C++ and app/test Swift
 #   scripts/format-sources.sh --cxx           # Quantap/Audio/Native only
-#   scripts/format-sources.sh --swift         # Quantap and QuantapTests Swift
+#   scripts/format-sources.sh --swift         # Quantap, QuantapCore, and tests Swift
 #   scripts/format-sources.sh --require-clean # after formatting, exit 1 if the
 #                                             # tree diff changed (commit the result)
 #   scripts/format-sources.sh path...         # those files only
@@ -35,6 +35,7 @@ swift_files=()
 
 add_cxx() {
   case "$1" in
+    Quantap/Audio/Native/ThirdParty/*) return ;;
     Quantap/Audio/Native/*.c|Quantap/Audio/Native/*.cpp|Quantap/Audio/Native/*.h|Quantap/Audio/Native/*.hpp)
       cxx_files+=("$1")
       ;;
@@ -43,7 +44,7 @@ add_cxx() {
 
 add_swift() {
   case "$1" in
-    Quantap/*.swift|QuantapTests/*.swift)
+    Quantap/*.swift|QuantapCore/*.swift|QuantapTests/*.swift|QuantapCoreTests/*.swift)
       swift_files+=("$1")
       ;;
   esac
@@ -64,7 +65,7 @@ else
   if [[ "$mode" == all || "$mode" == swift ]]; then
     while IFS= read -r -d '' path; do
       swift_files+=("$path")
-    done < <(find Quantap QuantapTests -type f -name '*.swift' -print0)
+    done < <(find Quantap QuantapCore QuantapTests QuantapCoreTests -type f -name '*.swift' -print0)
   fi
 fi
 
@@ -74,7 +75,7 @@ diff_hash() {
 
 before=""
 if [[ "$require_clean" -eq 1 ]]; then
-  before="$(diff_hash Quantap QuantapTests)"
+  before="$(diff_hash Quantap QuantapCore QuantapTests QuantapCoreTests)"
 fi
 
 if [[ ${#cxx_files[@]} -gt 0 ]]; then
@@ -96,10 +97,10 @@ if [[ ${#swift_files[@]} -gt 0 ]]; then
 fi
 
 if [[ "$require_clean" -eq 1 ]]; then
-  after="$(diff_hash Quantap QuantapTests)"
+  after="$(diff_hash Quantap QuantapCore QuantapTests QuantapCoreTests)"
   if [[ "$before" != "$after" ]]; then
     echo "format-sources: wrote changes; commit the formatted files" >&2
-    git diff --stat -- Quantap QuantapTests >&2
+    git diff --stat -- Quantap QuantapCore QuantapTests QuantapCoreTests >&2
     exit 1
   fi
 fi

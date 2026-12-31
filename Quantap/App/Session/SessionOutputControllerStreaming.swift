@@ -274,13 +274,8 @@ extension SessionAnalyserModel {
             health.ioCycleUsage = chrome.ioCycleUsage
             health.ioCyclePeak = chrome.ioCyclePeak
             health.ioBufferFrames = UInt32(max(0, chrome.ioBufferFrames))
-            health.probeUs = chrome.probeUs
             health.gridUs = chrome.gridUs
             health.huntUs = chrome.huntUs
-            health.packUs = chrome.packUs
-            health.convertUs = chrome.convertUs
-            health.stereoPackUs = chrome.stereoPackUs
-            health.writeUs = chrome.writeUs
             health.ioCallbacks = chrome.ioCallbacks
             health.ingestOn = chrome.ingestOn != 0
         }
@@ -293,9 +288,6 @@ extension SessionAnalyserModel {
         health.droppedIngests = Int(clamping: max(counts.tapDrops, chrome?.tapDrops ?? 0))
         if !health.sameShownCapture(as: session.telemetry.halHealth) {
             session.telemetry.halHealth = health
-        }
-        if session.telemetry.halPressure != health.pressure {
-            session.telemetry.halPressure = health.pressure
         }
     }
 

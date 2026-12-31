@@ -185,8 +185,6 @@ void testCBridgeBridgeNullNegativeCapAndNonFiniteGuards() {
     quantap_signal_path_dsp_filter_name("MQT", 0, 0, 8, canary, 0);
     quantap_signal_path_dsp_status_filter_short("MQT half-band", nullptr, 32);
     quantap_signal_path_dsp_status_filter_short("MQT half-band", canary, -1);
-    quantap_signal_path_music_hygiene_detail(1, 1, 0, 1, 1, 100, nullptr, 32);
-    quantap_signal_path_music_hygiene_detail(1, 1, 0, 1, 1, 100, canary, -2);
 
     quantap_paths_app_support_name(nullptr, 32);
     quantap_paths_app_support_name(canary, -3);
@@ -204,8 +202,6 @@ void testCBridgeBridgeNullNegativeCapAndNonFiniteGuards() {
 
     quantap_dsp_multiplier_mode_picker_label(0, nullptr, 32);
     quantap_dsp_multiplier_mode_picker_label(0, canary, -2);
-    quantap_dsp_remote_renderer_menu_tag(1, 0, nullptr, 32);
-    quantap_dsp_remote_renderer_menu_tag(1, 0, canary, 0);
 
     for (unsigned char byte : canary) {
         QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(byte), 0x5A);

@@ -220,21 +220,6 @@ extension QuantapSignalPathPresentation {
         }
     }
 
-    static func musicHygieneDetail(_ snapshot: MusicPlaybackSnapshot?) -> String {
-        QuantapCString.fill(80) { dst, cap in
-            quantap_signal_path_music_hygiene_detail(
-                snapshot != nil ? 1 : 0,
-                (snapshot?.looksConfirmedLossless ?? false) ? 1 : 0,
-                (snapshot?.conflicts.isEmpty == false) ? 1 : 0,
-                snapshot?.streamQuality == .hiResLossless ? 1 : 0,
-                snapshot?.losslessEnabled == nil ? -1 : (snapshot?.losslessEnabled == true ? 1 : 0),
-                snapshot?.soundVolume.map { Int32($0) } ?? -1,
-                dst,
-                cap
-            )
-        }
-    }
-
     static func make(
         generation: UInt64,
         hunting: Bool,

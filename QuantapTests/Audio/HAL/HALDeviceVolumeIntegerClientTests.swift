@@ -52,40 +52,13 @@ extension HALDeviceVolumeTests {
         #expect(quantap_dac_balance_needs_commit(-50, 80) != 0)
     }
 
-    @Test func fiiOKAFamilyDetectionAndHALExtrasSummary() {
-        #expect(HALDeviceVolume.looksLikeFiiOKAFamily(name: "FiiO KA3"))
-        #expect(HALDeviceVolume.looksLikeFiiOKAFamily(name: "KA3", uid: "AppleUSBAudioEngine:FiiO"))
-        #expect(!(HALDeviceVolume.looksLikeFiiOKAFamily(name: "MacBook Pro Speakers")))
-        var extras = HALDeviceExtras(hasVolume: true, hasMute: true, hasStereoPan: true, clockSourceCount: 1, fiioKAFamily: true)
+    @Test func halExtrasSummaryAndDACVolumeProfile() {
+        let extras = HALDeviceExtras(hasVolume: true, hasMute: true, hasStereoPan: true, clockSourceCount: 1)
         #expect(extras.halSummary == "vol · mute · pan")
-        #expect(extras.fiioHIDSummary.contains("plug the KA"))
-        extras.fiioKAFamily = false
-        extras.fiioHID = nil
-        #expect(extras.fiioHIDSummary == "")
         #expect(DACVolumeProfile.resolve(hasHardwareVolumeMap: true) == .measured(analogStages: 1))
         #expect(DACVolumeProfile.resolve(looksLikeBuiltin: true) == .builtin)
         #expect(DACVolumeProfile.resolve(looksLikeBuiltin: true, hasHardwareVolumeMap: true) == .builtin)
         #expect(DACVolumeProfile.resolve().isUnknown)
         #expect(DACVolumeProfile.resolve(hasHardwareVolumeMap: true).analogStages == 1)
-
-        #expect(FiiOHID.classify(usagePage: 0x0C, usage: 1, descriptor: FiiOHID.ka3ReportDescriptor) == .consumerRemote)
-        #expect(FiiOHID.ka3ReportDescriptor.count == 43)
-        #expect(!(FiiOHID.looksLikeFiiOVendorDescriptor(FiiOHID.ka3ReportDescriptor)))
-        let live = FiiOHID.Snapshot(
-            vendorID: 0x2972,
-            productID: 0x53,
-            usagePage: 12,
-            maxInput: 8,
-            maxOutput: 7,
-            maxFeature: 0,
-            reportDescriptor: FiiOHID.ka3ReportDescriptor,
-            outputStatus: [0x02, 0x1F, 0x00, 0x00, 0x00, 0x84, 0x41],
-            kind: .consumerRemote
-        )
-        #expect(live.summary.contains("Consumer Control"))
-        #expect(live.summary.contains("02 1f 00 00 00 84 41"))
-        extras.fiioHID = live
-        extras.fiioKAFamily = true
-        #expect(extras.fiioHIDSummary == live.summary)
     }
 }

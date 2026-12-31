@@ -394,11 +394,17 @@ extension LocalLibraryController {
         let nextItem = queue[nextIdx]
         let nextCfg = currentPlaybackConfig(forSampleRate: nextItem.info?.sampleRate, codec: nextItem.info?.codec)
         let isNextDSDDecimated = nextItem.info?.isDSD == true && !nextCfg.dopEnabled
+        let preGainDb = session?.resolvedTrackPreGainDb(
+            tags: nextItem.metadata?.replayGain,
+            adjacentSameAlbum: isTrackInAlbumSequence(at: nextIdx),
+            isDecimatedDSD: isNextDSDDecimated
+        )
         return PreArmedNext(
             path: path,
             dopEnabled: nextCfg.dopEnabled,
             dsdLowPassHz: isNextDSDDecimated ? nextCfg.dsdLowPassHz : 0,
-            dsdGainDb: isNextDSDDecimated ? nextCfg.dsdGainDb : 0
+            dsdGainDb: isNextDSDDecimated ? nextCfg.dsdGainDb : 0,
+            preGainDb: preGainDb
         )
     }
 
@@ -418,16 +424,25 @@ extension LocalLibraryController {
                       let liveIdx = queue.firstIndex(where: { $0.id == nextItemID }),
                       queue[liveIdx].info == nil || queue[liveIdx].metadata == nil else { return }
                 let hadInfo = queue[liveIdx].info != nil
+                let hadMetadata = queue[liveIdx].metadata != nil
                 queue[liveIdx].mergeProbed(info: probed.info, metadata: probed.metadata)
-                if !hadInfo {
+                if !hadInfo || !hadMetadata {
                     syncPreArmedNext()
                 }
             }
             teardownBag.replaceTask(probeTask, forKey: "nextMetaProbe")
         }
         guard nextArm != preArmedNext else { return }
+        let prevArm = preArmedNext
         preArmedNext = nextArm
         if isPlaying, session?.isPreview != true {
+            session?.stageSourceToSinkTrackPreGain()
+            let feederChanged: Bool = switch (prevArm, nextArm) {
+            case (nil, nil): false
+            case (let prev?, let next?): !prev.sameFeederTarget(as: next)
+            default: true
+            }
+            guard feederChanged else { return }
             let bridge = fileBridge
             let dspOn = session?.dsp.isUpsamplingEnabled == true
             let defaultLP = session.map { $0.dsp.dsdPCMFilterPhase.encodeLowPassHz($0.dsp.dsdPCMLowPass) } ?? 0

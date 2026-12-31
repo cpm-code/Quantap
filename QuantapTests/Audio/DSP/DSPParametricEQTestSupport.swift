@@ -1,5 +1,5 @@
 import Foundation
-import QuantapCore
+@testable import Quantap
 import Synchronization
 
 final class DSPParametricEQ: Sendable {
@@ -211,26 +211,7 @@ final class DSPParametricEQ: Sendable {
     }
 
     static func magnitudeDb(_ curve: DSPToneCurve, sampleRate: Double, atHz frequency: Double) -> Double {
-        DSPToneDesign.make(curve: curve, sampleRate: sampleRate, synthesizeFIR: false).magnitudeDb(atHz: frequency)
-    }
-
-    private struct TraceCacheKey: Equatable, Hashable, Sendable {
-        // periphery:ignore - cache key field read by synthesized Equatable/Hashable
-        var curve: DSPToneCurve
-        // periphery:ignore - cache key field read by synthesized Equatable/Hashable
-        var sampleRateBits: UInt64
-        // periphery:ignore - cache key field read by synthesized Equatable/Hashable
-        var minHzBits: UInt64
-        // periphery:ignore - cache key field read by synthesized Equatable/Hashable
-        var maxHzBits: UInt64
-        // periphery:ignore - cache key field read by synthesized Equatable/Hashable
-        var count: Int
-    }
-
-    private static let traceCache = LockedBoundedCache<TraceCacheKey, [(hz: Double, db: Double)]>(capacity: 24)
-
-    static func clearTraceCache() {
-        traceCache.removeAll()
+        DSPToneResponse.magnitudeDb(curve, sampleRate: sampleRate, atHz: frequency)
     }
 
     static func magnitudeTrace(
@@ -240,27 +221,9 @@ final class DSPParametricEQ: Sendable {
         maxHz: Double,
         count: Int
     ) -> [(hz: Double, db: Double)] {
-        if sampleRate.isFinite, minHz.isFinite, maxHz.isFinite, count > 0 {
-            let key = TraceCacheKey(
-                curve: curve,
-                sampleRateBits: sampleRate.bitPattern,
-                minHzBits: minHz.bitPattern,
-                maxHzBits: maxHz.bitPattern,
-                count: count
-            )
-            if let cached = traceCache.value(for: key) {
-                return cached
-            }
-            let built = DSPToneDesign.make(curve: curve, sampleRate: sampleRate, synthesizeFIR: false)
-                .magnitudeTrace(minHz: minHz, maxHz: maxHz, count: count)
-            traceCache.store(built, for: key)
-            return built
-        }
-        return DSPToneDesign.make(curve: curve, sampleRate: sampleRate, synthesizeFIR: false)
-            .magnitudeTrace(minHz: minHz, maxHz: maxHz, count: count)
+        DSPToneResponse.magnitudeTrace(curve, sampleRate: sampleRate, minHz: minHz, maxHz: maxHz, count: count)
     }
 
-    /// Mean power of the log-spaced magnitude, in dB versus a flat bypass.
     static func meanLevelDb(
         _ curve: DSPToneCurve,
         sampleRate: Double,
@@ -268,10 +231,7 @@ final class DSPParametricEQ: Sendable {
         maxHz: Double,
         count: Int = 160
     ) -> Double {
-        let db = magnitudeTrace(curve, sampleRate: sampleRate, minHz: minHz, maxHz: maxHz, count: count).map(\.db)
-        return db.withUnsafeBufferPointer { buf in
-            quantap_dac_volume_bump_level_db(buf.baseAddress, Int32(buf.count))
-        }
+        DSPToneResponse.meanLevelDb(curve, sampleRate: sampleRate, minHz: minHz, maxHz: maxHz, count: count)
     }
 
     static func peakMagnitude(
@@ -281,8 +241,7 @@ final class DSPParametricEQ: Sendable {
         maxHz: Double,
         count: Int = 160
     ) -> (hz: Double, db: Double) {
-        DSPToneDesign.make(curve: curve, sampleRate: sampleRate, synthesizeFIR: false)
-            .peakMagnitude(minHz: minHz, maxHz: maxHz, count: count)
+        DSPToneResponse.peakMagnitude(curve, sampleRate: sampleRate, minHz: minHz, maxHz: maxHz, count: count)
     }
 
     private func move(_ design: DSPToneDesign, into g: inout Gate) {

@@ -6,8 +6,6 @@ import Foundation
 enum PackedPipe {
     static let always24Name = "Always-24"
 
-    static let always24Help = QuantapCString.decode(quantap_always24_help())
-
     static func packedNativeBits(musicBits: Int, tapBits: Int = 24) -> Int {
         Int(quantap_packed_native_bits(pipeInt(musicBits), pipeInt(tapBits)))
     }
@@ -57,10 +55,6 @@ enum PackedPipe {
 
     static func hopNativeBits(kind: TapPayloadKind, tapConfirmed: Bool, tapModified: Bool, musicBits: Int) -> Int {
         kind.hopNativeBits(confirmed: tapConfirmed, modified: tapModified, musicBits: musicBits)
-    }
-
-    static func hopNativeBits(tapBadge: String?, tapConfirmed: Bool, tapModified: Bool, musicBits: Int) -> Int {
-        hopNativeBits(kind: TapPayloadKind(badge: tapBadge), tapConfirmed: tapConfirmed, tapModified: tapModified, musicBits: musicBits)
     }
 
     static func nativeMatchesPipe(_ native: StreamFormat, _ pipe: StreamFormat, always24: Bool) -> Bool {
@@ -130,7 +124,6 @@ typealias PackedPipeDepthInputs = QuantapPackedPipeDepthInputs; extension Quanta
 }
 
 struct MixClockSessionSnapshot: Equatable, Sendable {
-    var reclockPhase: ReclockPhase
     var holdCause: LocalDACHoldCause
     var huntCadence: MixHuntCadenceSnapshot
 }

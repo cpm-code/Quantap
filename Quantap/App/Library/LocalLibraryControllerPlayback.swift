@@ -264,7 +264,7 @@ extension LocalLibraryController {
 
             var cfg = currentPlaybackConfig(forSampleRate: resolvedItem.info?.sampleRate, codec: resolvedItem.info?.codec)
             if session?.usesLocalDAC == true, cfg.outputDevice == 0 {
-                let msg = "Select a Local DAC in Outputs"
+                let msg = loc("Select a Local DAC in Outputs")
                 lastError = msg
                 session?.log(.error, "Library play failed — \(msg)")
                 setPlaybackRunning(playing: false, paused: false)
@@ -295,6 +295,7 @@ extension LocalLibraryController {
                 resolvedItem.info?.frame(atSeconds: resolvedItem.cueOffsetSeconds + resumeSeconds) ?? 0
             }
             let nextArm = resolveNextPreArm(forCurrentItem: resolvedItem, currentIndex: preStartIdx)
+            session?.stageSourceToSinkTrackPreGain(nextOverride: (hasNext: nextArm != nil, nextDb: nextArm?.preGainDb))
             let bridge = fileBridge
             let initialCfg = cfg
             var started = await runFileControl {
@@ -334,6 +335,9 @@ extension LocalLibraryController {
                 }
                 let retryNextArm = resolveNextPreArm(forCurrentItem: resolvedItem, currentIndex: postStageIdx)
                 activeNextArm = retryNextArm
+                session?.stageSourceToSinkTrackPreGain(
+                    nextOverride: (hasNext: retryNextArm != nil, nextDb: retryNextArm?.preGainDb)
+                )
                 started = await runFileControl {
                     bridge.start(
                         path, retryNextArm?.path, pcmCfg.outputDevice,
@@ -367,6 +371,7 @@ extension LocalLibraryController {
                 setPlaybackActive(playing: false, paused: false, config: nil)
                 preArmedNext = nil
                 session?.syncReplayGainForActiveTrack()
+                session?.stageSourceToSinkTrackPreGain()
                 session?.playbackEngine.noteSourceStopped(.localFiles)
                 flushDeferredVolumeSyncIfNeeded()
                 return

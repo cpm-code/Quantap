@@ -22,9 +22,9 @@ enum LocalLibraryRepeatMode: Int, CaseIterable, Equatable, Sendable {
 
     var label: String {
         switch self {
-        case .off: "Repeat Off"
-        case .all: "Repeat All"
-        case .one: "Repeat One"
+        case .off: loc("Repeat Off")
+        case .all: loc("Repeat All")
+        case .one: loc("Repeat One")
         }
     }
 }

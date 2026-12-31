@@ -172,8 +172,6 @@ struct HALDeviceExtras: Equatable, Sendable {
     var hasMute = false
     var hasStereoPan = false
     var clockSourceCount = 0
-    var fiioKAFamily = false
-    var fiioHID: FiiOHID.Snapshot?
 
     var halSummary: String {
         var parts: [String] = []

@@ -31,18 +31,6 @@ struct HALHealthLabelTests {
         #expect(health.loadLabel == "42% now · 81% peak · 512 frames")
     }
 
-    @Test func probeLabelsDistinguishMonitorAndIngest() {
-        var health = HALHealth()
-        health.ioCallbacks = 12
-        health.ingestOn = false
-        health.probeUs = 8.2
-        health.packUs = 11
-        #expect(health.probeChipLabel.contains("IO"))
-        health.ingestOn = true
-        health.ioCallbacks = 0
-        #expect(health.probeChipLabel == "IO …")
-    }
-
     @Test func pressureUsesHALPressurePolicy() {
         var health = HALHealth()
         health.ioCycleUsage = 0.9

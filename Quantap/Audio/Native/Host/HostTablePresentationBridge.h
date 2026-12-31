@@ -28,15 +28,6 @@ typedef struct QuantapRemoteRendererPCMDepthMenu {
     int32_t bits;
 } QuantapRemoteRendererPCMDepthMenu;
 
-int32_t quantap_remote_renderer_pcm_rate_menu_parse(
-    const char* _Nullable tag, QuantapRemoteRendererPCMRateMenu* _Nullable out);
-void quantap_remote_renderer_pcm_rate_menu_tag(
-    int32_t isChoose, int32_t hertz, char* _Nullable out, int cap);
-int32_t quantap_remote_renderer_pcm_depth_menu_parse(
-    const char* _Nullable tag, QuantapRemoteRendererPCMDepthMenu* _Nullable out);
-void quantap_remote_renderer_pcm_depth_menu_tag(
-    int32_t isChoose, int32_t bits, char* _Nullable out, int cap);
-
 int32_t quantap_bit_exact_music_banner_urgent(int32_t code);
 
 typedef struct QuantapMusicPlayerState {
@@ -67,8 +58,6 @@ typedef enum QuantapCaptureKind : int32_t {
 void quantap_capture_kind_presentation(int32_t code, char* _Nullable persist, int persistCap,
                                        char* _Nullable menu, int menuCap);
 #if defined(__cplusplus) || !defined(__OBJC__)
-int32_t quantap_capture_kind_parse(const char* _Nullable raw);
-
 int32_t quantap_apple_music_bundle_parse(const char* _Nullable bundleID);
 #endif
 int32_t quantap_apple_music_bundle_matches(const char* _Nullable bundleID);

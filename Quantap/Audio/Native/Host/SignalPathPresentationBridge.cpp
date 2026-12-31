@@ -9,26 +9,6 @@
 
 extern "C" {
 
-void quantap_signal_path_music_hygiene_detail(
-    int hasSnapshot,
-    int looksConfirmedLossless,
-    int musicHasConflicts,
-    int streamQualityIsHiRes,
-    int losslessEnabled,
-    int soundVolume,
-    char* out,
-    int cap) {
-    signalPathHygieneDetail(
-        hasSnapshot,
-        looksConfirmedLossless,
-        musicHasConflicts,
-        streamQualityIsHiRes,
-        losslessEnabled,
-        soundVolume,
-        out,
-        cap);
-}
-
 void quantap_signal_path_sink_detail(const char* deviceName, char* out, int cap) {
     if (out == nullptr || cap <= 0) return;
     const char* t = signalPathTrim(deviceName);

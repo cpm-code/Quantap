@@ -13,11 +13,11 @@ enum ProfileSettingArea: String, CaseIterable, Codable, Hashable, Identifiable, 
 
     var title: String {
         switch self {
-        case .outputs: "Outputs"
-        case .dsp: "DSP"
-        case .library: "Library"
-        case .engine: "Audio Engine"
-        case .interface: "Interface"
+        case .outputs: loc("Outputs")
+        case .dsp: loc("DSP")
+        case .library: loc("Library")
+        case .engine: loc("Audio Engine")
+        case .interface: loc("Interface")
         }
     }
 

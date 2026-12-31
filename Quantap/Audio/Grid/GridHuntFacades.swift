@@ -58,48 +58,6 @@ extension QuantapMixClockHuntGridVerdict: Codable, Equatable, CaseIterable {
     }
 }
 
-typealias MixClockLocalDACFact = QuantapMixClockLocalDACFact
-
-extension QuantapMixClockLocalDACFact: Codable, Equatable, CaseIterable {
-    public static var allCases: [QuantapMixClockLocalDACFact] {
-        [.keep, .level, .restamp, .hold, .skip]
-    }
-
-    init(cCode: Int32) {
-        self = QuantapMixClockLocalDACFact(rawValue: QuantapMixClockLocalDACFact.RawValue(cCode)) ?? .hold
-    }
-
-    init(_ action: MixSwitchPlaybackAction, skipped: Bool) {
-        self.init(cCode: quantap_mix_clock_local_dac_fact(policyCode(action), skipped ? 1 : 0))
-    }
-
-    var persistName: String {
-        QuantapCString.fill(16) { quantap_mix_clock_local_dac_fact_persist(Int32(rawValue), $0, $1) }
-    }
-
-    init?(rawValue: String) {
-        let code = quantap_mix_clock_local_dac_fact_parse(rawValue)
-        guard code >= 0, let value = QuantapMixClockLocalDACFact(rawValue: QuantapMixClockLocalDACFact.RawValue(code))
-        else { return nil }
-        self = value
-    }
-
-    public init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
-        guard let value = Self(rawValue: raw) else {
-            throw DecodingError.dataCorrupted(
-                .init(codingPath: decoder.codingPath, debugDescription: "unknown MixClockLocalDACFact")
-            )
-        }
-        self = value
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try container.encode(persistName)
-    }
-}
-
 typealias GridSessionEffect = QuantapGridSessionEffect
 
 extension QuantapGridSessionEffect: Equatable, CaseIterable {

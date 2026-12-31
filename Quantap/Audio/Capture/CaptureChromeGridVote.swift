@@ -9,12 +9,9 @@ extension CaptureChrome {
         case tapOutAlias
 
         var title: String {
-            let code = switch self {
-            case .sourceOut: Int32(quantapCaptureGridVoteSourceOut)
-            case .tapOutAlias: Int32(quantapCaptureGridVoteTapOutAlias)
-            }
-            return QuantapCString.fill(32) { buf, cap in
-                quantap_capture_grid_vote_hop_title(code, buf, cap)
+            switch self {
+            case .sourceOut: "Source Out"
+            case .tapOutAlias: "TAP Out"
             }
         }
 
@@ -27,28 +24,21 @@ extension CaptureChrome {
         }
 
         static var aliasRule: String {
-            QuantapCString.fill(160) { buf, cap in
-                quantap_capture_grid_vote_hop_alias_rule(buf, cap)
-            }
+            "\(hopTitle) shows the verified 16- or 24-bit integer audio leaving the capture stage."
         }
 
         static func hopHoverHelp(qualityDetail: String) -> String {
             let detail = qualityDetail.trimmingCharacters(in: .whitespacesAndNewlines)
-            return QuantapCString.fill(384) { buf, cap in
-                _ = quantap_capture_grid_vote_hop_hover_help(detail, buf, cap)
-            }
+            guard !detail.isEmpty else { return aliasRule }
+            return "\(aliasRule) \(detail)"
         }
 
         static var spectrumSourceHopHelp: String {
-            QuantapCString.fill(384) { buf, cap in
-                quantap_capture_grid_vote_spectrum_source_hop_help(buf, cap)
-            }
+            "\(spectrumSourceShortHelp) Solid Nyquist. With DSP off this is what goes to the DAC."
         }
 
         static var spectrumSourceShortHelp: String {
-            QuantapCString.fill(320) { buf, cap in
-                quantap_capture_grid_vote_spectrum_source_short_help(buf, cap)
-            }
+            "\(hopTitle) packed grid (int16/int24), not float Source In. \(aliasRule)"
         }
     }
 }
@@ -144,25 +134,6 @@ extension TapLifecycle {
     }
 }
 
-enum LocalDACStopReason: Equatable, Sendable, CaseIterable {
-    case soapStop
-    case sessionStopLocalDAC
-    case sessionStopRemoteRenderer
-    case loopbackReclock
-    case serverShutdown
-}
-
-enum LocalDACStopAction: Equatable, Sendable, CaseIterable {
-    case stopIOKeepHog
-    case releaseAndDispose
-}
-
-enum LocalDACStopPolicy {
-    static func action(for reason: LocalDACStopReason) -> LocalDACStopAction {
-        policyFromCode(quantap_local_dac_stop_action(policyCode(reason)), unknown: .releaseAndDispose)
-    }
-}
-
 enum GridHuntOrderPreset: String, CaseIterable, Equatable, Sendable {
     case production
     case hiResFirst
@@ -173,12 +144,6 @@ enum GridHuntOrderPreset: String, CaseIterable, Equatable, Sendable {
     var title: String {
         QuantapCString.fill(80) { buf, cap in
             quantap_grid_hunt_order_preset_title(policyCode(self), buf, cap)
-        }
-    }
-
-    var help: String {
-        QuantapCString.fill(128) { buf, cap in
-            quantap_grid_hunt_order_preset_help(policyCode(self), buf, cap)
         }
     }
 

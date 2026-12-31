@@ -154,8 +154,6 @@ inline int registerTest(const char* name, int (*run)(), bool selfSharded = false
     return 0;
 }
 
-size_t currentShardIndex();
-size_t currentShardCount();
 bool claimSelfShardCase();
 
 } // namespace quantap::native_test

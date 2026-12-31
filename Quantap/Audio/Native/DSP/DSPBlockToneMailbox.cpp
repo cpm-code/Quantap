@@ -200,6 +200,7 @@ void dspRunPublishBlockChromeRT(
         chrome.limitTruePeakIn = quantap_dsp_true_peak_limiter_state_true_peak_in(lim);
         chrome.limitOversampling = quantap_dsp_true_peak_limiter_state_oversampling(lim);
         chrome.limitDetectionRate = quantap_dsp_true_peak_limiter_state_detection_rate(lim);
+        chrome.limitDelaySamples = std::max(0, quantap_dsp_true_peak_limiter_state_look_ahead_tap_frames(lim));
     }
     chrome.loudnessActive = quantap_loudness_is_active(&heardBlock->loudness);
     chrome.peqDelaySamples = heardBlock->tone != nullptr ? std::max(0, toneEQCurrentGroupDelayRT(heardBlock->tone)) : 0;

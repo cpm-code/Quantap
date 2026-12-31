@@ -289,52 +289,6 @@ extension DSPABCompareTests {
 }
 
 extension DSPABCompareTests {
-    @Test func outputAndToneBypassEverySlotPair() {
-        for interp in DSPABSlot.allCases {
-            for peq in DSPABSlot.allCases {
-                let raw = DSPABCompare.plan(interp: interp, peq: peq).output
-                let wantRaw = if interp == .bypass {
-                    Int32(quantapDSPABOutputHold)
-                } else if interp == .live, peq == .live {
-                    Int32(quantapDSPABOutputLiveFIR)
-                } else {
-                    Int32(quantapDSPABOutputDual)
-                }
-                #expect(raw == wantRaw, "\(interp)×\(peq)")
-                #expect(DSPABCompare.liveToneABBypass(interp: interp, peq: peq) == (interp == .bypass && peq == .bypass), "hold tone \(interp)×\(peq)")
-                #expect(DSPABCompare.compareToneBypass(interp: interp, peq: peq) == (interp != .bypass && peq == .bypass), "compare tone \(interp)×\(peq)")
-                let kind = DSPABCompare.kind(interp: interp, peq: peq)
-                switch raw {
-                case Int32(quantapDSPABOutputLiveFIR), Int32(quantapDSPABOutputHold):
-                    #expect(kind == Int32(quantapDSPABKindNone), "kind \(interp)×\(peq)")
-                case Int32(quantapDSPABOutputDual):
-                    if interp == .preset {
-                        #expect(kind == Int32(quantapDSPABKindDSP), "kind \(interp)×\(peq)")
-                    } else if peq == .bypass {
-                        #expect(kind == Int32(quantapDSPABKindPEQOff), "kind \(interp)×\(peq)")
-                    } else {
-                        #expect(kind == Int32(quantapDSPABKindPEQCurve), "kind \(interp)×\(peq)")
-                    }
-                default:
-                    Issue.record("output \(raw)")
-                }
-                for shaping in [false, true] {
-                    let need = DSPABCompare.plan(interp: interp, peq: peq, toneShaping: shaping).needsDual != 0
-                    let expectNeed: Bool = if raw != Int32(quantapDSPABOutputDual) {
-                        false
-                    } else if interp == .live, peq == .bypass {
-                        shaping
-                    } else {
-                        true
-                    }
-                    #expect(need == expectNeed, "need \(interp)×\(peq) shape=\(shaping)")
-                    let effective = DSPABCompare.effectiveOutput(interp: interp, peq: peq, toneShaping: shaping)
-                    #expect(effective == ((raw == Int32(quantapDSPABOutputDual) && !need) ? Int32(quantapDSPABOutputLiveFIR) : raw), "eff \(interp)×\(peq) shape=\(shaping)")
-                }
-            }
-        }
-    }
-
     @Test func costCaptionsMatchCPU() {
         #expect([
             Int32(quantapDSPABCostLiveOnly),

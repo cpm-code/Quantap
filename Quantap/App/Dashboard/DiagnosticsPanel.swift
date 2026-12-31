@@ -55,7 +55,10 @@ struct DiagnosticsPanel: View {
                 Task { await session.beginBitExactDiagnostic() }
             }
         } message: {
-            Text("\(session.inputSource == .localFiles ? "Pause Library playback first" : "Pause Music first") — Stop restores normal packing and a playing track comes back abruptly. \(BitExactListenSafety.confirm) Up to 30 seconds.")
+            let pauseHint = session.inputSource == .localFiles
+                ? loc("Pause Library playback first")
+                : loc("Pause Music first")
+            Text("\(pauseHint) — Stop restores normal packing and a playing track comes back abruptly. \(BitExactListenSafety.confirm) Up to 30 seconds.")
         }
         .alert("0 dBFS — turn the amp down", isPresented: $showBitExactWAVWarning) {
             Button("Cancel", role: .cancel) {
@@ -67,11 +70,13 @@ struct DiagnosticsPanel: View {
                 Task { await diagnostics.beginBitExactWAVDiagnostic(url: url) }
             }
         } message: {
-            let pauseHint = session.inputSource == .localFiles ? "Pause Library playback first" : "Pause Music first"
+            let pauseHint = session.inputSource == .localFiles
+                ? loc("Pause Library playback first")
+                : loc("Pause Music first")
             Text(
                 pendingBitExactWAV.map {
-                    "\(pauseHint) — the track returns when this ends. “\($0.lastPathComponent)”. \(BitExactListenSafety.confirm) Look at the DAC for Bit Test Passed. Stop when it locks (2 min cap)."
-                } ?? "\(pauseHint). \(BitExactListenSafety.confirm)"
+                    loc("\(pauseHint) — the track returns when this ends. “\($0.lastPathComponent)”. \(BitExactListenSafety.confirm) Look at the DAC for Bit Test Passed. Stop when it locks (2 min cap).")
+                } ?? loc("\(pauseHint). \(BitExactListenSafety.confirm)")
             )
         }
     }
@@ -91,14 +96,17 @@ struct DiagnosticsPanel: View {
             .controlSize(.small)
             .buttonStyle(.bordered)
             .infoHover(
-                "Reset session max timings, peak CPU percentages, and overload counters without interrupting playback.",
-                title: "Reset Peaks"
+                loc("Reset session max timings, peak CPU percentages, and overload counters without interrupting playback."),
+                title: loc("Reset Peaks")
             )
             Button {
                 copyDiagnosticsSummary()
             } label: {
                 Label {
-                    ReservedWidthText(summaryCopied ? "Copied" : "Copy Summary", reserving: ["Copy Summary", "Copied"])
+                    ReservedWidthText(
+                        summaryCopied ? loc("Copied") : loc("Copy Summary"),
+                        reserving: [loc("Copy Summary"), loc("Copied")]
+                    )
                 } icon: {
                     Image(systemName: summaryCopied ? "checkmark" : "doc.on.doc")
                 }
@@ -107,7 +115,7 @@ struct DiagnosticsPanel: View {
             .buttonStyle(.bordered)
             .infoHover(
                 OutputSinkChrome.diagnosticsSummaryCopyHelp,
-                title: "Copy Summary"
+                title: loc("Copy Summary")
             )
         }
     }
@@ -151,8 +159,8 @@ struct DiagnosticsPanel: View {
     var timingTable: some View {
         TimingGridView()
             .infoHover(
-                "Stage compute time (µs) and % of block budget. Hover a row for details; right-click to copy or reset peaks.",
-                title: "Timing"
+                loc("Stage compute time (µs) and % of block budget. Hover a row for details; right-click to copy or reset peaks."),
+                title: loc("Timing")
             )
     }
 
@@ -162,8 +170,8 @@ struct DiagnosticsPanel: View {
             UISpectrumMetricsGrid(session: session)
         }
         .infoHover(
-            "Main-thread UI, 120 Hz Spectrum FFT, and VU meters. Shows work time (µs), frame budget (%), and vsync delay.",
-            title: "UI"
+            loc("Main-thread UI, 120 Hz Spectrum FFT, and VU meters. Shows work time (µs), frame budget (%), and vsync delay."),
+            title: loc("UI")
         )
     }
 
@@ -174,17 +182,17 @@ struct DiagnosticsPanel: View {
             let isBitExactPCM = !isDoP && !isDecimatedDSD && !session.dsp.isUpsamplingEnabled
                 && (!session.showsDAC || session.volume.usesHardwareVolume)
             let verdictText = if isDoP {
-                "Path verdict: Bit-Exact DoP 1.1"
+                loc("Path verdict: Bit-Exact DoP 1.1")
             } else if isDecimatedDSD {
                 session.dsp.isUpsamplingEnabled
-                    ? "Path verdict: Modified (DSD → PCM + DSP)"
-                    : "Path verdict: Modified (DSD → PCM)"
+                    ? loc("Path verdict: Modified (DSD → PCM + DSP)")
+                    : loc("Path verdict: Modified (DSD → PCM)")
             } else if isBitExactPCM {
-                "Path verdict: Bit-Exact PCM"
+                loc("Path verdict: Bit-Exact PCM")
             } else if !session.dsp.isUpsamplingEnabled {
-                "Path verdict: Modified (Software volume)"
+                loc("Path verdict: Modified (Software volume)")
             } else {
-                "Path verdict: Modified (DSP active)"
+                loc("Path verdict: Modified (DSP active)")
             }
             Text(verdictText)
                 .font(.caption2.weight(.semibold))
@@ -221,7 +229,10 @@ struct DiagnosticsPanel: View {
                 .pickerStyle(.segmented)
                 .frame(maxWidth: 200)
                 .disabled(diagnostics.bitExactDiagnosticActive)
-                .infoHover("Test bit depth (16 or 24-bit). 32-bit is omitted because float32 cannot carry exact 32-bit integers.", title: "Depth")
+                .infoHover(
+                    loc("Test bit depth (16 or 24-bit). 32-bit is omitted because float32 cannot carry exact 32-bit integers."),
+                    title: loc("Depth")
+                )
                 Picker("Stereo", selection: diagnosticSettingBinding(\.bitExactDiagnosticStereo)) {
                     Text("L=R").tag(SyntheticStereoMode.identical)
                     Text("L≠R").tag(SyntheticStereoMode.decorrelated)
@@ -229,7 +240,10 @@ struct DiagnosticsPanel: View {
                 .pickerStyle(.segmented)
                 .frame(maxWidth: 140)
                 .disabled(diagnostics.bitExactDiagnosticActive)
-                .infoHover("L=R sends identical channels; L≠R also catches mono summing or swapped channels.", title: "Stereo")
+                .infoHover(
+                    loc("L=R sends identical channels; L≠R also catches mono summing or swapped channels."),
+                    title: loc("Stereo")
+                )
             }
             bitExactPlayControls
             if !diagnostics.bitExactDiagnosticActive, !session.bitExactPlayEnabled {
@@ -253,7 +267,10 @@ struct DiagnosticsPanel: View {
                     }
                     .font(.caption)
                     .disabled(diagnostics.bitExactDiagnosticActive)
-                    .infoHover("Exports Quantap’s 0 dBFS test signal as a WAV to play from Apple Music. Turn volume down or off before playing.", title: "Save Quantap WAV")
+                    .infoHover(
+                        loc("Exports Quantap’s 0 dBFS test signal as a WAV to play from Apple Music. Turn volume down or off before playing."),
+                        title: loc("Save Quantap WAV")
+                    )
                     Text("Play that file in Music to test decode→Source")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -275,8 +292,8 @@ struct DiagnosticsPanel: View {
                 alignment: .leading,
                 warning: { session.bitExactDiagnosticPathWarning },
                 text: { session.bitExactDiagnosticChainLine },
-                hoverTitle: "DAC chain",
-                hoverText: "Matches the DAC card's output format chain. This is the exact format sent during the test."
+                hoverTitle: loc("DAC chain"),
+                hoverText: loc("Matches the DAC card's output format chain. This is the exact format sent during the test.")
             )
             bitExactHopTable
             if !diagnostics.bitExactDiagnosticActive, !diagnostics.bitExactDiagnosticLastResult.isEmpty {
@@ -298,12 +315,15 @@ struct DiagnosticsPanel: View {
                 .controlSize(.small)
                 .buttonStyle(.borderedProminent)
                 .tint(.red)
-                .infoHover("Restores DSP, EQ, bit-depth widening, and volume. Pause playback first so audio does not resume abruptly.", title: "Stop")
+                .infoHover(
+                    loc("Restores DSP, EQ, bit-depth widening, and volume. Pause playback first so audio does not resume abruptly."),
+                    title: loc("Stop")
+                )
                 TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                     if let ends = diagnostics.bitExactDiagnosticEndsAt {
                         let secs = max(0, Int(ceil(ends.timeIntervalSinceNow)))
                         DashboardCapsuleBadge(
-                            text: "Playing · \(secs) s left",
+                            text: loc("Playing · \(secs) s left"),
                             color: .orange,
                             weight: .medium,
                             font: .caption.monospacedDigit(),
@@ -315,23 +335,23 @@ struct DiagnosticsPanel: View {
             } else {
                 bitExactPlayButton(
                     BitExactPlayChrome.playQuantapTest.label,
-                    help: "Sends a full-scale bit-exact test signal to the Local DAC (up to 30 s). Pause Music and turn volume down or off first.",
+                    help: loc("Sends a full-scale bit-exact test signal to the Local DAC (up to 30 s). Pause Music and turn volume down or off first."),
                     title: BitExactPlayChrome.playQuantapTest.label
                 ) {
                     showBitExactWarning = true
                 }
                 bitExactPlayButton(
-                    "Play RME WAV…",
-                    help: "Loops an RME DigiCheck WAV (16/24-bit stereo) until stopped. Pause Music and turn volume down or off first.",
-                    title: "Play RME WAV"
+                    loc("Play RME WAV…"),
+                    help: loc("Loops an RME DigiCheck WAV (16/24-bit stereo) until stopped. Pause Music and turn volume down or off first."),
+                    title: loc("Play RME WAV")
                 ) {
                     pickBitExactWAV()
                 }
                 if diagnostics.bitExactLastWAVURL != nil {
                     bitExactPlayButton(
                         diagnostics.bitExactLastWAVReplayLabel,
-                        help: "Play the last Digicheck file again without the open panel.",
-                        title: "Replay last WAV"
+                        help: loc("Play the last DigiCheck file again without the open panel."),
+                        title: loc("Replay last WAV")
                     ) {
                         pendingBitExactWAV = diagnostics.bitExactLastWAVURL
                         showBitExactWAVWarning = true
@@ -383,16 +403,16 @@ struct DiagnosticsPanel: View {
         .padding(.vertical, 4)
         .textSelection(.enabled)
         .infoHover(
-            "Source sends test patterns instead of Music. Convert is the float capture stage, \(CaptureChrome.GridVoteHop.aliasRule) Packed is the output buffer, and the DAC stages show what reaches the hardware.",
-            title: "Bit tests hops"
+            loc("Source sends test patterns instead of Music. Convert is the float capture stage, \(CaptureChrome.GridVoteHop.aliasRule) Packed is the output buffer, and the DAC stages show what reaches the hardware."),
+            title: loc("Bit tests hops")
         )
     }
 
     func pickBitExactWAV() {
         QuantapFilePanel.openFile(
             allowedContentTypes: [.wav],
-            message: "Choose an RME Digicheck Bit Test WAV (16- or 24-bit stereo PCM). Quantap does not ship these files.",
-            prompt: "Choose",
+            message: loc("Choose an RME DigiCheck Bit Test WAV (16- or 24-bit stereo PCM). Quantap does not ship these files."),
+            prompt: loc("Choose"),
             configure: { applyBitExactWAVDirectory($0) }
         ) { url in
             pendingBitExactWAV = url

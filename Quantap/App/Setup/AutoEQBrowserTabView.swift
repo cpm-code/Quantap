@@ -43,8 +43,8 @@ struct AutoEQBrowserTabView: View {
                 hasSnapshot: store.snapshot != nil,
                 countText: store.snapshot.map { snap in
                     OPRASearchText.normalized(query).isEmpty
-                        ? "\(snap.groups.count) headphones · \(snap.totalEntries) curves"
-                        : "\(filteredGroups.count) of \(snap.groups.count) headphones"
+                        ? loc("\(snap.groups.count) headphones · \(snap.totalEntries) curves")
+                        : loc("\(filteredGroups.count) of \(snap.groups.count) headphones")
                 },
                 lastError: store.lastError
             )
@@ -157,8 +157,8 @@ struct AutoEQBrowserTabView: View {
                                 Text(entry.source)
                                     .font(.body.weight(.semibold))
                                 let detail = entry.formFactor.isEmpty
-                                    ? "127-point GEQ · via AutoEq"
-                                    : "\(entry.formFactor) · 127-point GEQ · via AutoEq"
+                                    ? loc("127-point GEQ · via AutoEq")
+                                    : loc("\(entry.formFactor) · 127-point GEQ · via AutoEq")
                                 Text(detail)
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
@@ -213,12 +213,12 @@ struct AutoEQBrowserTabView: View {
                 applyError = nil
             case .failure:
                 previewConfig = nil
-                applyError = "Could not parse Graphic EQ curve."
+                applyError = loc("Could not parse Graphic EQ curve.")
             }
         } catch {
             guard !Task.isCancelled, selectedEntryID == entry.id else { return }
             previewConfig = nil
-            applyError = "Could not load Graphic EQ curve."
+            applyError = loc("Could not load Graphic EQ curve.")
         }
     }
 
@@ -228,7 +228,7 @@ struct AutoEQBrowserTabView: View {
             guard !Task.isCancelled, pendingApply?.nonce == nonce else { return }
             switch AutoEQCatalog.userConfig(entry: entry, rawGraphicEQ: raw) {
             case .failure:
-                applyError = "Could not parse Graphic EQ curve."
+                applyError = loc("Could not parse Graphic EQ curve.")
             case .success(let config):
                 applyError = nil
                 previewConfig = config
@@ -237,7 +237,7 @@ struct AutoEQBrowserTabView: View {
             }
         } catch {
             guard !Task.isCancelled, pendingApply?.nonce == nonce else { return }
-            applyError = "Could not load Graphic EQ curve."
+            applyError = loc("Could not load Graphic EQ curve.")
         }
     }
 }

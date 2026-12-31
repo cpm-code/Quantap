@@ -81,8 +81,8 @@ struct DSPToneSetupView: View {
                 session.analyser.setToneLiveSpectrumShown(false)
             }
             .presetSaveAlerts(
-                title: "Save PEQ preset",
-                message: "Saves the PEQ curve, not the interpolator. Shipped names are reserved.",
+                title: loc("Save PEQ preset"),
+                message: loc("Saves the PEQ curve, not the interpolator. Shipped names are reserved."),
                 gateKey: "peqPresetName",
                 maxCount: DSPToneUserConfig.maxCount,
                 isPresented: $showSave,
@@ -92,7 +92,7 @@ struct DSPToneSetupView: View {
             )
             .okAlert(DSPToneSetupCopy.importFailTitle, isPresented: $importFailed, message: importFailMessage)
             .okAlert(DSPToneSetupCopy.exportFailTitle, isPresented: $exportFailed, message: exportFailMessage)
-            .okAlert("Imported with a note", isPresented: $importNote, message: importNoteMessage)
+            .okAlert(loc("Imported with a note"), isPresented: $importNote, message: importNoteMessage)
             .sheet(item: $opraStore, onDismiss: {
                 releaseOPRASheetProtection()
                 opraPreSheetSnapshot = nil
@@ -224,7 +224,10 @@ struct DSPToneSetupView: View {
                 dspOn: session.dsp.isUpsamplingEnabled,
                 diagnosticHold: session.diagnostics.bitExactDiagnosticActive
             ))
-            .infoHover("Search the OPRA headphone EQ catalog and load a profile into PEQ (runs before upsampling).", title: "Browse headphones")
+            .infoHover(
+                loc("Search the OPRA headphone EQ catalogue and load a profile into PEQ (runs before upsampling)."),
+                title: loc("Browse headphones")
+            )
             Button("Flatten") {
                 session.flattenTone()
             }
@@ -233,12 +236,14 @@ struct DSPToneSetupView: View {
                 dspOn: session.dsp.isUpsamplingEnabled,
                 diagnosticHold: session.diagnostics.bitExactDiagnosticActive
             ))
-            .infoHover(flattenHelp, title: "Flatten")
+            .infoHover(flattenHelp, title: loc("Flatten"))
             let activeSolo = session.dsp.toneSoloBandIndex
             let soloLabel = if let activeSolo {
-                activeSolo == selectedBand ? "Solo ✓" : "Solo B\(activeSolo + 1) ✓"
+                activeSolo == selectedBand
+                    ? loc("Solo ✓")
+                    : loc("Solo B\(activeSolo + 1) ✓")
             } else {
-                "Solo"
+                loc("Solo")
             }
             Button(soloLabel) {
                 if activeSolo != nil {
@@ -254,7 +259,7 @@ struct DSPToneSetupView: View {
                 diagnosticHold: session.diagnostics.bitExactDiagnosticActive
             ) || session.dsp.dspTone.usesGraphicEQ || session.dsp.dspTone.usesConvolution
                 || (activeSolo == nil && !session.dsp.dspTone.bands.indices.contains(selectedBand)))
-            .infoHover("Hear only the selected band (linked stereo, Source-rate). Other bands mute.", title: "Solo")
+            .infoHover(loc("Hear only the selected band (linked stereo, Source-rate). Other bands mute."), title: loc("Solo"))
         }
     }
 
@@ -270,7 +275,7 @@ struct DSPToneSetupView: View {
             .controlSize(.small)
             .disabled(!live || !session.dsp.toneUndoStack.canUndo)
             .keyboardShortcut(typing ? nil : KeyboardShortcut("z", modifiers: [.command]))
-            .infoHover("Undo the last PEQ change (⌘Z, up to 20 steps).", title: "Undo")
+            .infoHover(loc("Undo the last PEQ change (⌘Z, up to 20 steps)."), title: loc("Undo"))
             .accessibilityLabel("Undo")
             Button {
                 session.redoTone()
@@ -281,15 +286,15 @@ struct DSPToneSetupView: View {
             .controlSize(.small)
             .disabled(!live || !session.dsp.toneUndoStack.canRedo)
             .keyboardShortcut(typing ? nil : KeyboardShortcut("z", modifiers: [.command, .shift]))
-            .infoHover("Redo the last undone PEQ change (⇧⌘Z).", title: "Redo")
+            .infoHover(loc("Redo the last undone PEQ change (⇧⌘Z)."), title: loc("Redo"))
             .accessibilityLabel("Redo")
-            Button(showLiveSpectrum ? "Live ✓" : "Live") {
+            Button(showLiveSpectrum ? loc("Live ✓") : loc("Live")) {
                 showLiveSpectrum.toggle()
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
             .disabled(!live)
-            .infoHover("Overlay live Source and post-PEQ spectra with boost/cut diff behind the EQ curve.", title: "Live spectrum")
+            .infoHover(loc("Overlay live Source and post-PEQ spectra with boost/cut diff behind the EQ curve."), title: loc("Live spectrum"))
             if live, showLiveSpectrum {
                 Image(systemName: "circle.lefthalf.filled")
                     .font(.caption2)
@@ -297,7 +302,7 @@ struct DSPToneSetupView: View {
                 Slider(value: $liveSpectrumOpacity, in: 0.1...1.0)
                     .controlSize(.small)
                     .frame(width: 72)
-                    .infoHover("Adjust live spectrum overlay visibility.", title: "Spectrum opacity")
+                    .infoHover(loc("Adjust live spectrum overlay visibility."), title: loc("Spectrum opacity"))
                     .accessibilityLabel("Live spectrum opacity")
             }
             if live, !session.dsp.dspTone.usesConvolution {
@@ -316,7 +321,10 @@ struct DSPToneSetupView: View {
                 .controlSize(.small)
                 .frame(width: 108)
                 .disabled(!live)
-                .infoHover("Min uses low-latency IIR biquads; Linear synthesizes a symmetric zero-phase FIR with constant group delay.", title: "PEQ Phase")
+                .infoHover(
+                    loc("Min uses low-latency IIR biquads; Linear synthesises a symmetric zero-phase FIR with constant group delay."),
+                    title: loc("PEQ Phase")
+                )
             }
             Spacer(minLength: 8)
             if live, showLiveSpectrum {
@@ -331,10 +339,10 @@ struct DSPToneSetupView: View {
             let tapInk = SpectrumLegendItem.tap.swatch
             let toneInk = SpectrumLegendItem.tone.swatch
             HStack(spacing: 12) {
-                legendSwatch("Source", color: Color(red: tapInk.r, green: tapInk.g, blue: tapInk.b).opacity(0.7))
+                legendSwatch(loc("Source"), color: Color(red: tapInk.r, green: tapInk.g, blue: tapInk.b).opacity(0.7))
                 legendSwatch(session.dsp.dspTone.shortBadge, color: Color(red: toneInk.r, green: toneInk.g, blue: toneInk.b).opacity(0.8))
-                legendSwatch("+Boost", color: .green.opacity(0.65))
-                legendSwatch("−Cut", color: .orange.opacity(0.65))
+                legendSwatch(loc("+Boost"), color: .green.opacity(0.65))
+                legendSwatch(loc("−Cut"), color: .orange.opacity(0.65))
             }
             .font(.caption2)
             .foregroundStyle(.secondary)
@@ -389,15 +397,15 @@ struct DSPToneSetupView: View {
                         .foregroundStyle(.secondary)
                 }
                 let filterLabel = if session.dsp.dspTone.usesConvolution {
-                    "Convolution"
+                    loc("Convolution")
                 } else if session.dsp.dspTone.usesGraphicEQ {
-                    session.dsp.dspTone.linearPhase ? "Graphic EQ · Linear" : "Graphic EQ"
+                    session.dsp.dspTone.linearPhase ? loc("Graphic EQ · Linear") : loc("Graphic EQ")
                 } else if session.dsp.dspTone.linearPhase {
-                    "Linear-phase"
+                    loc("Linear-phase")
                 } else if session.dsp.dspTone.bands.contains(where: { $0.enabled && $0.topology == .analogMatched }) {
-                    "Analog-matched"
+                    loc("Analog-matched")
                 } else {
-                    "Cookbook"
+                    loc("Cookbook")
                 }
                 Text(filterLabel)
                     .font(.caption2)
@@ -433,7 +441,7 @@ struct DSPToneSetupView: View {
                 .buttonStyle(.borderless)
                 .font(.caption2)
                 .disabled(session.dsp.dspTone.usesGraphicEQ || session.dsp.dspTone.usesConvolution || !session.dsp.dspTone.isShaping)
-                .infoHover("Sets Trim to offset the highest EQ boost so the peak stays at 0 dB.", title: "Trim to −peak")
+                .infoHover(loc("Sets Trim to offset the highest EQ boost so the peak stays at 0 dB."), title: loc("Trim to −peak"))
                 Text(session.dsp.dspTone.trimCaption)
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
@@ -446,7 +454,7 @@ struct DSPToneSetupView: View {
                 in: DSPToneCurve.minTrimDb...DSPToneCurve.maxTrimDb
             )
             .controlSize(.small)
-            .infoHover("Preamp gain applied before the EQ bands. Lower it to prevent clipping when boosting, or raise it after cuts.", title: "Trim")
+            .infoHover(loc("Preamp gain applied before the EQ bands. Lower it to prevent clipping when boosting, or raise it after cuts."), title: loc("Trim"))
         }
     }
 
@@ -500,13 +508,19 @@ struct DSPToneSetupView: View {
                     .controlSize(.mini)
                     .font(.caption2)
                     .infoHover(
-                        "Shows individual sliders for every Graphic EQ band and enables dragging directly on the frequency graph.",
-                        title: "Edit Graphic EQ Bands"
+                        loc("Shows individual sliders for every Graphic EQ band and enables dragging directly on the frequency graph."),
+                        title: loc("Edit Graphic EQ Bands")
                     )
             }
-            Text(editGraphicBands
-                ? "Drag directly on the graph to shape multiple bands, or adjust individual sliders below. Double-tap a dB value to reset it to 0 dB."
-                : "\(session.dsp.dspTone.graphicNodes.count)-point \(session.dsp.dspTone.linearPhase ? "linear-phase" : "minimum-phase") Graphic EQ (every imported point is preserved).")
+            let nodeCount = session.dsp.dspTone.graphicNodes.count
+            let graphicSummaryText = if editGraphicBands {
+                loc("Drag directly on the graph to shape multiple bands, or adjust individual sliders below. Double-tap a dB value to reset it to 0 dB.")
+            } else if session.dsp.dspTone.linearPhase {
+                loc("\(nodeCount)-point linear-phase Graphic EQ (every imported point is preserved).")
+            } else {
+                loc("\(nodeCount)-point minimum-phase Graphic EQ (every imported point is preserved).")
+            }
+            Text(graphicSummaryText)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -607,11 +621,11 @@ struct DSPToneSetupView: View {
 
 /// A write failure is not the import sheet.
 enum DSPToneSetupCopy {
-    static let importFailTitle = "Could not import curve"
-    static let exportFailTitle = "Could not export curve"
+    static let importFailTitle = loc("Could not import curve")
+    static let exportFailTitle = loc("Could not export curve")
 
     static func exportWriteFailed(fileName: String) -> String {
-        "Could not write \(fileName)."
+        loc("Could not write \(fileName).")
     }
 }
 

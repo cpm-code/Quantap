@@ -46,6 +46,29 @@ int quantap_dsp_accepts24_any(
 /// Nonzero when a live chrome multiplier may be adopted: L ≥ 2, or L = 1 while DSP is live.
 int quantap_dsp_chrome_adopts_multiplier(int L, int dspLive);
 
+typedef struct QuantapDSPCompatibleSnapshot {
+    int32_t allowedConvolves[4];
+    int32_t allowedConvolveCount;
+    int32_t allowsConvolve;
+    int32_t clampedConvolve;
+    int32_t usesDualInterpolators;
+    int32_t usesPassband;
+    int32_t appliesSpectralMix;
+    int32_t appliesHalfband;
+    int32_t appliesBandwidthMix;
+    int32_t showsSoloDelta;
+    int32_t kernelApplies;
+    int32_t passbandApplies;
+    int32_t prototypeApplies;
+    int32_t phaseMathApplies;
+    int32_t splitApplies;
+    int32_t clampedSoloDelta;
+} QuantapDSPCompatibleSnapshot;
+
+void quantap_dsp_compatible_snapshot(
+    int phase, int convolve, int multiplier, int soloOn, QuantapDSPCompatibleSnapshot* _Nullable out);
+
+#if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_dsp_uses_dual_interpolators(int phase);
 int quantap_dsp_uses_passband(int phase);
 
@@ -54,10 +77,8 @@ int quantap_dsp_applies_halfband(int convolve, int phase, int multiplier);
 int quantap_dsp_applies_bandwidth_mix(int convolve, int phase, int multiplier);
 int quantap_dsp_shows_solo_delta(int convolve, int phase, int multiplier);
 
-#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_dsp_render_mode(
     int phase, int convolve, int multiplier, QuantapDSPRenderMode* out);
-#endif
 
 int quantap_dsp_allowed_convolves(int phase, int* _Nullable out, int outCap);
 
@@ -70,6 +91,7 @@ int quantap_dsp_prototype_applies(int phase, int convolve, int multiplier);
 int quantap_dsp_phase_math_applies(int phase, int convolve, int multiplier);
 int quantap_dsp_split_applies(int phase, int convolve, int multiplier);
 int quantap_dsp_clamp_solo_delta(int on, int phase, int convolve, int multiplier);
+#endif
 
 /// OPRA band type → tone kind code, or -1 when unsupported.
 int quantap_opra_kind(const char* _Nullable type);
@@ -81,8 +103,6 @@ int quantap_dsp_kernel_cache_cap(void);
 int quantap_dsp_kernel_cache_put_evict(int orderCount, int keyAlreadyPresent);
 #endif
 
-int quantap_dsp_cold_multiplier_before_reconcile(void);
-int quantap_dsp_cold_reconfigure_before_first_handshake(void);
 int quantap_dsp_cold_should_reconfigure_after_reconcile(
     int sessionOnBefore, int sessionOnAfter);
 

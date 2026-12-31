@@ -56,7 +56,7 @@ struct DSPToneBandRow: View, Equatable {
                 }
             }
             .buttonStyle(.plain)
-            .infoHover("Select this band — the sketch dots match these colours")
+            .infoHover(loc("Select this band — the sketch dots match these colours"))
             .accessibilityLabel("Select band \(index + 1)")
             Toggle(isOn: bandBinding(\.enabled)) {
                 EmptyView()
@@ -64,7 +64,7 @@ struct DSPToneBandRow: View, Equatable {
             .toggleStyle(.checkbox)
             .controlSize(.small)
             .labelsHidden()
-            .infoHover("Enable this band")
+            .infoHover(loc("Enable this band"))
             .accessibilityLabel("Enable band \(index + 1)")
             Picker("", selection: bandBinding(\.kind)) {
                 ForEach(DSPToneKind.allCases, id: \.self) { kind in
@@ -80,7 +80,7 @@ struct DSPToneBandRow: View, Equatable {
                 .font(.caption.monospacedDigit())
                 .frame(width: 72)
                 .textEntryFocusGate("peqBandHz.\(index)")
-                .infoHover("Hz — type a room mode exactly", title: "Frequency")
+                .infoHover(loc("Hz — type a room mode exactly"), title: loc("Frequency"))
             bandGainField
             TextField("Q", value: clampedBinding(\.q, min: DSPToneBand.minQ, max: DSPToneBand.maxQ), format: .number.precision(.fractionLength(0...2)))
                 .textFieldStyle(.roundedBorder)
@@ -88,12 +88,12 @@ struct DSPToneBandRow: View, Equatable {
                 .multilineTextAlignment(.trailing)
                 .frame(width: 52)
                 .textEntryFocusGate("peqBandQ.\(index)")
-                .infoHover("Filter Q / width", title: "Q")
+                .infoHover(loc("Filter Q / width"), title: "Q")
             Text(topologyBadge)
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.tertiary)
                 .frame(width: 12)
-                .infoHover(topologyHelp, title: "Design")
+                .infoHover(topologyHelp, title: loc("Design"))
         }
     }
 
@@ -107,7 +107,7 @@ struct DSPToneBandRow: View, Equatable {
                 .multilineTextAlignment(.trailing)
                 .frame(width: 58)
                 .textEntryFocusGate("peqBandGain.\(index)")
-                .infoHover("Gain in dB", title: "Gain")
+                .infoHover(loc("Gain in dB"), title: loc("Gain"))
             if abs(band.gainDb) >= 0.05 {
                 Button {
                     var next = band
@@ -118,7 +118,7 @@ struct DSPToneBandRow: View, Equatable {
                         .font(.caption2)
                 }
                 .buttonStyle(.borderless)
-                .infoHover("Reset band gain to 0 dB", title: "Zero gain")
+                .infoHover(loc("Reset band gain to 0 dB"), title: loc("Zero gain"))
                 .accessibilityLabel("Zero band \(index + 1) gain")
             }
         } else {
@@ -140,19 +140,19 @@ struct DSPToneBandRow: View, Equatable {
                 in: PlotLineCanvas.log10Hz(DSPToneBand.minHz)...PlotLineCanvas.log10Hz(maxHz)
             )
             .controlSize(.mini)
-            .infoHover("Frequency")
+            .infoHover(loc("Frequency"))
             .accessibilityLabel("Band \(index + 1) frequency")
             if band.kind.usesGain {
                 Text("G").font(.caption2).foregroundStyle(.secondary).frame(width: 12, alignment: .leading)
                 Slider(value: bandBinding(\.gainDb), in: DSPToneBand.minGainDb...DSPToneBand.maxGainDb)
                     .controlSize(.mini)
-                    .infoHover("Gain")
+                    .infoHover(loc("Gain"))
                     .accessibilityLabel("Band \(index + 1) gain")
             }
             Text("Q").font(.caption2).foregroundStyle(.secondary).frame(width: 12, alignment: .leading)
             Slider(value: bandBinding(\.q), in: DSPToneBand.minQ...DSPToneBand.maxQ)
                 .controlSize(.mini)
-                .infoHover("Q / width")
+                .infoHover(loc("Q / width"))
                 .accessibilityLabel("Band \(index + 1) Q")
             if soloed {
                 Text("SOLO").font(.caption2.weight(.bold)).foregroundStyle(.orange)
@@ -169,7 +169,7 @@ struct DSPToneBandRow: View, Equatable {
             }
             .pickerStyle(.segmented)
             .controlSize(.mini)
-            .infoHover("Cookbook is RBJ. Analog-matched tracks analog |H|.", title: "Design")
+            .infoHover(loc("Cookbook is RBJ. Analog-matched tracks analog |H|."), title: loc("Design"))
         } else if band.kind == .notch || band.kind == .bandStop || band.kind == .bandPass {
             Text("Cookbook — analog-matched is not defined for this kind.")
                 .font(.caption2)
@@ -204,8 +204,8 @@ struct DSPToneBandRow: View, Equatable {
     }
 
     private var topologyHelp: String {
-        if !band.kind.usesTopology { return "\(band.kind.pickerLabel) is Cookbook (RBJ)." }
-        return band.topology == .analogMatched ? "Analog-matched" : "Cookbook (RBJ)"
+        if !band.kind.usesTopology { return loc("\(band.kind.pickerLabel) is Cookbook (RBJ).") }
+        return band.topology == .analogMatched ? loc("Analog-matched") : loc("Cookbook (RBJ)")
     }
 
     private var gainColor: Color {

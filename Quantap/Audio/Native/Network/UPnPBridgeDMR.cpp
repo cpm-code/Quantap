@@ -17,7 +17,6 @@ using quantap::textOps::foldLower;
 using quantap::textOps::isAsciiWs;
 using quantap::textOps::trim;
 using quantap::textOps::trimCopyCStr;
-using quantap::textOps::upper;
 
 bool containsCRLF(const char* s) {
     if (s == nullptr) return false;
@@ -117,10 +116,6 @@ constexpr DLNALabelRow kDLNALabels[] = {
 
 extern "C" {
 
-int quantap_soap_action_is_content_directory_query(int code) {
-    return ((code == quantapSOAPActionBrowse || code == quantapSOAPActionSearch) ? 1 : 0);
-}
-
 int quantap_dmr_instance_id_error(const char* xml, int xmlLen) {
     char value[64] = {};
     const int n = quantap_upnp_xml_element(
@@ -207,19 +202,6 @@ int quantap_lan_interface_eligible(const char* name, int32_t flags) {
     }
     lower[n] = '\0';
     return ((!prefixExcluded(lower)) ? 1 : 0);
-}
-
-int quantap_dmr_transport_state_parse(const char* raw) {
-    char trimmed[128];
-    trimCopyCStr(raw, trimmed, static_cast<int>(sizeof(trimmed)), isAsciiWs);
-    if (trimmed[0] == '\0') return quantapDMRStateStopped;
-    const std::string canon = upper(std::string_view(trimmed));
-    for (const DMRWireRow& row : kDMRTransportWires) {
-        if (canon == row.wire) {
-            return row.kind;
-        }
-    }
-    return quantapDMRStateOther;
 }
 
 int quantap_dmr_transport_state_is_playing(int stateKind) {

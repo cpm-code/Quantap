@@ -190,7 +190,6 @@ class HPSSDSP {
     std::vector<double> mOutH;
     std::vector<double> mOutP;
     std::vector<double> mTime;
-    std::vector<double> mTimeH;
     std::vector<double> mRe;
     std::vector<double> mIm;
     std::vector<double> mMag;

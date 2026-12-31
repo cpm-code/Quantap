@@ -202,6 +202,7 @@ final class PlaybackEngine {
             AppSettingsStore.defaults.set(mode.rawValue, forKey: StreamSession.inputSourceKey)
         }
         session.syncReplayGainForActiveTrack()
+        session.stageSourceToSinkTrackPreGain()
         session.refreshSignalPathChrome()
     }
 

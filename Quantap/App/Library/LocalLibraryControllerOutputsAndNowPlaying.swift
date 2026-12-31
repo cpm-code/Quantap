@@ -73,13 +73,13 @@ extension LocalLibraryController {
     }
 
     func handleTrackOpenFailure(at index: Int, fileName: String, reason: String) {
-        let msg = "Unable to play \(fileName)"
+        let msg = loc("Unable to play \(fileName)")
         lastError = msg
         session?.log(.error, "Library play failed — \(msg) (\(reason))")
         consecutiveSkipFailures += 1
         let canSkip = queue.count > 1 && consecutiveSkipFailures < queue.count
         if canSkip, let nextIdx = nextAutoAdvanceIndex(after: index), nextIdx != index {
-            session?.captureModel.status = "Skipped \(fileName)"
+            session?.captureModel.status = loc("Skipped \(fileName)")
             startQueueItem(at: nextIdx)
             return
         }

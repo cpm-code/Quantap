@@ -44,14 +44,17 @@ extension DSPToneSetupView {
                 }
             )
         } label: {
-            Text(session.dsp.matchedDSPToneUserConfig?.menuDisplayLabel ?? "Curves")
+            Text(session.dsp.matchedDSPToneUserConfig?.menuDisplayLabel ?? loc("Curves"))
         }
         .buttonStyle(.bordered)
         .disabled(!BitExactChrome.dspControlsLive(
             dspOn: session.dsp.isUpsamplingEnabled,
             diagnosticHold: session.diagnostics.bitExactDiagnosticActive
         ))
-        .infoHover("Built-in curves, your saved presets, and AutoEq / REW / Equalizer APO imports.", title: "Curves")
+        .infoHover(
+            loc("Built-in curves, your saved presets, and AutoEq / REW / Equalizer APO imports."),
+            title: loc("Curves")
+        )
     }
 
     @MainActor
@@ -66,7 +69,7 @@ extension DSPToneSetupView {
             if self.curve == curve, self.sampleRate == sampleRate, self.minHz == minHz, self.maxHz == maxHz {
                 return peakDb
             }
-            let db = DSPParametricEQ.peakMagnitude(curve, sampleRate: sampleRate, minHz: minHz, maxHz: maxHz).db
+            let db = DSPToneResponse.peakMagnitude(curve, sampleRate: sampleRate, minHz: minHz, maxHz: maxHz).db
             self.curve = curve
             self.sampleRate = sampleRate
             self.minHz = minHz
@@ -98,9 +101,9 @@ extension DSPToneSetupView {
 
     var flattenHelp: String {
         if session.dsp.dspTone.usesConvolution {
-            return "Clears the imported IR and returns to the default PEQ grid."
+            return loc("Clears the imported IR and returns to the default PEQ grid.")
         }
-        return "Resets all band gains to 0 dB (and switches Graphic EQ back to the 10-band parametric editor)."
+        return loc("Resets all band gains to 0 dB (and switches Graphic EQ back to the 10-band parametric editor).")
     }
 
     func handleToneImportResult(_ result: SessionDSPModel.ToneImportOutcome, defaultBand: Int) {
@@ -119,7 +122,7 @@ extension DSPToneSetupView {
 
     func applyImportedTone(_ text: String?) {
         guard let text else {
-            importFailMessage = "Nothing to import."
+            importFailMessage = loc("Nothing to import.")
             importFailed = true
             return
         }
@@ -138,7 +141,7 @@ extension DSPToneSetupView {
                 .json,
                 UTType(filenameExtension: "req") ?? .plainText,
             ],
-            message: "AutoEq ParametricEQ.txt or FixedBandEQ.txt, GraphicEQ.txt, REW filter text, .req, or Quantap JSON."
+            message: loc("AutoEq ParametricEQ.txt or FixedBandEQ.txt, GraphicEQ.txt, REW filter text, .req, or Quantap JSON.")
         ) { url in
             session.teardownBag.replaceDetachedTask(
                 forKey: "importTone",
@@ -151,7 +154,7 @@ extension DSPToneSetupView {
     func importIRFile() {
         QuantapFilePanel.openFile(
             allowedContentTypes: [.wav, .aiff, UTType(filenameExtension: "flac") ?? .audio],
-            message: "Impulse response WAV, AIFF, or FLAC. Replaces the Live Curve (exclusive with PEQ / OPRA / GraphicEQ)."
+            message: loc("Impulse response WAV, AIFF, or FLAC. Replaces the Live Curve (exclusive with PEQ / OPRA / GraphicEQ).")
         ) { url in
             session.teardownBag.replaceDetachedTask(
                 forKey: "importIR",

@@ -60,8 +60,8 @@ enum ProfileSettingsRegistry {
         ProfileSettingDescriptor(
             id: "outputs.dsd.dop",
             area: .outputs,
-            subArea: "DSD",
-            label: "DoP 1.1 (Local DAC)",
+            subArea: loc("DSD"),
+            label: loc("DoP 1.1 (Local DAC)"),
             appliesTo: { $0.lan.outputMode == .localDAC && $0.selectedMonitorUIDString != nil },
             capture: { $0.lan.outputMode == .localDAC ? .bool($0.isCurrentDACDoPEnabled) : .bool(false) },
             apply: { session, value in
@@ -70,13 +70,13 @@ enum ProfileSettingsRegistry {
                       session.selectedMonitorUIDString != nil else { return }
                 session.setCurrentDACDoPEnabled(on)
             },
-            format: { _, value in (value.boolValue ?? false) ? "On" : "Off" }
+            format: { _, value in (value.boolValue ?? false) ? loc("On") : loc("Off") }
         ),
         ProfileSettingDescriptor(
             id: "outputs.dsd.lowPass",
             area: .outputs,
-            subArea: "DSD",
-            label: "DSD → PCM Low-Pass",
+            subArea: loc("DSD"),
+            label: loc("DSD → PCM Low-Pass"),
             capture: { .int($0.dsp.dsdPCMLowPass.rawValue) },
             apply: { session, value in
                 guard let raw = value.intValue else { return }
@@ -89,8 +89,8 @@ enum ProfileSettingsRegistry {
         ProfileSettingDescriptor(
             id: "outputs.dsd.gain",
             area: .outputs,
-            subArea: "DSD",
-            label: "DSD → PCM Gain",
+            subArea: loc("DSD"),
+            label: loc("DSD → PCM Gain"),
             capture: { .int($0.dsp.dsdPCMGain.rawValue) },
             apply: { session, value in
                 guard let raw = value.intValue else { return }
@@ -103,8 +103,8 @@ enum ProfileSettingsRegistry {
         ProfileSettingDescriptor(
             id: "outputs.dsd.filterPhase",
             area: .outputs,
-            subArea: "DSD",
-            label: "DSD → PCM Filter Phase",
+            subArea: loc("DSD"),
+            label: loc("DSD → PCM Filter Phase"),
             capture: { .int($0.dsp.dsdPCMFilterPhase.rawValue) },
             apply: { session, value in
                 guard let raw = value.intValue else { return }
@@ -118,8 +118,8 @@ enum ProfileSettingsRegistry {
         ProfileSettingDescriptor(
             id: "outputs.sync.offsetMs",
             area: .outputs,
-            subArea: "Sync",
-            label: "Sync Offset",
+            subArea: loc("Sync"),
+            label: loc("Sync Offset"),
             tolerance: 0.5,
             capture: { .double($0.telemetry.syncOffsetMs) },
             apply: { session, value in
@@ -138,33 +138,33 @@ enum ProfileSettingsRegistry {
         ProfileSettingDescriptor(
             id: "outputs.pipe.always24",
             area: .outputs,
-            subArea: "Bit Depth",
-            label: "Always Widen to 24-bit",
+            subArea: loc("Bit Depth"),
+            label: loc("Always Widen to 24-bit"),
             capture: { .bool($0.dsp.always24BitPipe) },
             apply: { session, value in
                 guard let on = value.boolValue else { return }
                 session.setAlways24BitPipe(on)
             },
-            format: { _, value in (value.boolValue ?? false) ? "On" : "Off" }
+            format: { _, value in (value.boolValue ?? false) ? loc("On") : loc("Off") }
         ),
         ProfileSettingDescriptor(
             id: "outputs.pipe.always32",
             area: .outputs,
-            subArea: "Bit Depth",
-            label: "Always Widen to 32-bit",
+            subArea: loc("Bit Depth"),
+            label: loc("Always Widen to 32-bit"),
             capture: { .bool($0.dsp.always32BitPipe) },
             apply: { session, value in
                 guard let on = value.boolValue else { return }
                 session.setAlways32BitPipe(on)
             },
-            format: { _, value in (value.boolValue ?? false) ? "On" : "Off" }
+            format: { _, value in (value.boolValue ?? false) ? loc("On") : loc("Off") }
         ),
         // DSP → Output
         ProfileSettingDescriptor(
             id: "dsp.output.limitCeilingDb",
             area: .dsp,
-            subArea: "Output",
-            label: "True-Peak Limiter Ceiling",
+            subArea: loc("Output"),
+            label: loc("True-Peak Limiter Ceiling"),
             tolerance: 0.005,
             capture: { .double($0.dsp.dspLimitCeiling.db) },
             apply: { session, value in
@@ -179,8 +179,8 @@ enum ProfileSettingsRegistry {
         ProfileSettingDescriptor(
             id: "dsp.loudness.refDb",
             area: .dsp,
-            subArea: "Equal-Loudness",
-            label: "Reference Level",
+            subArea: loc("Equal-Loudness"),
+            label: loc("Reference Level"),
             tolerance: 0.05,
             capture: { .double($0.dsp.dspLoudnessRefDb) },
             apply: { session, value in
@@ -194,8 +194,8 @@ enum ProfileSettingsRegistry {
         ProfileSettingDescriptor(
             id: "dsp.loudness.strength",
             area: .dsp,
-            subArea: "Equal-Loudness",
-            label: "Strength",
+            subArea: loc("Equal-Loudness"),
+            label: loc("Strength"),
             tolerance: 0.005,
             capture: { .double($0.dsp.dspLoudnessStrength) },
             apply: { session, value in
@@ -213,60 +213,60 @@ enum ProfileSettingsRegistry {
             id: "dsp.peq.linearPhase",
             area: .dsp,
             subArea: "PEQ",
-            label: "Linear-Phase PEQ",
+            label: loc("Linear-Phase PEQ"),
             capture: { .bool($0.dsp.dspTone.linearPhase) },
             apply: { session, value in
                 guard let on = value.boolValue else { return }
                 session.setToneLinearPhase(on)
             },
-            format: { _, value in (value.boolValue ?? false) ? "Linear" : "Min" }
+            format: { _, value in (value.boolValue ?? false) ? loc("Linear") : loc("Min") }
         ),
         // Library → ReplayGain
         ProfileSettingDescriptor(
             id: "library.replayGain.mode",
             area: .library,
-            subArea: "ReplayGain",
-            label: "Mode",
+            subArea: loc("ReplayGain"),
+            label: loc("Mode"),
             capture: { .string($0.dsp.replayGainMode.rawValue) },
             apply: { session, value in
                 guard let raw = value.stringValue, let mode = ReplayGainMode(rawValue: raw) else { return }
                 session.setReplayGainMode(mode)
             },
             format: { _, value in
-                guard let raw = value.stringValue, let mode = ReplayGainMode(rawValue: raw) else { return "Off" }
+                guard let raw = value.stringValue, let mode = ReplayGainMode(rawValue: raw) else { return loc("Off") }
                 return mode.displayLabel
             }
         ),
         ProfileSettingDescriptor(
             id: "library.replayGain.preventClipping",
             area: .library,
-            subArea: "ReplayGain",
-            label: "Prevent Clipping",
+            subArea: loc("ReplayGain"),
+            label: loc("Prevent Clipping"),
             capture: { .bool($0.dsp.replayGainPreventClipping) },
             apply: { session, value in
                 guard let on = value.boolValue else { return }
                 session.setReplayGainPreventClipping(on)
             },
-            format: { _, value in (value.boolValue ?? true) ? "On" : "Off" }
+            format: { _, value in (value.boolValue ?? true) ? loc("On") : loc("Off") }
         ),
         // Audio Engine → Fade
         ProfileSettingDescriptor(
             id: "engine.fade.enabled",
             area: .engine,
-            subArea: "Fade",
-            label: "Output Fade",
+            subArea: loc("Fade"),
+            label: loc("Output Fade"),
             capture: { .bool(!$0.removeFade) },
             apply: { session, value in
                 guard let on = value.boolValue else { return }
                 session.setRemoveFade(!on)
             },
-            format: { _, value in (value.boolValue ?? false) ? "On" : "Off (bit-exact)" }
+            format: { _, value in (value.boolValue ?? false) ? loc("On") : loc("Off (bit-exact)") }
         ),
         ProfileSettingDescriptor(
             id: "engine.fade.inMs",
             area: .engine,
-            subArea: "Fade",
-            label: "Fade-in Duration",
+            subArea: loc("Fade"),
+            label: loc("Fade-in Duration"),
             capture: { .int($0.outputFadeInMs) },
             apply: { session, value in
                 guard let ms = value.intValue else { return }
@@ -277,8 +277,8 @@ enum ProfileSettingsRegistry {
         ProfileSettingDescriptor(
             id: "engine.fade.outMs",
             area: .engine,
-            subArea: "Fade",
-            label: "Fade-out Duration",
+            subArea: loc("Fade"),
+            label: loc("Fade-out Duration"),
             capture: { .int($0.outputFadeOutMs) },
             apply: { session, value in
                 guard let ms = value.intValue else { return }
@@ -290,81 +290,81 @@ enum ProfileSettingsRegistry {
         ProfileSettingDescriptor(
             id: "engine.io.doubleBuffer",
             area: .engine,
-            subArea: "Buffer & Capture",
-            label: "Double IO Buffer",
+            subArea: loc("Buffer & Capture"),
+            label: loc("Double IO Buffer"),
             capture: { .bool($0.tapIOBufferDoublePeriod) },
             apply: { session, value in
                 guard let on = value.boolValue else { return }
                 session.setTapIOBufferDoublePeriod(on)
             },
-            format: { _, value in (value.boolValue ?? false) ? "On (~22 ms)" : "Off (~11 ms)" }
+            format: { _, value in (value.boolValue ?? false) ? loc("On (~22 ms)") : loc("Off (~11 ms)") }
         ),
         ProfileSettingDescriptor(
             id: "engine.io.workgroup",
             area: .engine,
-            subArea: "Buffer & Capture",
-            label: "Audio Workgroup",
+            subArea: loc("Buffer & Capture"),
+            label: loc("Audio Workgroup"),
             capture: { .bool($0.useAudioWorkgroup) },
             apply: { session, value in
                 guard let on = value.boolValue else { return }
                 session.setUseAudioWorkgroup(on)
             },
-            format: { _, value in (value.boolValue ?? false) ? "On" : "Off" }
+            format: { _, value in (value.boolValue ?? false) ? loc("On") : loc("Off") }
         ),
         ProfileSettingDescriptor(
             id: "engine.capture.allowLossyIntro",
             area: .engine,
-            subArea: "Buffer & Capture",
-            label: "Allow Lossy Intro",
+            subArea: loc("Buffer & Capture"),
+            label: loc("Allow Lossy Intro"),
             capture: { .bool($0.allowLossyIntro) },
             apply: { session, value in
                 guard let on = value.boolValue else { return }
                 session.setAllowLossyIntro(on)
             },
-            format: { _, value in (value.boolValue ?? false) ? "On" : "Off" }
+            format: { _, value in (value.boolValue ?? false) ? loc("On") : loc("Off") }
         ),
         ProfileSettingDescriptor(
             id: "engine.capture.trackRateHistory",
             area: .engine,
-            subArea: "Buffer & Capture",
-            label: "Track Sample-Rate History",
+            subArea: loc("Buffer & Capture"),
+            label: loc("Track Sample-Rate History"),
             capture: { .bool($0.gridHunt.useTrackSampleRateHistory) },
             apply: { session, value in
                 guard let on = value.boolValue else { return }
                 session.setUseTrackSampleRateHistory(on)
             },
-            format: { _, value in (value.boolValue ?? false) ? "On" : "Off" }
+            format: { _, value in (value.boolValue ?? false) ? loc("On") : loc("Off") }
         ),
         ProfileSettingDescriptor(
             id: "engine.capture.albumBadgeHint",
             area: .engine,
-            subArea: "Buffer & Capture",
-            label: "Album Badge Hunt Hint",
+            subArea: loc("Buffer & Capture"),
+            label: loc("Album Badge Hunt Hint"),
             capture: { .bool($0.gridHunt.useAlbumBadgeHuntHint) },
             apply: { session, value in
                 guard let on = value.boolValue else { return }
                 session.setUseAlbumBadgeHuntHint(on)
             },
-            format: { _, value in (value.boolValue ?? false) ? "On" : "Off" }
+            format: { _, value in (value.boolValue ?? false) ? loc("On") : loc("Off") }
         ),
         // Interface → Appearance & Layout
         ProfileSettingDescriptor(
             id: "ui.prefersGlass",
             area: .interface,
-            subArea: "Appearance & Layout",
-            label: "Liquid Glass Chrome",
+            subArea: loc("Appearance & Layout"),
+            label: loc("Liquid Glass Chrome"),
             capture: { _ in .bool(AppSettingsStore.shared.prefersGlassChrome) },
             apply: { _, value in
                 guard let on = value.boolValue else { return }
                 AppSettingsStore.shared.prefersGlassChrome = on
             },
-            format: { _, value in (value.boolValue ?? true) ? "On" : "Classic" }
+            format: { _, value in (value.boolValue ?? true) ? loc("On") : loc("Classic") }
         ),
         ProfileSettingDescriptor(
             id: "ui.showTestOutput",
             area: .interface,
-            subArea: "Appearance & Layout",
-            label: "Show Test Output",
+            subArea: loc("Appearance & Layout"),
+            label: loc("Show Test Output"),
             capture: { _ in .bool(AppSettingsStore.shared.showTestOutput) },
             apply: { session, value in
                 guard let on = value.boolValue else { return }
@@ -383,13 +383,13 @@ enum ProfileSettingsRegistry {
                     AppSettingsStore.enforceTestOutputVisibility(showTestOutput: on, session: session)
                 }
             },
-            format: { _, value in (value.boolValue ?? false) ? "On" : "Off" }
+            format: { _, value in (value.boolValue ?? false) ? loc("On") : loc("Off") }
         ),
         ProfileSettingDescriptor(
             id: "ui.panelOrder",
             area: .interface,
-            subArea: "Appearance & Layout",
-            label: "Panel Order",
+            subArea: loc("Appearance & Layout"),
+            label: loc("Panel Order"),
             capture: { _ in
                 .string(DashboardPanelOrder.encode(AppSettingsStore.shared.panelOrder).joined(separator: ","))
             },
@@ -399,7 +399,7 @@ enum ProfileSettingsRegistry {
                 AppSettingsStore.shared.panelOrder = resolved
             },
             format: { _, value in
-                guard let raw = value.stringValue else { return "Default" }
+                guard let raw = value.stringValue else { return loc("Default") }
                 let names = DashboardPanelOrder.resolve(raw.split(separator: ",").map(String.init)).map(\.displayName)
                 return names.joined(separator: " → ")
             }
@@ -407,14 +407,14 @@ enum ProfileSettingsRegistry {
         ProfileSettingDescriptor(
             id: "ui.analyser.spectrum",
             area: .interface,
-            subArea: "Analyser",
-            label: "Live Spectrum FFT",
+            subArea: loc("Analyser"),
+            label: loc("Live Spectrum FFT"),
             capture: { .bool($0.analyser.spectrumEnable.runsFFT) },
             apply: { session, value in
                 guard let on = value.boolValue else { return }
                 session.analyser.setSpectrumEnable(SpectrumEnable.fromToggle(on))
             },
-            format: { _, value in (value.boolValue ?? false) ? "On" : "Off" }
+            format: { _, value in (value.boolValue ?? false) ? loc("On") : loc("Off") }
         ),
     ]
 
@@ -459,7 +459,7 @@ enum ProfileSettingsRegistry {
             let liveText = descriptor.format(session, liveValue)
             if let profile {
                 let savedValue = profile.extendedSettings?[descriptor.id]
-                let valueText = savedValue.map { descriptor.format(session, $0) } ?? "Not stored (legacy)"
+                let valueText = savedValue.map { descriptor.format(session, $0) } ?? loc("Not stored (legacy)")
                 let differs = applicable && (savedValue.map { !descriptor.valuesEqual($0, liveValue) } ?? false)
                 rows.append(ProfileSettingDisplayRow(
                     id: descriptor.id,
@@ -495,7 +495,7 @@ enum ProfileSettingsRegistry {
     static func markdownSummary(for profile: OutputProfile?, session: StreamSession) -> String {
         let rows = displayRows(for: profile, session: session)
         var lines: [String] = []
-        let heading = profile.map { "Quantap Profile: \($0.name)" } ?? "Quantap Live Settings"
+        let heading = profile.map { loc("Quantap Profile: \($0.name)") } ?? loc("Quantap Live Settings")
         lines.append(heading)
         lines.append("")
         var currentArea: ProfileSettingArea?
@@ -532,7 +532,7 @@ enum ProfileSettingsRegistry {
         ) {
             let differs = profile != nil && (differsOverride ?? (saved != live))
             let displayLive: String? = if differs {
-                saved == live ? "\(live) (modified)" : live
+                saved == live ? loc("\(live) (modified)") : live
             } else {
                 nil
             }
@@ -547,13 +547,13 @@ enum ProfileSettingsRegistry {
             ))
         }
 
-        let liveDSPEnabled = session.dsp.isUpsamplingEnabled ? "On" : "Off"
-        let savedDSPEnabled = (profile?.dspEnabled ?? session.dsp.isUpsamplingEnabled) ? "On" : "Off"
-        addCore(id: "dsp.engine.enabled", subArea: "Engine", label: "DSP Enabled", saved: savedDSPEnabled, live: liveDSPEnabled)
+        let liveDSPEnabled = session.dsp.isUpsamplingEnabled ? loc("On") : loc("Off")
+        let savedDSPEnabled = (profile?.dspEnabled ?? session.dsp.isUpsamplingEnabled) ? loc("On") : loc("Off")
+        addCore(id: "dsp.engine.enabled", subArea: loc("Engine"), label: loc("DSP Enabled"), saved: savedDSPEnabled, live: liveDSPEnabled)
 
         let liveMult = multiplierLabel(session.dsp.upsampleMultiplierMode)
         let savedMult = multiplierLabel(profile?.dspMultiplierMode ?? session.dsp.upsampleMultiplierMode)
-        addCore(id: "dsp.engine.multiplier", subArea: "Engine", label: "Upsample Multiplier", saved: savedMult, live: liveMult)
+        addCore(id: "dsp.engine.multiplier", subArea: loc("Engine"), label: loc("Upsample Multiplier"), saved: savedMult, live: liveMult)
 
         let liveFilter = session.dsp.matchedDSPUserConfig?.name
             ?? "\(DSPSincKernel.TapLength.shortLabel(session.dsp.upsampleFilterLength)) · \(session.dsp.dspPhase.explainerPickerLabel)"
@@ -590,8 +590,8 @@ enum ProfileSettingsRegistry {
         }
         addCore(
             id: "dsp.interpolator.preset",
-            subArea: "Interpolator",
-            label: "Filter",
+            subArea: loc("Interpolator"),
+            label: loc("Filter"),
             saved: savedFilter,
             live: liveFilter,
             differsOverride: filterDiffers
@@ -599,21 +599,21 @@ enum ProfileSettingsRegistry {
 
         let liveBits = outputBitsLabel(session.dsp.dspOutputBits)
         let savedBits = outputBitsLabel(profile?.dspOutputBits ?? profile?.customDSPConfig?.outputBits ?? session.dsp.dspOutputBits)
-        addCore(id: "dsp.output.bits", subArea: "Output", label: "Output Bit Depth", saved: savedBits, live: liveBits)
+        addCore(id: "dsp.output.bits", subArea: loc("Output"), label: loc("Output Bit Depth"), saved: savedBits, live: liveBits)
 
-        let livePEQOn = session.dsp.dspTone.on ? "On" : "Off"
-        let savedPEQOn = (profile?.effectiveToneEnabled ?? session.dsp.dspTone.on) ? "On" : "Off"
-        addCore(id: "dsp.peq.enabled", subArea: "PEQ", label: "PEQ Enabled", saved: savedPEQOn, live: livePEQOn)
+        let livePEQOn = session.dsp.dspTone.on ? loc("On") : loc("Off")
+        let savedPEQOn = (profile?.effectiveToneEnabled ?? session.dsp.dspTone.on) ? loc("On") : loc("Off")
+        addCore(id: "dsp.peq.enabled", subArea: "PEQ", label: loc("PEQ Enabled"), saved: savedPEQOn, live: livePEQOn)
 
         let livePEQName = session.dsp.matchedDSPToneUserConfig?.displayLabelWithKind
-            ?? (session.dsp.dspTone.on ? "Custom \(session.dsp.dspTone.shortBadge)" : "Off")
+            ?? (session.dsp.dspTone.on ? loc("Custom \(session.dsp.dspTone.shortBadge)") : loc("Off"))
         let savedPEQName: String = if let profile {
             if let id = profile.toneConfigID, let preset = session.peqConfig(id: id) {
                 preset.displayLabelWithKind
             } else if let custom = profile.customToneCurve {
-                "Custom \(custom.shortBadge)"
+                loc("Custom \(custom.shortBadge)")
             } else {
-                profile.effectiveToneEnabled ? "Preset" : "Off"
+                profile.effectiveToneEnabled ? loc("Preset") : loc("Off")
             }
         } else {
             livePEQName
@@ -636,7 +636,7 @@ enum ProfileSettingsRegistry {
         addCore(
             id: "dsp.peq.preset",
             subArea: "PEQ",
-            label: "PEQ Curve",
+            label: loc("PEQ Curve"),
             saved: savedPEQName,
             live: livePEQName,
             differsOverride: peqDiffers
@@ -644,26 +644,26 @@ enum ProfileSettingsRegistry {
 
         let liveXfeed = crossfeedLabel(session.dsp.dspCrossfeed)
         let savedXfeed = crossfeedLabel(profile?.crossfeedCode ?? session.dsp.dspCrossfeed)
-        addCore(id: "dsp.crossfeed.mode", subArea: "Crossfeed", label: "Crossfeed", saved: savedXfeed, live: liveXfeed)
+        addCore(id: "dsp.crossfeed.mode", subArea: loc("Crossfeed"), label: loc("Crossfeed"), saved: savedXfeed, live: liveXfeed)
 
-        let liveLoudness = session.dsp.dspLoudnessEnabled ? "On" : "Off"
-        let savedLoudness = (profile?.loudnessEnabled ?? session.dsp.dspLoudnessEnabled) ? "On" : "Off"
-        addCore(id: "dsp.loudness.enabled", subArea: "Equal-Loudness", label: "Enabled", saved: savedLoudness, live: liveLoudness)
+        let liveLoudness = session.dsp.dspLoudnessEnabled ? loc("On") : loc("Off")
+        let savedLoudness = (profile?.loudnessEnabled ?? session.dsp.dspLoudnessEnabled) ? loc("On") : loc("Off")
+        addCore(id: "dsp.loudness.enabled", subArea: loc("Equal-Loudness"), label: loc("Enabled"), saved: savedLoudness, live: liveLoudness)
 
         return rows
     }
 
     private static func multiplierLabel(_ mode: DSPMultiplierMode) -> String {
         switch mode {
-        case .auto: "Auto"
-        case .times1: "1× (no upsampling)"
+        case .auto: loc("Auto")
+        case .times1: loc("1× (no upsampling)")
         default: "\(mode.rawValue)×"
         }
     }
 
     private static func outputBitsLabel(_ pick: DSPOutputPick) -> String {
         switch pick {
-        case .follow: "Follow"
+        case .follow: loc("Follow")
         case .bits24: "24-bit"
         case .bits32: "32-bit"
         }
@@ -671,9 +671,9 @@ enum ProfileSettingsRegistry {
 
     private static func crossfeedLabel(_ code: Int32) -> String {
         let preset = DSPCrossfeedCode.preset(code)
-        let base = DSPCrossfeedCode.presets.first(where: { $0.code == preset })?.label ?? "Off"
+        let base = DSPCrossfeedCode.presets.first(where: { $0.code == preset })?.label ?? loc("Off")
         if preset != 0, DSPCrossfeedCode.bassCentre(code) {
-            return "\(base) + Bass centre"
+            return loc("\(base) + Bass centre")
         }
         return base
     }

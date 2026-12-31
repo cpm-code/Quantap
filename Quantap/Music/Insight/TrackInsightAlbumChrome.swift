@@ -127,15 +127,15 @@ enum TrackInsightHeaderChrome {
         var help: String {
             switch self {
             case .version:
-                "MusicBrainz recording version — which mix or edition this is, not the album name."
+                loc("MusicBrainz recording version — which mix or edition this is, not the album name.")
             case .album:
-                "Album or release name from catalog lookup (Music’s album when known)."
+                loc("Album or release name from catalogue lookup (Music’s album when known).")
             case .release:
-                "Release year, record label, and genre from the music catalog."
+                loc("Release year, record label, and genre from the music catalogue.")
             case .position:
-                "Track index on the album when the catalog reports it."
+                loc("Track index on the album when the catalogue reports it.")
             case .styleMood:
-                "Style and mood tags from the album / artist catalog — not file kind or bit depth."
+                loc("Style and mood tags from the album / artist catalogue — not file kind or bit depth.")
             }
         }
     }

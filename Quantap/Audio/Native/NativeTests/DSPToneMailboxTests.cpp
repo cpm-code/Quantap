@@ -3,6 +3,11 @@
 #include "DSPBlockInternal.hpp"
 #include "DSPToneEQ.h"
 #include "DSPToneCurveBridge.h"
+#include "DSPToneSynthesis.hpp"
+#include "SourceToSink.h"
+#include "SourceToSinkAB.hpp"
+#include "SourceToSinkInternal.hpp"
+#include "SourceToSinkInternalHAL.hpp"
 #include "FileDecodeEncodeBridge.h"
 #include "MixPlaybackBridge.h"
 #include "NativeTestAssert.hpp"
@@ -257,12 +262,407 @@ void testOrfanidisHighFreqPeakAndSOSNaNRecovery() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_bitexact_wav_is_high_aligned(low24.data(), 520, 4), 0);
 }
 
+std::string statusKind(const QuantapToneEQ* eq) {
+    QuantapToneStatus st{};
+    quantap_tone_eq_status(eq, &st);
+    return st.kind;
+}
+
+void testToneSpecResynthesizesOnRateChangeInCpp() {
+    QuantapDSPToneBand bands[2]{};
+    bands[0] = QuantapDSPToneBand{1, quantapDSPTonePeak, 1, -1, 1000.0, 3.0, 1.0};
+    bands[1] = QuantapDSPToneBand{1, quantapDSPToneHighShelf, 0, -1, 8000.0, -2.0, 0.707};
+
+    // 1. PEQ minimum-phase across 44.1 -> 96 -> 192 kHz with zero Swift round-trip.
+    QuantapToneSpec peqMin{};
+    peqMin.on = 1;
+    peqMin.trimDb = -6.0;
+    peqMin.linearPhase = 0;
+    peqMin.bands = bands;
+    peqMin.bandCount = 2;
+    quantap_source_to_sink_stage_tone_spec(0, &peqMin);
+
+    for (double hz : {44100.0, 96000.0, 192000.0}) {
+        QuantapToneEQ* eq = quantap_tone_eq_create(hz, 1);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halAttachTone(eq, hz), 1);
+        int32_t stale = -1;
+        QUANTAP_NATIVE_EXPECT_DBL(quantap_source_to_sink_tone_rate(&stale), hz);
+        QUANTAP_NATIVE_EXPECT_EQ(stale, 0);
+        QUANTAP_NATIVE_EXPECT(statusKind(eq) == "sos 2");
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_tone_eq_group_delay_tap_frames(eq), 0);
+        quantap::sourcesink::halDetachTone(eq);
+    }
+
+    // 2. PEQ linear-phase across 44.1 -> 96 -> 192 kHz: group delay scales with rate.
+    QuantapToneSpec peqLin = peqMin;
+    peqLin.linearPhase = 1;
+    quantap_source_to_sink_stage_tone_spec(0, &peqLin);
+
+    int prevDelay = 0;
+    for (double hz : {44100.0, 96000.0, 192000.0}) {
+        QuantapToneEQ* eq = quantap_tone_eq_create(hz, 1);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halAttachTone(eq, hz), 1);
+        QUANTAP_NATIVE_EXPECT(statusKind(eq) == "linear-peq");
+        const int delay = quantap_tone_eq_group_delay_tap_frames(eq);
+        QUANTAP_NATIVE_EXPECT(delay > prevDelay);
+        prevDelay = delay;
+        quantap::sourcesink::halDetachTone(eq);
+    }
+
+    // 3. Graphic EQ (min-phase & linear-phase) across rate changes.
+    QuantapDSPToneGraphicNode nodes[3] = {{60.0, 2.0}, {1000.0, -3.0}, {12000.0, 1.5}};
+    QuantapToneSpec geq{};
+    geq.on = 1;
+    geq.trimDb = -3.0;
+    geq.linearPhase = 1;
+    geq.nodes = nodes;
+    geq.nodeCount = 3;
+    quantap_source_to_sink_stage_tone_spec(0, &geq);
+    {
+        QuantapToneEQ* eq44 = quantap_tone_eq_create(44100.0, 1);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halAttachTone(eq44, 44100.0), 1);
+        QUANTAP_NATIVE_EXPECT(statusKind(eq44) == "linear-graphic");
+        const int d44 = quantap_tone_eq_group_delay_tap_frames(eq44);
+        quantap::sourcesink::halDetachTone(eq44);
+
+        QuantapToneEQ* eq96 = quantap_tone_eq_create(96000.0, 1);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halAttachTone(eq96, 96000.0), 1);
+        QUANTAP_NATIVE_EXPECT(statusKind(eq96) == "linear-graphic");
+        QUANTAP_NATIVE_EXPECT(quantap_tone_eq_group_delay_tap_frames(eq96) > d44);
+        quantap::sourcesink::halDetachTone(eq96);
+    }
+
+    geq.linearPhase = 0;
+    quantap_source_to_sink_stage_tone_spec(0, &geq);
+    {
+        QuantapToneEQ* eq = quantap_tone_eq_create(96000.0, 1);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halAttachTone(eq, 96000.0), 1);
+        QUANTAP_NATIVE_EXPECT(statusKind(eq).rfind("graphic ", 0) == 0);
+        quantap::sourcesink::halDetachTone(eq);
+    }
+
+    // 4. Convolution IR (stereo) resamples from 48 kHz to 96 kHz; missing IR falls back to bypass.
+    std::vector<double> irL(64, 0.0);
+    std::vector<double> irR(64, 0.0);
+    irL[0] = 1.0;
+    irR[0] = 0.5;
+    QuantapToneSpec conv{};
+    conv.on = 1;
+    conv.trimDb = 0.0;
+    conv.hasConvolution = 1;
+    conv.irSampleRate = 48000.0;
+    conv.irLeft = irL.data();
+    conv.irRight = irR.data();
+    conv.irTapCount = 64;
+    quantap_source_to_sink_stage_tone_spec(0, &conv);
+    {
+        QuantapToneEQ* eq = quantap_tone_eq_create(96000.0, 1);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halAttachTone(eq, 96000.0), 1);
+        QUANTAP_NATIVE_EXPECT(statusKind(eq) == "convolution 128");
+        quantap::sourcesink::halDetachTone(eq);
+    }
+    conv.irLeft = nullptr;
+    conv.irRight = nullptr;
+    conv.irTapCount = 0;
+    quantap_source_to_sink_stage_tone_spec(0, &conv);
+    {
+        QuantapToneEQ* eq = quantap_tone_eq_create(48000.0, 1);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halAttachTone(eq, 48000.0), 1);
+        QUANTAP_NATIVE_EXPECT(statusKind(eq) == "bypass");
+        quantap::sourcesink::halDetachTone(eq);
+    }
+
+    // 5. Trim-only & bypass + live push while attached + compare tone spec on rate change.
+    QuantapToneSpec trimOnly{};
+    trimOnly.on = 1;
+    trimOnly.trimDb = -6.020599913279624; // ~0.5 linear
+    quantap_source_to_sink_stage_tone_spec(0, &trimOnly);
+    QuantapToneEQ* live = quantap_tone_eq_create(44100.0, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halAttachTone(live, 44100.0), 1);
+    QUANTAP_NATIVE_EXPECT(statusKind(live) == "trim");
+    double l = 1.0, r = 1.0;
+    quantap_tone_eq_process(live, &l, &r, 1);
+    QUANTAP_NATIVE_EXPECT(std::fabs(l - 0.5) < 1e-4);
+    QUANTAP_NATIVE_EXPECT(std::fabs(r - 0.5) < 1e-4);
+
+    // Live spec push updates attached EQ immediately.
+    quantap_source_to_sink_stage_tone_spec(0, &peqMin);
+    QUANTAP_NATIVE_EXPECT(statusKind(live) == "sos 2");
+
+    // Compare tone spec synthesizes on demand at new rate without Swift round-trip.
+    quantap_source_to_sink_stage_tone_spec(1, &peqLin);
+    int32_t stale = -1;
+    quantap_source_to_sink_tone_rate(&stale);
+    QUANTAP_NATIVE_EXPECT_EQ(stale, 0);
+    QuantapToneEQ* cmp = quantap::sourcesink::halCompareTone(192000.0, false, true);
+    QUANTAP_NATIVE_EXPECT(cmp != nullptr);
+    QUANTAP_NATIVE_EXPECT(statusKind(cmp) == "linear-peq");
+    quantap::sourcesink::halDetachCompareTone(cmp);
+    quantap_source_to_sink_stage_tone_spec(1, nullptr);
+
+    // Off spec -> bypass.
+    QuantapToneSpec off{};
+    off.on = 0;
+    off.trimDb = -6.0;
+    off.bands = bands;
+    off.bandCount = 2;
+    quantap_source_to_sink_stage_tone_spec(0, &off);
+    QUANTAP_NATIVE_EXPECT(statusKind(live) == "bypass");
+    quantap::sourcesink::halDetachTone(live);
+}
+
+void testToneSpecEdgeCasesAndCompareMirror() {
+    // Non-monotonic graphic nodes synthesize identically to sorted nodes.
+    QuantapDSPToneGraphicNode unsorted[3] = {{12000.0, 1.5}, {60.0, 2.0}, {1000.0, -3.0}};
+    QuantapDSPToneGraphicNode sorted[3] = {{60.0, 2.0}, {1000.0, -3.0}, {12000.0, 1.5}};
+    QuantapToneSpec specA{};
+    specA.on = 1;
+    specA.linearPhase = 1;
+    specA.nodes = unsorted;
+    specA.nodeCount = 3;
+    QuantapToneSpec specB = specA;
+    specB.nodes = sorted;
+    const auto builtA = quantap::dsp::synthesizeToneBlob(quantap::dsp::copyToneSpec(specA), 96000.0);
+    const auto builtB = quantap::dsp::synthesizeToneBlob(quantap::dsp::copyToneSpec(specB), 96000.0);
+    QUANTAP_NATIVE_EXPECT(builtA.kind == "linear-graphic");
+    QUANTAP_NATIVE_EXPECT_EQ(builtA.ir.size(), builtB.ir.size());
+    for (size_t i = 0; i < builtA.ir.size(); ++i) {
+        QUANTAP_NATIVE_EXPECT_DBL(builtA.ir[i], builtB.ir[i]);
+    }
+
+    // Multi-slope high-cut / low-cut bands (6, 18, 24, 30 dB/oct) produce expected SOS section counts.
+    const int slopes[] = {6, 18, 24, 30};
+    const int wantSections[] = {1, 2, 2, 3};
+    for (int i = 0; i < 4; ++i) {
+        QuantapDSPToneBand b{1, quantapDSPToneHighCut, 0, slopes[i], 4000.0, 0.0, 0.707};
+        QuantapToneSpec sp{};
+        sp.on = 1;
+        sp.linearPhase = 0;
+        sp.bands = &b;
+        sp.bandCount = 1;
+        const auto built = quantap::dsp::synthesizeToneBlob(quantap::dsp::copyToneSpec(sp), 48000.0);
+        QUANTAP_NATIVE_EXPECT_EQ(static_cast<int>(built.sos.size() / 5), wantSections[i]);
+        QUANTAP_NATIVE_EXPECT_EQ(built.bypass, 0);
+    }
+
+    // Extreme convolution rate ratio clamps output count without signed integer overflow UB.
+    std::vector<double> tinyIR(4, 0.0);
+    tinyIR[0] = 1.0;
+    QuantapToneSpec extremeConv{};
+    extremeConv.on = 1;
+    extremeConv.hasConvolution = 1;
+    extremeConv.irSampleRate = 1e-100;
+    extremeConv.irLeft = tinyIR.data();
+    extremeConv.irTapCount = 4;
+    const auto extremeBuilt = quantap::dsp::synthesizeToneBlob(quantap::dsp::copyToneSpec(extremeConv), 192000.0);
+    QUANTAP_NATIVE_EXPECT(extremeBuilt.ir.size() <= 65536u);
+
+    // Compare tone mirror receives live spec pushes at both matching and mismatched rates.
+    QuantapDSPToneBand band{1, quantapDSPTonePeak, 1, -1, 1000.0, 3.0, 1.0};
+    QuantapToneSpec peqMin{};
+    peqMin.on = 1;
+    peqMin.linearPhase = 0;
+    peqMin.bands = &band;
+    peqMin.bandCount = 1;
+    quantap_source_to_sink_stage_tone_spec(0, &peqMin);
+
+    QuantapToneEQ* live = quantap_tone_eq_create(48000.0, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halAttachTone(live, 48000.0), 1);
+    QuantapToneEQ* mirror = quantap::sourcesink::halCompareTone(96000.0, false, false);
+    QUANTAP_NATIVE_EXPECT(mirror != nullptr);
+    QUANTAP_NATIVE_EXPECT(statusKind(mirror) == "sos 1");
+
+    QuantapToneSpec peqLin = peqMin;
+    peqLin.linearPhase = 1;
+    quantap_source_to_sink_stage_tone_spec(0, &peqLin);
+    QUANTAP_NATIVE_EXPECT(statusKind(live) == "linear-peq");
+    QUANTAP_NATIVE_EXPECT(statusKind(mirror) == "linear-peq");
+    QUANTAP_NATIVE_EXPECT(
+        quantap_tone_eq_group_delay_tap_frames(mirror) > quantap_tone_eq_group_delay_tap_frames(live));
+
+    quantap::sourcesink::halDetachCompareTone(mirror);
+    QuantapToneSpec off{};
+    off.on = 0;
+    quantap_source_to_sink_stage_tone_spec(0, &off);
+    quantap::sourcesink::halDetachTone(live);
+}
+
+void testToneSpecEvaluateMagnitudeMatchesSynthesis() {
+    QuantapDSPToneBand bands[2]{};
+    bands[0] = QuantapDSPToneBand{1, quantapDSPTonePeak, 1, -1, 1000.0, 6.0, 1.0};
+    bands[1] = QuantapDSPToneBand{1, quantapDSPToneLowShelf, 0, -1, 120.0, -3.0, 0.707};
+
+    // 1. PEQ trace, single-point, peak, and meanDb agree across linear and min phase.
+    QuantapToneSpec peq{};
+    peq.on = 1;
+    peq.trimDb = -2.0;
+    peq.linearPhase = 1;
+    peq.bands = bands;
+    peq.bandCount = 2;
+
+    double hz[65]{};
+    double db[65]{};
+    QuantapToneMagnitudeResult traceRes{};
+    quantap_tone_spec_evaluate_magnitude(&peq, 48000.0, 20.0, 20000.0, 64, 1000.0, hz, db, 65, &traceRes);
+    QUANTAP_NATIVE_EXPECT_EQ(traceRes.traceWritten, 65);
+    QUANTAP_NATIVE_EXPECT(std::fabs(traceRes.pointDb - 4.0) < 0.35);
+    QUANTAP_NATIVE_EXPECT(std::isfinite(traceRes.meanDb));
+
+    QuantapToneMagnitudeResult peakRes{};
+    quantap_tone_spec_evaluate_magnitude(&peq, 48000.0, 20.0, 20000.0, 128, 0.0, nullptr, nullptr, 0, &peakRes);
+    QUANTAP_NATIVE_EXPECT(peakRes.peakHz > 700.0 && peakRes.peakHz < 1400.0);
+    QUANTAP_NATIVE_EXPECT(std::fabs(peakRes.peakDb - 4.0) < 0.35);
+
+    // 2. Graphic EQ evaluates interpolated nodes + trim without synthesizing FIR.
+    QuantapDSPToneGraphicNode nodes[3] = {{60.0, 0.0}, {1000.0, -4.0}, {16000.0, 0.0}};
+    QuantapToneSpec geq{};
+    geq.on = 1;
+    geq.trimDb = -2.0;
+    geq.linearPhase = 1;
+    geq.nodes = nodes;
+    geq.nodeCount = 3;
+    QuantapToneMagnitudeResult geqRes{};
+    quantap_tone_spec_evaluate_magnitude(&geq, 48000.0, 20.0, 20000.0, 0, 1000.0, nullptr, nullptr, 0, &geqRes);
+    QUANTAP_NATIVE_EXPECT(std::fabs(geqRes.pointDb - -6.0) < 0.05);
+
+    // 3. Convolution IR resamples from 48 kHz to 96 kHz and evaluates DFT magnitude.
+    std::vector<double> halfGainIR(64, 0.0);
+    halfGainIR[32] = 0.5;
+    QuantapToneSpec conv{};
+    conv.on = 1;
+    conv.trimDb = 0.0;
+    conv.hasConvolution = 1;
+    conv.irSampleRate = 48000.0;
+    conv.irLeft = halfGainIR.data();
+    conv.irTapCount = 64;
+    QuantapToneMagnitudeResult convRes{};
+    quantap_tone_spec_evaluate_magnitude(&conv, 96000.0, 20.0, 20000.0, 32, 1000.0, nullptr, nullptr, 0, &convRes);
+    QUANTAP_NATIVE_EXPECT(std::fabs(convRes.pointDb - -6.0206) < 0.15);
+    QUANTAP_NATIVE_EXPECT(std::fabs(convRes.peakDb - -6.0206) < 0.15);
+
+    // 4. Bypass / off / null / non-finite sampleRate edge cases stay safe and flat 0 dB.
+    QuantapToneSpec off = peq;
+    off.on = 0;
+    QuantapToneMagnitudeResult offRes{};
+    quantap_tone_spec_evaluate_magnitude(&off, 48000.0, 20.0, 20000.0, 8, 1000.0, hz, db, 9, &offRes);
+    QUANTAP_NATIVE_EXPECT_EQ(offRes.traceWritten, 9);
+    QUANTAP_NATIVE_EXPECT_DBL(offRes.pointDb, 0.0);
+    QUANTAP_NATIVE_EXPECT_DBL(offRes.meanDb, 0.0);
+
+    QuantapToneMagnitudeResult nullRes{};
+    quantap_tone_spec_evaluate_magnitude(nullptr, NAN, 0.0, 0.0, 0, 1000.0, nullptr, nullptr, 0, &nullRes);
+    QUANTAP_NATIVE_EXPECT_EQ(nullRes.traceWritten, 0);
+    QUANTAP_NATIVE_EXPECT_DBL(nullRes.pointDb, 0.0);
+}
+
+void testGaplessTrackPreGainPromoteAndClear() {
+    auto processDC = [](QuantapToneEQ* eq, int frames) -> double {
+        double outL = 0.0;
+        for (int i = 0; i < frames; ++i) {
+            double l = 1.0;
+            double r = 1.0;
+            quantap_tone_eq_process(eq, &l, &r, 1);
+            outL = l;
+        }
+        return outL;
+    };
+
+    // 1. PEQ off + Track A RG 0 dB -> gapless promote Track B RG -6.02 dB (pure trim) -> Track C RG 0 dB (bypass).
+    QuantapToneSpec off{};
+    off.on = 0;
+    quantap_source_to_sink_stage_track_pre_gain(0.0, 1, -6.020599913279624);
+    quantap_source_to_sink_stage_tone_spec(0, &off);
+    quantap_source_to_sink_stage_tone_spec(1, &off);
+
+    QuantapToneEQ* live = quantap_tone_eq_create(48000.0, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halAttachTone(live, 48000.0), 1);
+    QuantapToneEQ* mirror = quantap::sourcesink::halCompareTone(48000.0, false, false);
+    QuantapToneEQ* customCmp = quantap::sourcesink::halCompareTone(48000.0, false, true);
+    QUANTAP_NATIVE_EXPECT(statusKind(live) == "bypass");
+    QUANTAP_NATIVE_EXPECT(std::fabs(processDC(live, 64) - 1.0) < 1e-4);
+
+    // Gapless transition Track A -> Track B applies -6.02 dB (~0.5 linear) across live, mirror, and custom compare.
+    quantap::sourcesink::halPromoteNextTrackPreGain();
+    QUANTAP_NATIVE_EXPECT(statusKind(live) == "trim");
+    QUANTAP_NATIVE_EXPECT(statusKind(customCmp) == "trim");
+    QUANTAP_NATIVE_EXPECT(std::fabs(processDC(live, 8192) - 0.5) < 1e-3);
+    QUANTAP_NATIVE_EXPECT(std::fabs(processDC(customCmp, 8192) - 0.5) < 1e-3);
+
+    // 2. Edit base PEQ while Track B plays and Track C (0 dB) is pre-armed: Track B retains -6.02 dB,
+    //    then gapless promote to Track C keeps the edited PEQ curve without Track B's -6.02 dB trim.
+    QuantapToneSpec baseTrim{};
+    baseTrim.on = 1;
+    baseTrim.trimDb = -6.020599913279624;
+    quantap_source_to_sink_stage_tone_spec(0, &baseTrim);
+    quantap_source_to_sink_stage_track_pre_gain(-6.020599913279624, 1, 0.0);
+    // Track B: base -6.02 dB + preGain -6.02 dB = -12.04 dB (~0.25 linear).
+    QUANTAP_NATIVE_EXPECT(std::fabs(processDC(live, 8192) - 0.25) < 1e-3);
+
+    quantap::sourcesink::halPromoteNextTrackPreGain();
+    // Track C: base -6.02 dB + preGain 0 dB = -6.02 dB (~0.5 linear).
+    QUANTAP_NATIVE_EXPECT(std::fabs(processDC(live, 8192) - 0.5) < 1e-3);
+
+    // 3. halClearNextTrackPreGain prevents stale promotion.
+    quantap_source_to_sink_stage_track_pre_gain(0.0, 1, -12.0);
+    quantap::sourcesink::halClearNextTrackPreGain();
+    quantap::sourcesink::halPromoteNextTrackPreGain();
+    QUANTAP_NATIVE_EXPECT(std::fabs(processDC(live, 8192) - 0.5) < 1e-3);
+
+    // 4. halResetTrackPreGain clears active and next pre-gain (e.g. on upstream source switch).
+    quantap_source_to_sink_stage_tone_spec(0, &off);
+    quantap_source_to_sink_stage_track_pre_gain(-6.020599913279624, 1, -12.0);
+    QUANTAP_NATIVE_EXPECT(std::fabs(processDC(live, 8192) - 0.5) < 1e-3);
+    quantap::sourcesink::halResetTrackPreGain();
+    QUANTAP_NATIVE_EXPECT(std::fabs(processDC(live, 8192) - 1.0) < 1e-3);
+    quantap::sourcesink::halPromoteNextTrackPreGain();
+    QUANTAP_NATIVE_EXPECT(std::fabs(processDC(live, 8192) - 1.0) < 1e-3);
+
+    quantap::sourcesink::halDetachCompareTone(customCmp);
+    quantap::sourcesink::halDetachCompareTone(mirror);
+    quantap_source_to_sink_stage_tone_spec(1, nullptr);
+    quantap_source_to_sink_stage_tone_spec(0, &off);
+    quantap_source_to_sink_stage_track_pre_gain(0.0, 0, 0.0);
+    quantap::sourcesink::halDetachTone(live);
+}
+
+void testTrackPreGainBeforeToneSpecStaging() {
+    auto processDC = [](QuantapToneEQ* eq, int frames) -> double {
+        double outL = 0.0;
+        for (int i = 0; i < frames; ++i) {
+            double l = 1.0;
+            double r = 1.0;
+            quantap_tone_eq_process(eq, &l, &r, 1);
+            outL = l;
+        }
+        return outL;
+    };
+
+    // Cold-start path: track pre-gain staged before any tone spec is staged.
+    quantap_source_to_sink_stage_track_pre_gain(0.0, 1, -6.020599913279624);
+    QuantapToneEQ* live = quantap_tone_eq_create(48000.0, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halAttachTone(live, 48000.0), 1);
+    QUANTAP_NATIVE_EXPECT(std::fabs(processDC(live, 64) - 1.0) < 1e-4);
+
+    quantap::sourcesink::halPromoteNextTrackPreGain();
+    QUANTAP_NATIVE_EXPECT(statusKind(live) == "trim");
+    QUANTAP_NATIVE_EXPECT(std::fabs(processDC(live, 8192) - 0.5) < 1e-3);
+
+    quantap::sourcesink::halResetTrackPreGain();
+    QUANTAP_NATIVE_EXPECT(std::fabs(processDC(live, 8192) - 1.0) < 1e-3);
+    quantap::sourcesink::halDetachTone(live);
+}
+
 } // namespace quantap_tone_mailbox_tests
 
 QUANTAP_NATIVE_TEST_VOID(DSPToneMailboxTests) {
+    quantap_tone_mailbox_tests::testTrackPreGainBeforeToneSpecStaging();
     quantap_tone_mailbox_tests::testFullRingKeepsNewestChange();
     quantap_tone_mailbox_tests::testDetachAppliesHeldChange();
     quantap_tone_mailbox_tests::testCrossfadeScratchFollowsTheLiveBlock();
     quantap_tone_mailbox_tests::testCrossfadeStatusKeepsAudibleKind();
     quantap_tone_mailbox_tests::testOrfanidisHighFreqPeakAndSOSNaNRecovery();
+    quantap_tone_mailbox_tests::testToneSpecResynthesizesOnRateChangeInCpp();
+    quantap_tone_mailbox_tests::testToneSpecEdgeCasesAndCompareMirror();
+    quantap_tone_mailbox_tests::testToneSpecEvaluateMagnitudeMatchesSynthesis();
+    quantap_tone_mailbox_tests::testGaplessTrackPreGainPromoteAndClear();
 }

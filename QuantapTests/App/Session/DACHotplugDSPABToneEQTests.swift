@@ -70,7 +70,6 @@ struct DACHotplugDSPABToneEQTests {
         let dspAB = SessionDSPABModel()
         let volume = SessionVolumeController()
         let lan = SessionLANController()
-        let analyser = SessionAnalyserModel()
         let engine = PlaybackEngine()
 
         #expect(!output.canStartTap)
@@ -80,7 +79,6 @@ struct DACHotplugDSPABToneEQTests {
         #expect(dspAB.dspABPresetName(.peq) == nil)
         #expect(volume.louderOutputNudgeBlocked)
         #expect(volume.selectedVolumeProfile == .unknown)
-        #expect(!analyser.confirmAdoptOpensEgress())
         #expect(dsp.dspSectionBody == dsp.sectionBody(block: nil, diagnosticHold: false))
         #expect(engine.sourceCardTitle == "")
         #expect(!engine.primaryTransportControl.isEnabled)

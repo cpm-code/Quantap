@@ -48,6 +48,7 @@ typedef struct QuantapGridHuntPlayExecutionPlan {
     int32_t cancelled;
 } QuantapGridHuntPlayExecutionPlan;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Phase and hold are facts. Scrub versus keep-open is `quantap_music_post_lock_should_scrub_to_zero`.
 void quantap_grid_hunt_play_execution_plan(
     int phase,
@@ -63,6 +64,7 @@ void quantap_grid_hunt_play_execution_plan(
     int cancelled,
     int hasMusicFile,
     QuantapGridHuntPlayExecutionPlan* outPlan);
+#endif
 
 enum {
     quantapGridHuntApplyWakeOpTickProveRelease = 1,
@@ -79,10 +81,12 @@ typedef struct QuantapGridHuntApplyWakePlan {
     int32_t ops[quantapGridHuntApplyWakeMaxOps];
 } QuantapGridHuntApplyWakePlan;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_grid_hunt_apply_wake_plan(
     int mayParkFromTap,
     int mayDriveHunt,
     QuantapGridHuntApplyWakePlan* outPlan);
+#endif
 
 typedef struct QuantapGridHuntPlayApplyResult {
     int32_t aborted;
@@ -103,6 +107,7 @@ typedef struct QuantapGridHuntPlayApplyResult {
     int32_t bits;
 } QuantapGridHuntPlayApplyResult;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_grid_hunt_play_execution_consult(
     int phase,
     int hold,
@@ -117,5 +122,6 @@ void quantap_grid_hunt_play_execution_consult(
     int cancelled,
     int hasMusicFile,
     QuantapGridHuntPlayApplyResult* out);
+#endif
 
 QUANTAP_C_BRIDGE_END

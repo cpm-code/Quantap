@@ -209,20 +209,8 @@ static int expandedCount(int32_t presentMask, int32_t collapsedMask) {
 
 extern "C" {
 
-double quantap_hop_card_slice_width(void) { return quantap::hopcard::kSliceWidth; }
-double quantap_hop_card_min_expanded_width(void) { return quantap::hopcard::kMinExpandedWidth; }
-double quantap_hop_card_outer_spacing(void) { return quantap::hopcard::kOuterSpacing; }
-double quantap_hop_card_group_spacing(void) { return quantap::hopcard::kGroupSpacing; }
-
 double quantap_hop_card_group_weight(int shown, int collapsed) {
     return quantap::hopcard::groupWeight(shown, collapsed);
-}
-
-int quantap_hop_card_overflow_priority(int slot) {
-    for (int i = 0; i < quantap::hopcard::kSlotCount; ++i) {
-        if (quantap::hopcard::kPriority[i] == slot) return i;
-    }
-    return quantap::hopcard::kSlotCount;
 }
 
 int quantap_stage_card_row_column_widths(

@@ -78,10 +78,6 @@ inline void storePlanarInt24x4(uint8_t* dest, int32x4_t words) {
     quantap::pcm::storeBytes12(dest, packed);
 }
 
-inline int32_t absPeakS32x4(int32x4_t words) {
-    return vmaxvq_s32(vqabsq_s32(words));
-}
-
 inline float peakOfInt24x4(int32x4_t words) {
     const float32x4_t scaled = vmulq_n_f32(vcvtq_f32_s32(vqabsq_s32(words)), quantap::pcm::kInt24UnitF);
     return vmaxvq_f32(scaled);

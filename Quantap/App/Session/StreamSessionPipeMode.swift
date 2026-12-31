@@ -2,28 +2,6 @@ import AudioToolbox
 import CoreAudio
 import Foundation
 
-struct TapCadenceReady: Equatable, Sendable {
-    var matches: Bool
-    var lost: Bool
-    var measuredHz: Double
-    var wantHz: Double
-
-    init(cadence: TapCadenceSnapshot, wantHz: Double) {
-        let want = StreamFormat.sanitizedRate(wantHz)
-        self.wantHz = want
-        lost = cadence.lost
-        measuredHz = cadence.measuredHz
-        matches = cadence.matches(want)
-    }
-
-    init(matches: Bool, lost: Bool, measuredHz: Double, wantHz: Double = 0) {
-        self.matches = matches
-        self.lost = lost
-        self.measuredHz = measuredHz
-        self.wantHz = wantHz
-    }
-}
-
 struct TapCadenceSnapshot: Equatable, Sendable {
     var measuredHz: Double
     var lost: Bool
@@ -51,10 +29,6 @@ struct TapCadenceSnapshot: Equatable, Sendable {
 
     func matches(_ wantHz: Double) -> Bool {
         quantap_tap_cadence_window_matches_wanted(measuredHz, wantHz, lost ? 1 : 0) != 0
-    }
-
-    func ready(wantHz: Double) -> TapCadenceReady {
-        TapCadenceReady(cadence: self, wantHz: wantHz)
     }
 }
 
@@ -129,7 +103,7 @@ extension StreamSession {
     }
 
     func applyDSPPrepareCommitHostEffect(_ effect: QuantapHostEffect? = nil) {
-        let duties = Int((effect ?? currentHostEffect())?.duties ?? 0)
+        let duties = Int((effect ?? Self.currentHostEffect())?.duties ?? 0)
         if (duties & quantapDSPPrepareCommitDutyPush) != 0 {
             postSourceToSinkControlSettingsIfOwned()
         }

@@ -23,7 +23,7 @@ namespace {
 
 constexpr int kBlockFrames = 4'096;
 constexpr int kWarmBlocks = 8;
-constexpr int kTimedBlocks = 24;
+constexpr int kTimedBlocks = 64;
 constexpr int kCrossfeedCode = quantapCrossfeedWide | quantapCrossfeedBassCentre;
 constexpr double kMaxBudgetFraction = 0.5;
 
@@ -42,23 +42,30 @@ struct Row {
     int multiplier;
     int phase;
     int convolve;
+    bool linearGraphic = false;
 };
 
-double medianOf(std::vector<double> values) {
+double percentileOf(std::vector<double> values, double frac) {
     if (values.empty()) return 0;
     std::ranges::sort(values);
-    return values[values.size() / 2];
+    const size_t idx = std::min(values.size() - 1, static_cast<size_t>(std::ceil(frac * static_cast<double>(values.size())) - 1.0));
+    return values[idx];
 }
 
-std::vector<double> graphicIR(double fs) {
+double medianOf(std::vector<double> values) {
+    return percentileOf(std::move(values), 0.5);
+}
+
+std::vector<double> graphicIR(double fs, bool linearPhase) {
     double hz[kNodeCount];
     double db[kNodeCount];
     for (int i = 0; i < kNodeCount; ++i) {
         hz[i] = kNodes[i].hz;
         db[i] = kNodes[i].db;
     }
-    std::vector<double> ir((size_t)quantap_tone_graphic_tap_count_for_rate(fs), 0.0);
-    quantap_tone_graphic_make(hz, db, kNodeCount, fs, ir.data());
+    const double signedFs = linearPhase ? -std::abs(fs) : std::abs(fs);
+    std::vector<double> ir((size_t)quantap_tone_graphic_tap_count_for_rate(signedFs), 0.0);
+    quantap_tone_graphic_make(hz, db, kNodeCount, signedFs, ir.data());
     return ir;
 }
 
@@ -76,9 +83,10 @@ std::vector<int32_t> musicWords(double tapHz) {
 
 void measureRow(const Row& row) {
     const int L = row.multiplier;
-    const int graphicTaps = quantap_tone_graphic_tap_count_for_rate(row.tapHz);
+    const double signedFs = row.linearGraphic ? -std::abs(row.tapHz) : std::abs(row.tapHz);
+    const int graphicTaps = quantap_tone_graphic_tap_count_for_rate(signedFs);
     const int firTaps = quantap_dsp_sinc_tap_length_default();
-    const std::vector<double> ir = graphicIR(row.tapHz);
+    const std::vector<double> ir = graphicIR(row.tapHz, row.linearGraphic);
     QUANTAP_NATIVE_EXPECT_EQ((int)ir.size(), graphicTaps);
 
     QuantapToneEQ* tone = quantap_tone_eq_create(row.tapHz, 1);
@@ -141,21 +149,32 @@ void measureRow(const Row& row) {
 
     const double budget = quantap_live_pipeline_block_budget_ns(row.tapHz, kBlockFrames);
     const double used = medianOf(total);
+    const double usedP99 = percentileOf(total, 0.99);
     std::fprintf(
         stderr,
-        "full-path %s: out=%.1f kHz graphic=%d FIR=%d total %.1f%% "
-        "(widen %.1f peq %.1f xfeed %.1f render %.1f limit %.1f pack %.1f) of %.2f ms\n",
+        "full-path %s: out=%.1f kHz graphic=%d FIR=%d med=%.3f ms (%.1f%%) p99=%.3f ms (%.1f%%) "
+        "[widen %.3f/%.3f peq %.3f/%.3f xfeed %.3f/%.3f render %.3f/%.3f limit %.3f/%.3f pack %.3f/%.3f ms] "
+        "of %.3f ms\n",
         row.label,
         row.tapHz * (double)L / 1'000.0,
         graphicTaps,
         firTaps,
+        used / 1e6,
         100.0 * used / budget,
-        100.0 * medianOf(widen) / budget,
-        100.0 * medianOf(peq) / budget,
-        100.0 * medianOf(xfeed) / budget,
-        100.0 * medianOf(render) / budget,
-        100.0 * medianOf(limit) / budget,
-        100.0 * medianOf(pack) / budget,
+        usedP99 / 1e6,
+        100.0 * usedP99 / budget,
+        medianOf(widen) / 1e6,
+        percentileOf(widen, 0.99) / 1e6,
+        medianOf(peq) / 1e6,
+        percentileOf(peq, 0.99) / 1e6,
+        medianOf(xfeed) / 1e6,
+        percentileOf(xfeed, 0.99) / 1e6,
+        medianOf(render) / 1e6,
+        percentileOf(render, 0.99) / 1e6,
+        medianOf(limit) / 1e6,
+        percentileOf(limit, 0.99) / 1e6,
+        medianOf(pack) / 1e6,
+        percentileOf(pack, 0.99) / 1e6,
         budget / 1e6);
     QUANTAP_NATIVE_EXPECT_EQ(total.size(), (size_t)kTimedBlocks);
     QUANTAP_NATIVE_EXPECT(used > 0);
@@ -169,43 +188,51 @@ QUANTAP_NATIVE_TEST_VOID(DSPFullPathHighRatePerfTests) {
     QUANTAP_NATIVE_EXPECT_EQ(firTaps, 1'048'576);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_tone_graphic_tap_count_for_rate(705'600.0), 32'768);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_tone_graphic_tap_count_for_rate(768'000.0), 32'768);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_tone_graphic_tap_count_for_rate(-192'000.0), 32'768);
 
     const Row rows[] = {
         {"48k x16 linear polyphase",
          48'000.0,
          16,
          quantapDSPPhaseLinear,
-         quantapDSPConvolvePolyphase},
+         quantapDSPConvolvePolyphase,
+         false},
         {"48k x16 hybrid spectral-mix",
          48'000.0,
          16,
          quantapDSPPhaseHybridTransient,
-         quantapDSPConvolveSpectralMix},
+         quantapDSPConvolveSpectralMix,
+         false},
         {"176.4k x4 linear polyphase",
          176'400.0,
          4,
          quantapDSPPhaseLinear,
-         quantapDSPConvolvePolyphase},
+         quantapDSPConvolvePolyphase,
+         true},
         {"192k x4 linear polyphase",
          192'000.0,
          4,
          quantapDSPPhaseLinear,
-         quantapDSPConvolvePolyphase},
+         quantapDSPConvolvePolyphase,
+         true},
         {"192k x4 hybrid spectral-mix",
          192'000.0,
          4,
          quantapDSPPhaseHybridTransient,
-         quantapDSPConvolveSpectralMix},
+         quantapDSPConvolveSpectralMix,
+         true},
         {"768k x1 linear polyphase",
          768'000.0,
          1,
          quantapDSPPhaseLinear,
-         quantapDSPConvolvePolyphase},
+         quantapDSPConvolvePolyphase,
+         false},
         {"705.6k x1 linear polyphase",
          705'600.0,
          1,
          quantapDSPPhaseLinear,
-         quantapDSPConvolvePolyphase},
+         quantapDSPConvolvePolyphase,
+         false},
     };
     for (const Row& row : rows) {
         measureRow(row);

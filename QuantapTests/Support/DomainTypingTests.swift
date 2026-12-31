@@ -132,14 +132,6 @@ struct DomainTypingTests {
             #expect(TapPayloadChrome.qualityIsInt16(kind) == (kind == .int16))
             #expect(TapPayloadChrome.saveCaseBits(kind, fallback: 16) == save ?? 16, "\(kind)")
         }
-        #expect(TapPayloadKind(badge: "INT16") == .int16)
-        #expect(TapPayloadKind(badge: "INT24") == .int24)
-        #expect(TapPayloadKind(badge: "MOD24") == .modified24)
-        #expect(TapPayloadKind(badge: "int16") == .unknown)
-        #expect(TapPayloadKind(badge: " Float32 ") == .unknown)
-        #expect(TapPayloadKind(badge: nil) == .unknown)
-        #expect(TapPayloadKind(badge: "nope") == .unknown)
-        #expect(TapPayloadKind(badge: "") == .unknown)
 
         let fallbacks = [0, 8, 15, 16, 20, 24, 32, Int.max, Int.min]
         for kind in TapPayloadKind.allCases {
@@ -196,37 +188,14 @@ struct DomainTypingTests {
                 }
             }
         }
-        #expect(PackedPipe.hopNativeBits(tapBadge: "INT16", tapConfirmed: false, tapModified: false, musicBits: 16) == 16)
-        #expect(PackedPipe.hopNativeBits(tapBadge: "INT24", tapConfirmed: false, tapModified: false, musicBits: 16) == 16)
-        #expect(PackedPipe.hopNativeBits(tapBadge: "INT24", tapConfirmed: true, tapModified: false, musicBits: 16) == 24)
-        #expect(PackedPipe.hopNativeBits(tapBadge: "MOD24", tapConfirmed: true, tapModified: false, musicBits: 16) == 24)
-        #expect(PackedPipe.hopNativeBits(tapBadge: "INT16", tapConfirmed: true, tapModified: true, musicBits: 16) == 24)
         #expect(PackedPipe.hopNativeBits(kind: .unknown, tapConfirmed: true, tapModified: false, musicBits: 16) == 16)
     }
 
-    /// SOAP tokens + whitespace/case outliers + non-finite HTTP-in.
-    @Test func dMRParseEverySOAPTokenEmptyWhitespaceLowercaseAndOther() {
+    @Test func dMRSOAPTokensPlayingAndIdleStopped() {
         #expect(DMRTransportState.soapCases.count == 5)
-        #expect(DMRTransportState.parse("STOPPED") == .stopped)
-        #expect(DMRTransportState.parse("PLAYING") == .playing)
-        #expect(DMRTransportState.parse("PAUSED_PLAYBACK") == .pausedPlayback)
-        #expect(DMRTransportState.parse("TRANSITIONING") == .transitioning)
-        #expect(DMRTransportState.parse("NO_MEDIA_PRESENT") == .noMediaPresent)
-        #expect(DMRTransportState.parse("playing") == .playing)
-        #expect(DMRTransportState.parse("  STOPPED  ") == .stopped)
-        #expect(DMRTransportState.parse("") == .stopped)
-        #expect(DMRTransportState.parse("   ") == .stopped)
-        #expect(DMRTransportState.parse("RECORDING") == .other("RECORDING"))
-        #expect(DMRTransportState.parse(" recording ") == .other(" recording "))
         for state in DMRTransportState.soapCases {
-            #expect(DMRTransportState.parse(state.soap) == state)
-            #expect(DMRTransportState.parse(state.soap.lowercased()) == state)
-            #expect(DMRTransportState.parse("  \(state.soap)  ") == state)
-            #expect(DMRTransportState.parse(state.soap.capitalized) == state)
             #expect(state.chromeSOAPRow() == state.soap)
         }
-        #expect(DMRTransportState.parse("No_Media_Present") == .noMediaPresent)
-        #expect(DMRTransportState.parse("Paused_Playback") == .pausedPlayback)
         #expect(Set(DMRTransportState.soapCases.map(\.soap)) == ["STOPPED", "PLAYING", "PAUSED_PLAYBACK", "TRANSITIONING", "NO_MEDIA_PRESENT"])
         #expect(DMRTransportState.playing.isPlaying)
         for state in DMRTransportState.soapCases where state != .playing {

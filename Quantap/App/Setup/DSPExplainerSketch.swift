@@ -121,7 +121,7 @@ enum DSPExplainerSketch {
                 traces: [DSPExplainerTrace(
                     samples: lin,
                     color: DSPExplainerInk.kernel,
-                    label: "Halfband (centered)"
+                    label: loc("Halfband (centred)")
                 )],
                 peakFraction: DSPSincKernel.DelayVisual(tapCount: n, peakIndex: (n - 1) / 2).peakFraction,
                 dual: false

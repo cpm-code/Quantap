@@ -107,13 +107,6 @@ void quantap_spectrum_solo_subtract_interleaved(
     float* _Nullable dest,
     int sampleCount);
 
-/// Ingest callback: Music IOProc passes synthetic=0; diagnostic generator =1.
-/// Reject when diagnosticActive disagrees with the callback flag.
-int quantap_synthetic_ingest_accept(int diagnosticActive, int synthetic);
-
-/// Write Analyser Source from this ingest path (synthetic or unbound Music).
-int quantap_synthetic_ingest_feed_spectrum(int synthetic, int tapSpectrumBound);
-
 /// DSP VU lane: finite positive peak, else 0. dspOn=0 → silent.
 float quantap_dsp_meter_magnitude(float x);
 QuantapMeterPeaks quantap_dsp_meter_lane(int dspOn, float inputL, float inputR);

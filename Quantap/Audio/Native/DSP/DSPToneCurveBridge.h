@@ -52,6 +52,41 @@ typedef struct QuantapDSPToneCurvePresentation {
     int32_t hasConvolution;
 } QuantapDSPToneCurvePresentation;
 
+typedef struct QuantapToneSpec {
+    int32_t on;
+    double trimDb;
+    int32_t linearPhase;
+    const QuantapDSPToneBand* _Nullable bands;
+    int32_t bandCount;
+    const QuantapDSPToneGraphicNode* _Nullable nodes;
+    int32_t nodeCount;
+    int32_t hasConvolution;
+    double irSampleRate;
+    const double* _Nullable irLeft;
+    const double* _Nullable irRight;
+    int32_t irTapCount;
+} QuantapToneSpec;
+
+typedef struct QuantapToneMagnitudeResult {
+    int32_t traceWritten;
+    double pointDb;
+    double peakHz;
+    double peakDb;
+    double meanDb;
+} QuantapToneMagnitudeResult;
+
+void quantap_tone_spec_evaluate_magnitude(
+    const QuantapToneSpec* _Nullable spec,
+    double sampleRate,
+    double minHz,
+    double maxHz,
+    int32_t count,
+    double singleHz,
+    double* _Nullable outHz,
+    double* _Nullable outDb,
+    int32_t outCap,
+    QuantapToneMagnitudeResult* _Nullable out);
+
 void quantap_dsp_tone_curve_clamp(
     QuantapDSPToneCurvePresentation in,
     double sampleRate,

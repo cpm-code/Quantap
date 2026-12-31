@@ -70,15 +70,6 @@ int32_t quantap_file_supports_path(const char* path) {
     return quantap::file::AudioDecoderRegistry::supportsPath(path) ? 1 : 0;
 }
 
-int32_t quantap_file_probe(const char* path, QuantapAudioFileInfo* infoOut) {
-    quantap::file::AudioFileInfo info{};
-    if (!quantap::file::AudioDecoderRegistry::probeFile(path, &info, nullptr)) {
-        return 0;
-    }
-    copyInfo(info, infoOut);
-    return 1;
-}
-
 int32_t quantap_file_probe_metadata(
     const char* path,
     QuantapAudioFileInfo* infoOut,

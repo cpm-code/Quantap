@@ -90,18 +90,7 @@ extension CaptureTCCTests {
 }
 
 extension CaptureTCCTests {
-    @Test func localDACStopPolicyKeepsTheUnitWhenPlayFollows() {
-        #expect(LocalDACStopReason.allCases == [.soapStop, .sessionStopLocalDAC, .sessionStopRemoteRenderer, .loopbackReclock, .serverShutdown])
-        #expect(LocalDACStopAction.allCases == [.stopIOKeepHog, .releaseAndDispose])
-        for reason in LocalDACStopReason.allCases {
-            let action = LocalDACStopPolicy.action(for: reason)
-            switch reason {
-            case .soapStop, .sessionStopLocalDAC:
-                #expect(action == .stopIOKeepHog, "\(reason)")
-            case .sessionStopRemoteRenderer, .loopbackReclock, .serverShutdown:
-                #expect(action == .releaseAndDispose, "\(reason)")
-            }
-        }
+    @Test func allowOnceBlocksFreshLocalDACUnitDuringStopIngest() {
         #expect(!(AllowOnce.permits(
             .localDACAudioComponentInstanceNew,
             during: .stopIngest,
@@ -114,7 +103,7 @@ extension CaptureTCCTests {
                 ioStartArmed: true,
                 tccMinted: true
             )
-        )), "the policy above exists because a fresh unit after Stop is not permitted")
+        )))
     }
 
     @Test func lockedHandoffKeepsPackedContainerAcross16To24() {
@@ -139,52 +128,6 @@ extension CaptureTCCTests {
             #expect(budget < 2.0, "prove wall under 2s @\(Int(hz))")
         }
         #expect(quantap_mix_cadence_wait_poll_nanoseconds() == 50_000_000)
-    }
-
-    @Test func mixClockCadenceWaitMissWhyAndLine() {
-        #expect(quantap_mix_cadence_wait_miss_why(
-            176_400,
-            176_400,
-            StreamFormat.cdRate,
-            0,
-            1,
-            StreamFormat.cdRate
-        ) == Int32(quantapMixCadenceMissTapBehind), "44.1 cadence vs 176.4 want")
-        #expect(quantap_mix_cadence_wait_miss_why(96_000, 96_000, 0, 1, 1, 0) == Int32(quantapMixCadenceMissCadenceLost))
-        #expect(quantap_mix_cadence_wait_miss_why(96_000, 96_000, 0, 0, 1, 0) == Int32(quantapMixCadenceMissCadenceUnset))
-        #expect(quantap_mix_cadence_wait_miss_why(
-            96_000,
-            StreamFormat.cdRate,
-            StreamFormat.cdRate,
-            0,
-            1,
-            StreamFormat.cdRate
-        ) == Int32(quantapMixCadenceMissMixNotAtWant))
-        #expect(quantap_mix_cadence_wait_miss_why(
-            96_000,
-            96_000,
-            StreamFormat.cdRate,
-            0,
-            0,
-            0
-        ) == Int32(quantapMixCadenceMissIONotArmed))
-        #expect(quantap_mix_cadence_wait_miss_why(
-            0,
-            StreamFormat.cdRate,
-            StreamFormat.cdRate,
-            0,
-            1,
-            StreamFormat.cdRate
-        ) == Int32(quantapMixCadenceMissCadenceMismatch), "want below the PCM floor")
-        #expect(quantap_mix_cadence_wait_miss_why(
-            StreamFormat.cdRate,
-            StreamFormat.cdRate,
-            StreamFormat.cdRate,
-            0,
-            1,
-            StreamFormat.cdRate
-        ) == Int32(quantapMixCadenceMissCadenceMismatch), "equal canonical rates")
-        #expect(quantap_mix_cadence_wait_miss_why(96_000, 96_000, 192_000, 0, 1, 192_000) == Int32(quantapMixCadenceMissTapAhead))
     }
 
     @Test func mixClockCadenceWaitYieldsToHuntAndCompletesOnMatch() {
@@ -213,22 +156,6 @@ extension CaptureTCCTests {
             1
         ) == Int32(quantapMixCadenceWaitComplete), "Mix stamp trust completes like waitForTapRate")
         #expect(quantap_mix_cadence_wait_poll(0, 1, 0, 0, 0) == Int32(quantapMixCadenceWaitKeepWaiting))
-    }
-
-    @Test func mixClockLocalDACFactIsTheLogNamePlusSkip() {
-        #expect(MixClockLocalDACFact.allCases.map(\.persistName) == ["keep", "level", "restamp", "hold", "skip"])
-        #expect(MixClockLocalDACFact.allCases.count == MixSwitchPlaybackAction.allCases.count + 1)
-        #expect(MixClockLocalDACFact(.keepPlaying, skipped: false) == .keep)
-        #expect(MixClockLocalDACFact(.restoreLevel, skipped: false) == .level)
-        #expect(MixClockLocalDACFact(.restampOutput, skipped: false) == .restamp)
-        #expect(MixClockLocalDACFact(.holdMuted, skipped: false) == .hold)
-        for action in MixSwitchPlaybackAction.allCases {
-            #expect(MixClockLocalDACFact(action, skipped: true) == .skip, "\(action)")
-            #expect(MixClockLocalDACFact(action, skipped: false).persistName == action.logName)
-        }
-        #expect(MixClockLocalDACFact(rawValue: "hold") == .hold)
-        #expect(MixClockLocalDACFact(rawValue: "dummy") == nil)
-        #expect(MixClockLocalDACFact(rawValue: "") == nil)
     }
 }
 
@@ -365,27 +292,5 @@ extension CaptureTCCTests {
                 }
             }
         }
-    }
-
-    @Test func mixHuntUnmuteRampsAfterHoldNotASlam() {
-        #expect(MixHuntUnmute.action(.keepPlaying, heldLocalDAC: true) == .restoreLevel, "after Local DAC sat at zero, keepPlaying would slam full scale")
-        #expect(MixHuntUnmute.action(.keepPlaying, heldLocalDAC: false) == .keepPlaying)
-        #expect(MixHuntUnmute.action(.restoreLevel, heldLocalDAC: true) == .restoreLevel)
-        #expect(MixHuntUnmute.action(.restoreLevel, heldLocalDAC: false) == .restoreLevel)
-        #expect(MixHuntUnmute.action(.restampOutput, heldLocalDAC: true) == .restampOutput)
-        #expect(MixHuntUnmute.action(.restampOutput, heldLocalDAC: false) == .restampOutput)
-        #expect(MixHuntUnmute.action(.holdMuted, heldLocalDAC: true) == .holdMuted)
-        #expect(MixHuntUnmute.action(.holdMuted, heldLocalDAC: false) == .holdMuted)
-        let liveKeep = MixSwitchPlaybackAction.from(unmute: MixHuntReady.localDACMayUnmute(
-            tapCadenceMatches: true,
-            cadenceLost: false,
-            measuredHz: 96_000
-        ))
-        #expect(liveKeep == .keepPlaying)
-        #expect(MixHuntUnmute.action(liveKeep, heldLocalDAC: true) == .restoreLevel)
-        #expect(MixSwitchPlaybackAction.keepPlaying.logName == "keep")
-        #expect(MixSwitchPlaybackAction.restoreLevel.logName == "level")
-        #expect(MixSwitchPlaybackAction.restampOutput.logName == "restamp")
-        #expect(MixSwitchPlaybackAction.holdMuted.logName == "hold")
     }
 }

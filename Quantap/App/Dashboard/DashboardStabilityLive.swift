@@ -359,7 +359,7 @@ enum LiveChainChromeSurface: Equatable, Hashable, CaseIterable, Sendable {
 }
 
 enum QuantapSetupWindow {
-    static let title = String(localized: "Setup")
+    static let title = loc("Setup")
     static let id = "quantap-setup"
 }
 

@@ -7,26 +7,6 @@
 QUANTAP_C_BRIDGE_BEGIN
 
 enum {
-    quantapMixSwitchKeepPlaying = 0,
-    quantapMixSwitchRestoreLevel = 1,
-    quantapMixSwitchRestampOutput = 2,
-    quantapMixSwitchHoldMuted = 3
-};
-
-enum {
-    quantapLocalDACStopSOAPStop = 0,
-    quantapLocalDACStopSessionStopLocalDAC = 1,
-    quantapLocalDACStopSessionStopRemoteRenderer = 2,
-    quantapLocalDACStopLoopbackReclock = 3,
-    quantapLocalDACStopServerShutdown = 4
-};
-
-enum {
-    quantapLocalDACStopIOKeepHog = 0,
-    quantapLocalDACStopReleaseAndDispose = 1
-};
-
-enum {
     quantapDSPEndpointKeep = 0,
     quantapDSPEndpointSessionOffPreserveStore = 1,
     quantapDSPEndpointRestoreOnFromStore = 2
@@ -40,18 +20,6 @@ enum {
     quantapEgressReasonHuntPlay = 4,
     quantapEgressReasonColdStart = 5
 };
-
-int quantap_mix_switch_playback_action(
-    int mayUnmute,
-    int packMatches,
-    int outputLive,
-    int pipeMatches,
-    int clockMatches,
-    int dacRendering,
-    int digitallySilent);
-
-int quantap_local_dac_stop_action(int reason);
-int quantap_mix_clock_local_dac_fact(int action, int skipped);
 
 #if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_dsp_endpoint_reconcile_action(
@@ -74,8 +42,6 @@ enum {
     quantapMixClockCaseStalled = 2,
     quantapMixClockCaseCadenceLost = 3
 };
-
-int quantap_mix_hunt_unmute_action(int liveAction, int heldLocalDAC);
 
 struct QuantapMixFollowFacts;
 
@@ -232,17 +198,6 @@ enum {
     quantapCancelledWaitStop = 1
 };
 int quantap_cancelled_wait_step(int cancelled);
-enum {
-    quantapMixCadenceMissIONotArmed = 0,
-    quantapMixCadenceMissCadenceLost = 1,
-    quantapMixCadenceMissCadenceUnset = 2,
-    quantapMixCadenceMissMixNotAtWant = 3,
-    quantapMixCadenceMissTapBehind = 4,
-    quantapMixCadenceMissTapAhead = 5,
-    quantapMixCadenceMissCadenceMismatch = 6
-};
-int quantap_mix_cadence_wait_miss_why(
-    double wantHz, double mixHz, double measuredHz, int lost, int ioStartArmed, double tapNativeHz);
 double quantap_mix_cadence_wait_budget_seconds(double wantHz);
 int quantap_mix_cadence_wait_max_polls(double wantHz);
 int quantap_dsp_pipe_may_commit_prepare(uint64_t jobGeneration, uint64_t currentGeneration, int sessionDSPOn);
@@ -267,14 +222,6 @@ typedef enum QuantapMixClockHuntGridVerdict : int32_t {
     quantapMixClockHuntGridVerdictDark __attribute__((swift_name("dark"))) = 5
 } __attribute__((enum_extensibility(open))) QuantapMixClockHuntGridVerdict;
 
-typedef enum QuantapMixClockLocalDACFact : int32_t {
-    quantapMixClockLocalDACFactKeep __attribute__((swift_name("keep"))) = 0,
-    quantapMixClockLocalDACFactLevel __attribute__((swift_name("level"))) = 1,
-    quantapMixClockLocalDACFactRestamp __attribute__((swift_name("restamp"))) = 2,
-    quantapMixClockLocalDACFactHold __attribute__((swift_name("hold"))) = 3,
-    quantapMixClockLocalDACFactSkip __attribute__((swift_name("skip"))) = 4
-} __attribute__((enum_extensibility(open))) QuantapMixClockLocalDACFact;
-
 typedef enum QuantapGridHuntRate : int32_t {
     quantapGridHuntRateHz44100 __attribute__((swift_name("hz44100"))) = 0,
     quantapGridHuntRateHz48000 __attribute__((swift_name("hz48000"))) = 1,
@@ -286,8 +233,6 @@ typedef enum QuantapGridHuntRate : int32_t {
 
 void quantap_mix_clock_hunt_grid_verdict_persist(int32_t code, char* _Nullable out, int cap);
 int32_t quantap_mix_clock_hunt_grid_verdict_parse(const char* _Nullable raw);
-void quantap_mix_clock_local_dac_fact_persist(int32_t code, char* _Nullable out, int cap);
-int32_t quantap_mix_clock_local_dac_fact_parse(const char* _Nullable raw);
 double quantap_grid_hunt_rate_hz(int32_t code);
 int32_t quantap_grid_hunt_rate_from_raw(int64_t raw);
 

@@ -189,18 +189,8 @@ enum TapPayloadKind: Equatable, Sendable, CaseIterable {
         Int(quantap_packed_hop_native_bits(bridgeCode, confirmed ? 1 : 0, modified ? 1 : 0, pipeInt(musicBits)))
     }
 
-    init(bridgeCode: Int32) {
-        self = policyFromCode(bridgeCode) ?? .unknown
-    }
-
     var bridgeCode: Int32 {
         policyCode(self)
-    }
-
-    init(badge: String?) {
-        let code = badge?.withCString { quantap_tap_payload_from_badge($0) }
-            ?? quantap_tap_payload_from_badge(nil)
-        self.init(bridgeCode: code)
     }
 }
 

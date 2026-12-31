@@ -180,10 +180,7 @@ struct VUMeterStoreTests {
     }
 
     @Test func liveMeterPaintKeepsThe120HzCeilingAndSkipsSettledSilence() {
-        #expect(VUMeterGPUMesh.meterMaxFrameHertz == 120)
-        #expect(VUMeterGPUMesh.meterMaxFrameHertz == SpectrumPumpCadence.tapVU.hertz)
         #expect(VUMeterGPUMesh.meterSilence == 0.00005)
-        #expect(abs((VUMeterGPUMesh.meterPaintQuantum) - 0.0001) <= 0)
         #expect(VUMeterGPUMesh.preferredMeterFrameHertz(screenMaximum: 60) == 60)
         #expect(VUMeterGPUMesh.preferredMeterFrameHertz(screenMaximum: 120) == 120)
         #expect(VUMeterGPUMesh.preferredMeterFrameHertz(screenMaximum: 144) == 120)

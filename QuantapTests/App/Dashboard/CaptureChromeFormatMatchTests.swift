@@ -151,7 +151,6 @@ extension CaptureChromeTests {
         snap.gridPhase = .playing
         snap.huntCadence = .inactive
         snap.slidingOn = true
-        snap.reclockPhase = .ready
         snap.holdCause = .none
         #expect(snap.qualityLabel == "bit-perfect", "locked straight-in must not force cadence chrome")
         #expect(snap.showsBitPerfect)
@@ -204,11 +203,6 @@ extension CaptureChromeTests {
         snap.streaming = true
         snap.gridPhase = .hunting
         snap.huntCadence = cadencePending
-        snap.reclockPhase = .matching
-        snap.tapAllowed = true
-        #expect(snap.huntLabel == "Matching")
-        #expect(snap.status == "Matching")
-        #expect(snap.statusTone(pipeBitPerfect: true) == .green)
         #expect(!(snap.showsBitPerfect), "Matching hop waits on cadence, not stale slidingOn")
         #expect(snap.qualityLabel == "proving")
         #expect(snap.qualityTone == .secondary)
@@ -285,7 +279,7 @@ extension CaptureChromeTests {
         snap.stateKind = .running
         snap.tapSampleRate = StreamFormat.cdRate
         snap.inputFormat = music
-        #expect(snap.match == .match)
+        #expect(snap.matchRow == "Rate match · \(music.rateLabel)")
     }
 
     @Test func instanceMatchUsesAudioFormatNotRawTapIOOnProcessTap() throws {
@@ -295,7 +289,6 @@ extension CaptureChromeTests {
         snap.tapSampleRate = StreamFormat.dvdRate
         snap.inputFormat = StreamFormat(sampleRate: StreamFormat.cdRate, bitDepth: 24, channels: 2)
         snap.lastMusicFormat = try #require(snap.inputFormat)
-        #expect(snap.match == .src)
         #expect(snap.matchRow.hasPrefix("Resampled"))
     }
 
@@ -303,12 +296,8 @@ extension CaptureChromeTests {
         var snap = CaptureChrome.default
         snap.musicPlaying = true
         #expect(snap.qualityLabel == "no data")
-        #expect(snap.status == "Waiting for Music")
         #expect(snap.matchRow == "Waiting for Music")
-        #expect(snap.match == nil)
-        #expect(snap.huntLabel == nil)
         #expect(snap.qualityTone == .secondary)
-        #expect(snap.statusTone(pipeBitPerfect: true) == .gray)
         #expect(snap.identifiedWidth == .int16)
         #expect(snap.nativeBits == 16)
         #expect(snap.audioFormat == StreamFormat(sampleRate: StreamFormat.cdRate, bitDepth: 16, channels: 2))
@@ -330,16 +319,11 @@ extension CaptureChromeTests {
         snap.streaming = true
         snap.musicPlaying = true
         snap.gridPhase = .playing
-        snap.reclockPhase = .ready
-        snap.tapAllowed = true
         #expect(snap.qualityLabel == "bit-perfect")
         #expect(snap.audioFormat?.bitDepth == 24)
         #expect(snap.nativeBits == 24)
         #expect(snap.identifiedWidth == .int24)
         #expect(snap.rateLabel == "44.1 kHz")
-        #expect(snap.status == "Ingest on")
-        #expect(snap.statusTone(pipeBitPerfect: true) == .green)
-        #expect(snap.match == .match)
         #expect(snap.qualityHelp(handoff24: false) == "Bit-perfect 24-bit PCM.")
         #expect(snap.showsBitPerfect)
     }

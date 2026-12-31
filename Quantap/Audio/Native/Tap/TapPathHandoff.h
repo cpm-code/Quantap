@@ -19,12 +19,9 @@ void quantap_tap_handoff_drain(QuantapTapHandoff* _Nullable handoff);
 /// Retire IOProc entry and wait for in-flight callbacks before `AudioDeviceDestroyIOProcID`.
 void quantap_tap_handoff_retire(QuantapTapHandoff* _Nullable handoff);
 void quantap_tap_handoff_finish_destroy(QuantapTapHandoff* _Nullable handoff);
-void quantap_tap_handoff_teardown(QuantapTapHandoff* _Nullable handoff);
 void quantap_tap_handoff_destroy(QuantapTapHandoff* _Nullable handoff);
 int quantap_tap_handoff_io_inflight(const QuantapTapHandoff* _Nullable handoff);
 int quantap_tap_handoff_is_retired(const QuantapTapHandoff* _Nullable handoff);
-int quantap_tap_handoff_pending(const QuantapTapHandoff* _Nullable handoff);
-uint64_t quantap_tap_handoff_dropped(const QuantapTapHandoff* _Nullable handoff);
 int quantap_tap_handoff_retire_epoch(const QuantapTapHandoff* _Nullable handoff);
 
 OSStatus quantapTapIOProc(
@@ -36,6 +33,11 @@ OSStatus quantapTapIOProc(
     const AudioTimeStamp* _Nullable inOutputTime,
     void* _Nullable inClientData) QUANTAP_RT;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
+void quantap_tap_handoff_teardown(QuantapTapHandoff* _Nullable handoff);
+int quantap_tap_handoff_pending(const QuantapTapHandoff* _Nullable handoff);
+uint64_t quantap_tap_handoff_dropped(const QuantapTapHandoff* _Nullable handoff);
 AudioDeviceIOProc quantapTapIOCallback(void);
+#endif
 
 QUANTAP_C_BRIDGE_END

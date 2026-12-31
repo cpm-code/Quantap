@@ -174,8 +174,6 @@ void fuzzGridBridges() {
     for (int cap : kBadCaps) {
         quantap_grid_hunt_order_preset_title(quantapGridHuntOrderProduction, nullptr, cap);
         quantap_grid_hunt_order_preset_title(quantapGridHuntOrderProduction, buf, cap);
-        quantap_grid_hunt_order_preset_help(quantapGridHuntOrderProduction, nullptr, cap);
-        quantap_grid_hunt_order_preset_help(quantapGridHuntOrderProduction, buf, cap);
         QUANTAP_NATIVE_EXPECT_EQ(
             quantap_grid_hunt_order_preset_rates(quantapGridHuntOrderProduction, nullptr, cap), 0);
         QUANTAP_NATIVE_EXPECT_EQ(
@@ -206,7 +204,6 @@ void fuzzHostBridges() {
     }
     for (double x : kBadFloats) {
         (void)quantap_pipe_mode_egress_rate(x, 2, 1);
-        (void)quantap_pipe_mode_rates_match(x, x);
         (void)quantap_pipe_mode_all_match(x, x, x, x);
         (void)quantap_pipe_mode_is_dsp_rate_hop(x, x, x, x);
         (void)quantap_pipe_ready_dac_fail_leaves_live(1, 1, x, x);
@@ -276,8 +273,6 @@ void fuzzFileBridges() {
     QuantapAudioFileInfo info{};
     QuantapAudioFileMetadata meta{};
     QUANTAP_NATIVE_EXPECT_EQ(quantap_file_supports_path(nullptr), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_file_probe(nullptr, &info), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_file_probe(nullptr, nullptr), 0);
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_file_probe_metadata(nullptr, &info, &meta, nullptr, 0, 1), 0);
 }

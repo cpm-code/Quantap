@@ -300,22 +300,6 @@ void testDACClockIntentStoresMoreThanFourContexts() {
     }
 }
 
-void testFiiOHIDSummaryRejectsInvalidBuffers() {
-    quantap_fiio_hid_summary(0, "00", 0, nullptr, 0);
-    quantap_fiio_hid_summary(1, "AA", 0, nullptr, 64);
-    quantap_fiio_hid_summary(2, nullptr, 1, nullptr, -1);
-
-    char canary[8];
-    std::memset(canary, 0x5A, sizeof(canary));
-    for (int32_t kind : {0, 1, 2}) {
-        quantap_fiio_hid_summary(kind, "01", 0, canary, 0);
-        quantap_fiio_hid_summary(kind, "01", 0, canary, -16);
-    }
-    for (char byte : canary) {
-        QUANTAP_NATIVE_EXPECT_EQ(static_cast<unsigned char>(byte), 0x5Au);
-    }
-}
-
 void testSelectLoopbackPassesMayRemember() {
     quantap_mix_hal_test_enable(1);
     quantap_mix_hal_test_set_default(20);
@@ -366,7 +350,6 @@ QUANTAP_NATIVE_TEST_VOID(HALGridConcurrencyAndClockTests) {
     testGridHuntMailboxOverflowDropsStaleTriedAndDedupe();
     testMixClockPlanDisplayTimerRouteRetryAndWriteFailSnapshot();
     testDACClockIntentStoresMoreThanFourContexts();
-    testFiiOHIDSummaryRejectsInvalidBuffers();
     testSelectLoopbackPassesMayRemember();
     testPostVolumeCommandFailsClosedOnFullManualQueue();
 }

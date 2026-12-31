@@ -331,14 +331,6 @@ void quantap_hybrid_reset(QuantapHybrid* h) {
     h->prevTapMix = 0;
 }
 
-void quantap_hybrid_set_crossover(QuantapHybrid* h, const double* taps, int tapCount, double sampleRate) {
-    if (h == nullptr) return;
-    h->sampleRate = sampleRate > 1 ? sampleRate : 1;
-    h->xoL.set(taps, tapCount, h->blockFrames);
-    h->xoR.set(taps, tapCount, h->blockFrames);
-    h->detector.clear();
-}
-
 void quantapHybridLoadCrossoverRT(QuantapHybrid* h, const double* taps, int tapCount, double sampleRate) {
     if (h == nullptr) return;
     if (!h->xoL.loadSameSize(taps, tapCount) || !h->xoR.loadSameSize(taps, tapCount)) return;

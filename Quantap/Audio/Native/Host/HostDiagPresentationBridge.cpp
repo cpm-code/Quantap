@@ -77,28 +77,6 @@ const char* lanSymbol(std::string_view typ, std::string_view pretty) {
 
 extern "C" {
 
-void quantap_hal_probe_chip_label(
-    const QuantapHALProbeFacts* facts,
-    char* buf,
-    int32_t cap) {
-    if (buf == nullptr || cap <= 0) return;
-    if (facts == nullptr) {
-        buf[0] = '\0';
-        return;
-    }
-    if (facts->ioCallbacks == 0) {
-        presentationCopy(buf, size_t(cap), "IO …");
-        return;
-    }
-    char frames[32];
-    if (facts->ioBufferFrames > 0) {
-        (void)formatInto(frames, " {:d}f", facts->ioBufferFrames);
-    } else {
-        frames[0] = '\0';
-    }
-    (void)formatInto(std::span<char>(buf, size_t(cap)), "IO {:.0f}/{:.0f} us{}", facts->probeUs, facts->packUs, frames);
-}
-
 void quantap_hal_overload_label(
     const QuantapHALOverloadFacts* facts,
     char* buf,
@@ -121,42 +99,6 @@ void quantap_hal_overload_label(
         (void)formatInto(last, " · last {}", facts->lastEvent);
     }
     (void)formatInto(std::span<char>(buf, size_t(cap)), "Source {} · DAC {}{}{}{}", int(facts->tapOverloads), int(facts->outputOverloads), dropped, stops, last);
-}
-
-void quantap_post_scrub_line(
-    const char* tag,
-    int32_t hasPos,
-    double posSeconds,
-    double measuredHz,
-    int32_t matches,
-    int32_t lost,
-    int32_t musicIO,
-    int32_t hold,
-    int32_t splice,
-    double sinceScrubSeconds,
-    char* buf,
-    int32_t cap) {
-    if (buf == nullptr || cap <= 0) return;
-    char pos[32];
-    if (hasPos != 0) {
-        (void)formatInto(pos, "{:.2f}", posSeconds);
-    } else {
-        presentationCopy(pos, sizeof(pos), "-");
-    }
-    const int cad = int(measuredHz + (measuredHz >= 0 ? 0.5 : -0.5));
-    const int sinceMs = int((sinceScrubSeconds * 1000.0) + (sinceScrubSeconds >= 0 ? 0.5 : -0.5));
-    (void)formatInto(
-        std::span<char>(buf, size_t(cap)),
-        "post-lock post-scrub {} pos={} cad={} match={} lost={} musicIO={} hold={} splice={} sinceScrub={}ms",
-        tag != nullptr ? tag : "",
-        pos,
-        cad,
-        matches != 0 ? 1 : 0,
-        lost != 0 ? 1 : 0,
-        musicIO != 0 ? 1 : 0,
-        int(hold),
-        int(splice),
-        sinceMs);
 }
 
 double quantap_dsp_tone_plot_min_db(void) { return -24; }

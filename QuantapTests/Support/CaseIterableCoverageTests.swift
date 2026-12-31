@@ -54,10 +54,6 @@ struct CaseIterableCoverageTests {
             "unknown", "dac", "remote", "dacAndRemote", "none",
         ])
 
-        #expect(DACIOPhaseMachine.Downstream.allCases == [.absent, .present])
-        #expect(DACIOPhaseMachine.ClockDecision.allCases == [
-            .skipReadyMatched, .skipSettlingSame, .skipMixPendingFinal, .program,
-        ])
         #expect(DACIOPhase.allCases == [.ready, .reopening, .settling])
         #expect(DACIOPhase.allCases.map(\.rawValue) == ["ready", "reopening", "settling"])
 

@@ -685,28 +685,6 @@ extern "C" int quantap_http_fetch_redirect_url(
     return copyCString(parts.string.UTF8String, out, cap);
 }
 
-extern "C" void quantap_http_fetch_post(
-    const char* url_cstr,
-    const char* headers,
-    const uint8_t* body,
-    int32_t body_len,
-    double timeout_seconds,
-    int32_t max_bytes,
-    int32_t no_redirect,
-    dispatch_queue_t queue,
-    QuantapHTTPFetchCallback cb,
-    void* ctx) {
-    NSURL* url = parseURLOrReject(url_cstr, queue, cb, ctx);
-    if (url == nil) return;
-    NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:url];
-    request.HTTPMethod = @"POST";
-    applyHeaders(headers != nullptr ? [NSString stringWithUTF8String:headers] : @"", request);
-    if (body != nullptr && body_len > 0) {
-        request.HTTPBody = [NSData dataWithBytes:body length:static_cast<NSUInteger>(body_len)];
-    }
-    startFetch(request, timeout_seconds, max_bytes, no_redirect, queue, cb, ctx);
-}
-
 extern "C" int64_t quantap_http_fetch_start(
     int32_t is_post,
     const char* url_cstr,

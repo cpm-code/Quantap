@@ -80,24 +80,12 @@ extension QuantapVersion {
         QuantapCString.fill(48) { quantap_version_short(self, $0, $1) }
     }
 
-    var buildNumber: String {
-        QuantapCString.fill(24) { quantap_version_build_number(self, $0, $1) }
-    }
-
     var markedVersion: String {
         QuantapCString.fill(80) { quantap_version_marked(self, $0, $1) }
     }
 
     var display: String {
         QuantapCString.fill(128) { quantap_version_display(self, $0, $1) }
-    }
-
-    var gitTag: String {
-        QuantapCString.fill(56) { quantap_version_git_tag(self, $0, $1) }
-    }
-
-    var semver: String {
-        QuantapCString.fill(80) { quantap_version_semver(self, $0, $1) }
     }
 
     var aboutBuildLine: String {
@@ -160,20 +148,9 @@ extension QuantapVersion {
         return quantap_version_bumped(self, Int32(kind.rawValue), &next) != 0 ? next : nil
     }
 
-    static func component(_ raw: String) -> Int? {
-        let value = raw.withCString { quantap_version_component($0) }
-        return value >= 0 ? Int(value) : nil
-    }
-
     static func parseBuilt(_ raw: String) -> String? {
         QuantapCString.fillIf(40) { buf, n in
             raw.withCString { quantap_version_parse_built($0, buf, n) != 0 }
-        }
-    }
-
-    static func semverMetadata(from built: String) -> String? {
-        QuantapCString.fillIf(40) { buf, n in
-            built.withCString { quantap_version_semver_metadata($0, buf, n) != 0 }
         }
     }
 }

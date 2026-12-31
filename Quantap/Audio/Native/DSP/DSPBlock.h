@@ -214,9 +214,6 @@ void quantap_hybrid_destroy(QuantapHybrid* _Nullable hybrid);
 #if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_hybrid_reset(QuantapHybrid* _Nullable hybrid);
 #endif
-#if defined(__cplusplus) || !defined(__OBJC__)
-void quantap_hybrid_set_crossover(QuantapHybrid* _Nullable hybrid, const double* _Nullable taps, int tapCount, double sampleRate);
-#endif
 float quantap_hybrid_render(
     QuantapHybrid* _Nullable hybrid,
     const double* _Nonnull inL,

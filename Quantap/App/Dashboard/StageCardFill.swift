@@ -54,7 +54,10 @@ struct SyncBufferFillView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Sync buffer")
         .accessibilityValue(caption(seconds: store.snapshot().seconds))
-        .infoHover("Network playback starts once the buffer reaches the marker (your \(Int(offsetMs.rounded())) ms sync delay + DSP cushion).", title: "Sync buffer")
+        .infoHover(
+            loc("Network playback starts once the buffer reaches the marker (your \(Int(offsetMs.rounded())) ms sync delay + DSP cushion)."),
+            title: loc("Sync buffer")
+        )
     }
 
     private func caption(seconds: Double) -> String {
@@ -134,10 +137,12 @@ struct DSPTapFillView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(compare == nil ? "Kernel delay line" : "Kernel delay lines, current and compare")
         .accessibilityValue(caption)
-        .infoHover(compare == nil
-            ? "Audio fills from left to right. Playback begins when the bar reaches the peak marker; the rest shows the filter's trailing tail."
-            : "Two interpolators. Teal is current; purple is \(compare?.name ?? "compare"). Markers are each peak.",
-            title: "Kernel delay")
+        .infoHover(
+            compare == nil
+                ? loc("Audio fills from left to right. Playback begins when the bar reaches the peak marker; the rest shows the filter's trailing tail.")
+                : loc("Two interpolators. Teal is current; purple is \(compare?.name ?? loc("compare")). Markers are each peak."),
+            title: loc("Kernel delay")
+        )
     }
 
     private func kernelLane(fill: Double, peak: Double, fillColor: SIMD4<Float>, waitColor: SIMD4<Float>, marker: SIMD4<Float>) -> FillBarLane {
@@ -189,7 +194,10 @@ struct ScrubActivityDot: View {
                 guard !reduceMotion else { return }
                 withAnimation(.easeInOut(duration: 0.45).repeatForever(autoreverses: true)) { dim = true }
             }
-            .infoHover("Audio did not match an exact 16- or 24-bit integer grid (likely resampled or volume-adjusted upstream).", title: "Non-bit-perfect sample")
+            .infoHover(
+                loc("Audio did not match an exact 16- or 24-bit integer grid (likely resampled or volume-adjusted upstream)."),
+                title: loc("Non-bit-perfect sample")
+            )
             .accessibilityLabel("Non-bit-perfect sample")
     }
 }
@@ -207,7 +215,10 @@ struct LossyIntroActivityDot: View {
                 guard !reduceMotion else { return }
                 withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { dim = true }
             }
-            .infoHover("Playing Apple Music’s brief lossy intro until lossless audio arrives.", title: "Lossy intro")
+            .infoHover(
+                loc("Playing Apple Music’s brief lossy intro until lossless audio arrives."),
+                title: loc("Lossy intro")
+            )
             .accessibilityLabel("Lossy intro riding lock")
     }
 }
@@ -245,7 +256,7 @@ extension StageCard {
                     .font(.system(size: StageCardMetrics.hopHeroSize, weight: .semibold, design: .rounded))
                     .minimumScaleFactor(0.7)
                     .lineLimit(1)
-                Text(rateCaption ?? "Sample rate")
+                Text(rateCaption ?? loc("Sample rate"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -269,7 +280,7 @@ extension StageCard {
                 Color.clear
                     .contentShape(Rectangle())
                     .onTapGesture { onToggleMeters?() }
-                    .infoHover("Show VU meters")
+                    .infoHover(loc("Show VU meters"))
             } else {
                 Color.clear
             }

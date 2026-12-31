@@ -12,8 +12,8 @@ enum DSPToneTopology: String, Codable, Sendable {
 
     var pickerLabel: String {
         switch self {
-        case .cookbook: "Cookbook"
-        case .analogMatched: "Analog-matched"
+        case .cookbook: loc("Cookbook")
+        case .analogMatched: loc("Analog-matched")
         }
     }
 }
@@ -99,10 +99,29 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
         return "PEQ"
     }
 
+    var cardActiveBadge: String {
+        if usesConvolution { return "IR" }
+        return "\(shortBadge) · \(linearPhase ? loc("Linear") : loc("Min"))"
+    }
+
+    var cardActiveHelp: String {
+        if usesConvolution {
+            return loc("Convolution IR — FIR is in the path.")
+        }
+        if usesGraphicEQ {
+            return linearPhase
+                ? loc("Graphic EQ — Linear-phase FIR is in the path.")
+                : loc("Graphic EQ — Minimum-phase FIR is in the path.")
+        }
+        return linearPhase
+            ? loc("Parametric EQ — Linear-phase FIR is in the path.")
+            : loc("Parametric EQ — Minimum-phase IIR is in the path.")
+    }
+
     var sectionTitle: String {
-        if usesConvolution { return "EQ · Convolution" }
-        if usesGraphicEQ { return "EQ · Graphic" }
-        return "EQ · Parametric"
+        if usesConvolution { return loc("EQ · Convolution") }
+        if usesGraphicEQ { return loc("EQ · Graphic") }
+        return loc("EQ · Parametric")
     }
 
     var explainerToneKindCode: Int32 {
@@ -297,7 +316,7 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
         var probe = curve
         probe.trimDb = 0
         probe.on = true
-        let peak = DSPParametricEQ.peakMagnitude(
+        let peak = DSPToneResponse.peakMagnitude(
             probe,
             sampleRate: sampleRate,
             minHz: ToneHearing.minHz,
@@ -309,13 +328,46 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
 
     static func bypassLevelMatchDb(curve: DSPToneCurve, sampleRate: Double) -> Double {
         guard curve.on, curve.isShaping else { return 0 }
-        return DSPParametricEQ.peakMagnitude(
+        return DSPToneResponse.peakMagnitude(
             curve,
             sampleRate: sampleRate,
             minHz: ToneHearing.minHz,
             maxHz: ToneHearing.maxHz(sampleRate),
             count: 128
         ).db
+    }
+
+    func withQuantapToneSpec<R>(_ body: (UnsafePointer<QuantapToneSpec>) -> R) -> R {
+        let nodes = graphicNodes.map { QuantapDSPToneGraphicNode(hz: $0.hz, db: $0.db) }
+        let loadedIR: (sampleRate: Double, left: [Double], right: [Double]?)? = on
+            ? convolution.flatMap { DSPConvolutionStore.load(id: $0.id) }
+            : nil
+        let irLeft = loadedIR?.left ?? []
+        let irRight = loadedIR?.right ?? []
+        let irSampleRate = loadedIR?.sampleRate ?? 0
+        return bands.withUnsafeBufferPointer { bandBuf in
+            nodes.withUnsafeBufferPointer { nodeBuf in
+                irLeft.withUnsafeBufferPointer { leftBuf in
+                    irRight.withUnsafeBufferPointer { rightBuf in
+                        var spec = QuantapToneSpec(
+                            on: on ? 1 : 0,
+                            trimDb: trimDb,
+                            linearPhase: linearPhase ? 1 : 0,
+                            bands: bandBuf.baseAddress,
+                            bandCount: Int32(clamping: bandBuf.count),
+                            nodes: nodeBuf.baseAddress,
+                            nodeCount: Int32(clamping: nodeBuf.count),
+                            hasConvolution: usesConvolution ? 1 : 0,
+                            irSampleRate: irSampleRate,
+                            irLeft: leftBuf.baseAddress,
+                            irRight: irRight.count == irLeft.count && !irRight.isEmpty ? rightBuf.baseAddress : nil,
+                            irTapCount: Int32(clamping: irLeft.count)
+                        )
+                        return withUnsafePointer(to: &spec, body)
+                    }
+                }
+            }
+        }
     }
 }
 

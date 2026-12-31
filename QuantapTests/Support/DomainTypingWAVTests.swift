@@ -213,39 +213,14 @@ extension DomainTypingTests {
         #expect(decoded.dspMultiplierMode == .auto)
     }
 
-    @Test func hTTPMethodParseSafeReadAndPOST() {
+    @Test func hTTPMethodKnownCasesAndPOST() {
         #expect(HTTPMethod.knownCases == [.get, .head, .post])
-        #expect(HTTPMethod.parse("GET") == .get)
-        #expect(HTTPMethod.parse("get") == .get)
-        #expect(HTTPMethod.parse(" Get ") == .get)
-        #expect(HTTPMethod.parse("HEAD") == .head)
-        #expect(HTTPMethod.parse("head") == .head)
-        #expect(HTTPMethod.parse("POST") == .post)
-        #expect(HTTPMethod.parse("post") == .post)
-        #expect(HTTPMethod.parse("") == .other(""))
-        #expect(HTTPMethod.parse("  ") == .other("  "))
-        #expect(HTTPMethod.parse("PUT") == .other("PUT"))
-        #expect(HTTPMethod.parse(" put ") == .other("PUT"))
-        #expect(HTTPMethod.parse("PATCH") == .other("PATCH"))
-        #expect(HTTPMethod.parse("patch") == .other("PATCH"))
-        for method in HTTPMethod.knownCases {
-            #expect(HTTPMethod.parse(method.token) == method)
-        }
-        #expect(HTTPMethod.get.isSafeRead)
-        #expect(HTTPMethod.head.isSafeRead)
-        #expect(!(HTTPMethod.post.isSafeRead))
-        #expect(!(HTTPMethod.other("GET").isSafeRead))
-        #expect(!(HTTPMethod.other("HEAD").isSafeRead))
         #expect(HTTPMethod.post.isPost)
         #expect(!(HTTPMethod.get.isPost))
         #expect(!(HTTPMethod.head.isPost))
         #expect(!(HTTPMethod.other("POST").isPost))
         for method in HTTPMethod.knownCases {
-            #expect(method.isSafeRead == (method == .get || method == .head), "\(method)")
             #expect(method.isPost == (method == .post), "\(method)")
-            #expect(method.token.isEmpty == false, "\(method)")
         }
-        #expect(HTTPMethod.parse("\tget\n") == .get)
-        #expect(HTTPMethod.other("PUT").token == "PUT")
     }
 }

@@ -166,6 +166,30 @@ inline void packedSpectrumMul(
     work->imagp[0] = audioNyq * kernelNyq;
 }
 
+struct InterpolatorKernelBank {
+    std::vector<double> re;
+    std::vector<double> im;
+    /// Partitioned only: cache-line-aligned strip layout `[strip][phaseGroup][pair][p]` + DC/Nyquist table.
+    std::vector<double> packed;
+    std::vector<double> dcNyq;
+};
+
+struct InterpolatorApplyWorkspace {
+    std::vector<double> workRe;
+    std::vector<double> workIm;
+    std::vector<double> accRe;
+    std::vector<double> accIm;
+    std::vector<double> accDC;
+    std::vector<double> accNyq;
+    std::vector<double> xStrip;
+    std::vector<double> phaseOut;
+    std::vector<double> tempRe;
+    std::vector<double> tempIm;
+    DSPDoubleSplitComplex fftTemp{};
+    FFTSetupD fftSetup = nullptr;
+    bool ready = false;
+};
+
 /// Polyphase L-x float64 Accelerate interpolator: partitioned OLA for long filters, single-FFT OLS for short/golden.
 /// Not thread-safe per instance (L/R use separate objects).
 class InterpolatorDSP {
@@ -185,6 +209,10 @@ class InterpolatorDSP {
     void process(const double* inAudio, double* outAudio);
     /// One TAP-rate FFT, two polyphase kernels. `outB` may be null to skip.
     void processDual(const double* inAudio, double* outA, double* outB);
+    /// Split entry points for 4-lane parallel dual-kernel fanout (`quantap_fir_dual`).
+    void prepareInput(const double* inAudio);
+    void applyPrimary(double* outAudio);
+    void applySecondary(double* outAudio);
     /// Clear FDL / OLS history / OLA tails. Kernels stay loaded.
     void resetRuntime();
 
@@ -192,23 +220,22 @@ class InterpolatorDSP {
     int multiplier() const { return mL; }
 
   private:
-    struct KernelBank {
-        std::vector<double> re;
-        std::vector<double> im;
-        int tileSize = 0;
-    };
+    static constexpr int kStripBins = 16;
+    static constexpr int kStripPairs = kStripBins / 2;
+    using KernelBank = InterpolatorKernelBank;
+    using ApplyWorkspace = InterpolatorApplyWorkspace;
 
+    void initWorkspace(ApplyWorkspace& ws, FFTSetupD setup);
+    void ensureSecondaryWorkspace();
     void fftKernel(DSPDoubleSplitComplex kernel, const double* phaseTaps, int phaseCount);
-    void fft(DSPDoubleSplitComplex c, FFTDirection dir);
+    void fftWith(ApplyWorkspace& ws, DSPDoubleSplitComplex c, FFTDirection dir) const;
     std::shared_ptr<KernelBank> buildKernelBank(const double* taps, int count);
     void clearPartitionState();
     bool kernelGeometryMatches(const InterpolatorDSP& other) const;
-    void applyUnpartitioned(const KernelBank& bank, double* outAudio);
-    void processUnpartitioned(const double* inAudio, double* outAudio);
-    void processPartitioned(const double* inAudio, double* outAudio);
+    void applyUnpartitioned(const KernelBank& bank, ApplyWorkspace& ws, double* outAudio) const;
+    void fftInputUnpartitioned(const double* inAudio);
     void fftInputPartitioned(const double* inAudio);
-    void applyPartitioned(const KernelBank& bank, double* olaTail, double* outAudio);
-    void processUnpartitionedDual(const double* inAudio, double* outA, double* outB);
+    void applyPartitioned(const KernelBank& bank, ApplyWorkspace& ws, double* olaTail, double* outAudio) const;
 
     int mHighRateTaps;
     int mL;
@@ -217,35 +244,26 @@ class InterpolatorDSP {
     int mFFTSize;
     int mOverlap;
     int mParts;
-    int mTileSize;
     int mFdlHead;
     bool mPartitioned;
     vDSP_Length mLog2n;
     double mScaleFactor;
     FFTSetupD mFFTSetup;
+    FFTSetupD mFFTSetupB = nullptr;
 
     std::shared_ptr<const KernelBank> mKernelBank;
     std::shared_ptr<const KernelBank> mKernelBankB;
     std::vector<double> mInputRe;
     std::vector<double> mInputIm;
-    std::vector<double> mWorkRe;
-    std::vector<double> mWorkIm;
-    /// Partitioned only: `mL` phase accumulators + packed DC/Nyquist reals (`zvmul`/`zvma` treat bin 0 as one pair).
-    std::vector<double> mAccRe;
-    std::vector<double> mAccIm;
-    std::vector<double> mAccDC;
-    std::vector<double> mAccNyq;
     std::vector<double> mFdlRe;
     std::vector<double> mFdlIm;
     std::vector<double> mOlaTail;
     std::vector<double> mOlaTailB;
-    std::vector<double> mPhaseOut;
     std::vector<double> mHistory;
     std::vector<double> mTime;
     std::vector<double> mPhaseScratch;
-    std::vector<double> mTempRe;
-    std::vector<double> mTempIm;
-    DSPDoubleSplitComplex mFFTTemp{};
+    ApplyWorkspace mWsA;
+    ApplyWorkspace mWsB;
 };
 
 extern "C" InterpolatorDSP* quantap_interpolator_backing(void* wrapper);

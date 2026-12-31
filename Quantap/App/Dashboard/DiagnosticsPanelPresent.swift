@@ -74,8 +74,8 @@ extension DiagnosticsPanel {
         QuantapFilePanel.saveFile(
             name: session.diagnostics.bitExactExportWAVSuggestedName,
             allowedContentTypes: [.wav],
-            message: "Quantap walking-bit/PRBS at the current depth, stereo, and Source rate. Play from Music to test decode→Source. Not an RME Bit Test file. Full-scale 0 dBFS — amp or headphones off or very low.",
-            prompt: "Save",
+            message: loc("Quantap walking-bit/PRBS at the current depth, stereo, and Source rate. Play from Music to test decode→Source. Not an RME Bit Test file. Full-scale 0 dBFS — amp or headphones off or very low."),
+            prompt: loc("Save"),
             configure: { applyBitExactWAVDirectory($0) }
         ) { url in
             session.diagnostics.exportBitExactPatternWAV(to: url)
@@ -131,7 +131,7 @@ extension DiagnosticsPanel {
                         .frame(maxWidth: .infinity, minHeight: 48, maxHeight: 56, alignment: .topLeading)
                         .lineLimit(4)
                 }
-                .infoHover("Two sample rows in UI; full five rows in tap-probe.log", title: "PCM Trace")
+                .infoHover(loc("Two sample rows in UI; full five rows in tap-probe.log"), title: loc("PCM Trace"))
             }
         }
     }
@@ -201,9 +201,9 @@ private struct DiagnosticsLoggingSection: View {
                 .disabled(rawPath.isEmpty)
                 .infoHover(
                     rawPath.isEmpty
-                        ? "Append-only engine log file. Available once the first line is written."
-                        : "Reveal the unified engine log in Finder. Volume follows Setup → Logging.",
-                    title: "Engine log"
+                        ? loc("Append-only engine log file. Available once the first line is written.")
+                        : loc("Reveal the unified engine log in Finder. Volume follows Setup → Logging."),
+                    title: loc("Engine log")
                 )
                 Text(sizeText)
                     .font(.caption2.monospacedDigit())
@@ -344,7 +344,7 @@ struct DiagnosticsPipelineInspector: View {
             let isLib = session.inputSource == .localFiles
             let isDoP = isLib && session.localLibrary.isDoPActive
             VStack(alignment: .leading, spacing: 8) {
-                group(title: isLib ? "Source · Library" : "Source · Music Tap") {
+                group(title: isLib ? loc("Source · Library") : loc("Source · Music Tap")) {
                     if isLib {
                         libraryRows(isDoP: isDoP)
                     } else {
@@ -356,7 +356,7 @@ struct DiagnosticsPipelineInspector: View {
                     dspRows(isDoP: isDoP)
                 }
                 Divider()
-                group(title: "Buffers & Output") {
+                group(title: loc("Buffers & Output")) {
                     outputRows(isDoP: isDoP)
                 }
             }
@@ -393,53 +393,71 @@ struct DiagnosticsPipelineInspector: View {
         let track = session.localLibrary.currentTrack
         let codec = track?.info?.codec ?? "—"
         let srcFmt = session.inputFormat?.shortLabel ?? "—"
-        kv("Format", "\(codec) · \(srcFmt)")
+        kv(loc("Format"), "\(codec) · \(srcFmt)")
         if isDoP {
-            kv("Decode", "DoP 1.1 · \(StreamFormat.rateLabel(for: session.format.sampleRate)) carrier · Fixed 0 dBFS")
+            kv(
+                loc("Decode"),
+                loc("DoP 1.1 · \(StreamFormat.rateLabel(for: session.format.sampleRate)) carrier · Fixed 0 dBFS")
+            )
         } else if codec.uppercased().hasPrefix("DSD") {
-            kv("Decode", "DSD → PCM 32-bit · \(session.dsp.dsdPCMFilterPhase.shortLabel) · \(session.dsp.dsdPCMLowPass.shortLabel) · \(session.dsp.dsdPCMGain.shortLabel)")
+            kv(
+                loc("Decode"),
+                "DSD → PCM 32-bit · \(session.dsp.dsdPCMFilterPhase.shortLabel) · \(session.dsp.dsdPCMLowPass.shortLabel) · \(session.dsp.dsdPCMGain.shortLabel)"
+            )
         } else {
-            kv("Decode", "PCM direct")
+            kv(loc("Decode"), loc("PCM direct"))
         }
         let rgText = if isDoP {
-            "Off (DoP 1.1)"
+            loc("Off (DoP 1.1)")
         } else if !session.dsp.isUpsamplingEnabled {
-            "Off (DSP off)"
+            loc("Off (DSP off)")
         } else if let db = session.dsp.activeReplayGainDb {
-            String(format: "%@ %+.1f dB%@", session.dsp.replayGainMode.displayLabel, db, session.dsp.replayGainPreventClipping ? " · clip-safe" : "")
+            if session.dsp.replayGainPreventClipping {
+                loc("\(session.dsp.replayGainMode.displayLabel) \(String(format: "%+.1f", db)) dB · clip-safe")
+            } else {
+                String(format: "%@ %+.1f dB", session.dsp.replayGainMode.displayLabel, db)
+            }
         } else {
-            "\(session.dsp.replayGainMode.displayLabel) (no tags)"
+            loc("\(session.dsp.replayGainMode.displayLabel) (no tags)")
         }
-        kv("ReplayGain", rgText)
-        let next = session.localLibrary.preArmedNext.map { URL(fileURLWithPath: $0.path).lastPathComponent } ?? "None"
-        kv("Gapless next", next)
+        kv(loc("ReplayGain"), rgText)
+        let next = session.localLibrary.preArmedNext.map { URL(fileURLWithPath: $0.path).lastPathComponent } ?? loc("None")
+        kv(loc("Gapless next"), next)
     }
 
     @ViewBuilder
     private var musicRows: some View {
         let t = session.telemetry
         let cad = "\(Int(t.tapCadenceMeasuredHz.rounded())) / \(Int(t.tapCadenceExpectedHz.rounded())) Hz"
-        kv("Hunt", "\(session.gridHuntState) · \(t.tapHuntSweeps) sweep(s)", warn: t.tapCadenceLost)
-        kv("Cadence", cad, warn: t.tapCadenceLost)
-        kv("IOProc off-grid", "\(t.tapOffIoprocRun)/\(t.tapBudgetIoprocUsed)/\(t.tapIoprocBudget)")
+        let sweepText = t.tapHuntSweeps == 1
+            ? loc("1 sweep")
+            : loc("\(t.tapHuntSweeps) sweeps")
+        kv(loc("Hunt"), "\(session.gridHuntState) · \(sweepText)", warn: t.tapCadenceLost)
+        kv(loc("Cadence"), cad, warn: t.tapCadenceLost)
+        kv(loc("IOProc off-grid"), "\(t.tapOffIoprocRun)/\(t.tapBudgetIoprocUsed)/\(t.tapIoprocBudget)")
         let snap = session.music.lastMusicPlaybackSnapshot
-        let vol = snap?.soundVolume.map { "\($0)%" } ?? "unverified"
-        let eq = snap?.eqEnabled.map { $0 ? "on" : "off" } ?? "unverified"
-        kv("Music.app", "Vol \(vol) · EQ \(eq)", warn: !session.music.musicPlaybackConflicts.isEmpty)
+        let vol = snap?.soundVolume.map { "\($0)%" } ?? loc("unverified")
+        let eq = snap?.eqEnabled.map { $0 ? loc("on") : loc("off") } ?? loc("unverified")
+        kv("Music.app", loc("Vol \(vol) · EQ \(eq)"), warn: !session.music.musicPlaybackConflicts.isEmpty)
     }
 
     @ViewBuilder
     private func dspRows(isDoP: Bool) -> some View {
         if isDoP {
-            kv("State", "Bypassed (DoP 1.1 bit-exact)")
+            kv(loc("State"), loc("Bypassed (DoP 1.1 bit-exact)"))
         } else if !session.dsp.isUpsamplingEnabled {
-            kv("State", "Bypassed (Bit-Exact)")
+            kv(loc("State"), loc("Bypassed (Bit-Exact)"))
         } else {
             let h = session.telemetry.dspHealth
             kv(session.dsp.dspTone.shortBadge, peqSummaryText(h))
-            kv("Loudness", (session.dsp.dspLoudnessEnabled || h.loudnessActive) ? "On (4-band ISO 226:2023)" : "Off")
-            kv("Crossfeed", session.dsp.dspCrossfeed > 0 ? "On" : "Off")
-            kv("HPSS", session.dsp.dspHybridSplit == .hpss ? "MQT 75% overlap (stereo-linked)" : "Off")
+            kv(
+                loc("Loudness"),
+                (session.dsp.dspLoudnessEnabled || h.loudnessActive)
+                    ? loc("On (4-band ISO 226:2023)")
+                    : loc("Off")
+            )
+            kv(loc("Crossfeed"), session.dsp.dspCrossfeed > 0 ? loc("On") : loc("Off"))
+            kv("HPSS", session.dsp.dspHybridSplit == .hpss ? loc("MQT 75% overlap (stereo-linked)") : loc("Off"))
             let grDb = h.limitGain > 0 ? 20.0 * log10(Double(h.limitGain)) : 0.0
             let grPeakDb = h.limitGainPeak > 0 ? 20.0 * log10(Double(h.limitGainPeak)) : 0.0
             let tpInDb = h.limitTruePeakIn > 1e-6 ? String(format: "%.1f dBTP", 20.0 * log10(Double(h.limitTruePeakIn))) : "—"
@@ -448,18 +466,22 @@ struct DiagnosticsPipelineInspector: View {
                     ? "\(h.limitOversampling)× OS · \(StreamFormat.rateLabel(for: h.limitDetectionRate))"
                     : "\(h.limitOversampling)× OS")
                 : "—"
-            kv("Limiter", String(format: "%@ · in %@ · GR %.1f / pk %.1f dB", osLabel, tpInDb, grDb, grPeakDb), warn: grDb < -0.5)
+            kv(
+                loc("Limiter"),
+                String(format: "%@ · in %@ · GR %.1f / pk %.1f dB", osLabel, tpInDb, grDb, grPeakDb),
+                warn: grDb < -0.5
+            )
         }
     }
 
     private func peqSummaryText(_ h: DSPLoopHealth) -> String {
-        guard session.dsp.dspTone.on else { return "Off" }
+        guard session.dsp.dspTone.on else { return loc("Off") }
         let delayMs = h.peqDelaySamples > 0 && h.tapHz > 0
             ? String(format: " · %.1f ms", Double(h.peqDelaySamples) * 1_000.0 / h.tapHz)
             : ""
         let modeDetail = session.dsp.dspTone.usesConvolution
-            ? "Convolution IR"
-            : "\(session.dsp.dspTone.linearPhase ? "Linear" : "Min")-phase"
+            ? loc("Convolution IR")
+            : (session.dsp.dspTone.linearPhase ? loc("Linear-phase") : loc("Min-phase"))
         if let name = session.dsp.matchedDSPToneUserConfig?.name, !name.isEmpty {
             return "\(name) · \(modeDetail)\(delayMs)"
         }
@@ -470,15 +492,17 @@ struct DiagnosticsPipelineInspector: View {
     private func outputRows(isDoP: Bool) -> some View {
         let t = session.telemetry
         if t.bufferSeconds > 0 {
-            kv("Buffer ring", healthSecondsAsMillisecondsLabel(t.bufferSeconds))
+            kv(loc("Buffer ring"), healthSecondsAsMillisecondsLabel(t.bufferSeconds))
         }
         if session.showsHTTPOut {
-            kv("HTTP out", session.httpTxRateLabel)
+            kv(loc("HTTP out"), session.httpTxRateLabel)
         }
-        let clientKind = session.devices.dacHALClientKind.isInteger ? "Direct Int" : "Float32"
-        let volPath = isDoP ? "Fixed 0 dBFS (DoP)" : (session.volume.usesHardwareVolume ? "Hardware USB" : "Software")
+        let clientKind = session.devices.dacHALClientKind.isInteger ? loc("Direct Int") : "Float32"
+        let volPath = isDoP
+            ? loc("Fixed 0 dBFS (DoP)")
+            : (session.volume.usesHardwareVolume ? loc("Hardware USB") : loc("Software"))
         let sink = OutputSinkChrome.diagnosticsPathSink(facts: session.outputSinkFacts, dacExclusive: session.devices.dacExclusive) ?? "—"
-        kv("Sink", "\(sink) · \(clientKind)")
-        kv("Volume path", volPath)
+        kv(loc("Sink"), "\(sink) · \(clientKind)")
+        kv(loc("Volume path"), volPath)
     }
 }

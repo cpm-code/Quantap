@@ -354,6 +354,16 @@ void nudgeSlotForMusicVolumeForce(Slot* slot) {
     }
 }
 
+void nudgeSlotMain(Slot* slot) {
+    if (slot == nullptr) {
+        return;
+    }
+    quantap::support::UnfairLockGuard lock(gSlotTableMu);
+    if (slot->occupied && slot->control != nullptr) {
+        quantap_control_nudge_main(slot->control);
+    }
+}
+
 void unbindSlot(QuantapControl* control) {
     Slot* slot = nullptr;
     {
@@ -415,6 +425,7 @@ void testClearSlots() {
         resetSlotLocked(&slot);
     }
     resetPreClaimDSPStaging();
+    halResetTrackPreGain();
     halSetUpstreamSource(nullptr, UpstreamSource::kMusicTap);
 }
 

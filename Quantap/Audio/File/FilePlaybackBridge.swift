@@ -21,13 +21,13 @@ struct LocalAudioFileInfo: Equatable, Sendable {
 
     var unsupportedReason: String? {
         if channels < 1 || channels > 2 {
-            return "Unsupported channel count (\(channels)ch; max stereo)"
+            return loc("Unsupported channel count (\(channels)ch; max stereo)")
         }
         if sampleRate < 44_100 {
-            return "Unsupported sample rate (\(StreamFormat.rateLabel(for: sampleRate)); min 44.1 kHz)"
+            return loc("Unsupported sample rate (\(StreamFormat.rateLabel(for: sampleRate)); min 44.1 kHz)")
         }
         if ![16, 24, 32].contains(bitsPerSample) {
-            return "Unsupported bit depth (\(bitsPerSample)-bit)"
+            return loc("Unsupported bit depth (\(bitsPerSample)-bit)")
         }
         return nil
     }

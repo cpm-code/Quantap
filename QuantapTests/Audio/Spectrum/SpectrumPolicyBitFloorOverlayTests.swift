@@ -437,9 +437,6 @@ extension SpectrumPolicyTests {
         #expect(SpectrumLastStageView.resolve(dspLive: true, multiplier: 3) == .hpTPDF)
         #expect(SpectrumLastStageView.resolve(dspLive: true, multiplier: DSPLastStage.noiseShapeAtMultiplier) == .hpTPDFShaped)
         #expect(SpectrumLastStageView.resolve(dspLive: true, multiplier: 8) == .hpTPDFShaped)
-        #expect(!(SpectrumLastStageView.off.showsNoiseShaping))
-        #expect(!(SpectrumLastStageView.hpTPDF.showsNoiseShaping))
-        #expect(SpectrumLastStageView.hpTPDFShaped.showsNoiseShaping)
         for item in SpectrumLastStageView.allCases {
             #expect(!(item.pickerLabel.isEmpty))
             #expect(!(item.help.isEmpty))

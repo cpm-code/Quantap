@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 
 #pragma clang fp contract(off)
 
@@ -23,12 +22,7 @@ constexpr double kDeltaFloorDb = -24.0;
 constexpr double kDeltaCeilingDb = 24.0;
 /// Bit marks as painted on the card (round(exact, 2)).
 constexpr double kLevelDb16 = -96.33;
-constexpr double kLevelDb20 = -120.41;
 constexpr double kLevelDb24 = -144.49;
-constexpr double kGridReplaceHalfStepDb = 3.0;
-constexpr double kGutterMinLabelSpacingPt = 10.0;
-constexpr int kGutterLabelBudgetMax = 72;
-constexpr double kScaleMarks[] = {kLevelDb16, kLevelDb20, kLevelDb24};
 constexpr int kMinTraceBins = 5;
 
 bool finiteOrdered(double floor, double ceiling) {
@@ -37,10 +31,6 @@ bool finiteOrdered(double floor, double ceiling) {
 
 bool markShows(double mark, double floor, double ceiling) {
     return std::isfinite(mark) && finiteOrdered(floor, ceiling) && mark < ceiling;
-}
-
-bool markInRange(double mark, double floor, double ceiling) {
-    return markShows(mark, floor, ceiling) && mark >= floor;
 }
 
 double cardLevelDb(int bits) {
@@ -55,63 +45,10 @@ double markDbForCard(int gridBits, double floor, double ceiling) {
     return cardLevelDb(24);
 }
 
-void cardLabel(int gridBits, double floor, double ceiling, char* out, int cap) {
-    if (out == nullptr || cap <= 0) return;
-    const double mark = markDbForCard(gridBits, floor, ceiling);
-    if (std::fabs(mark - kLevelDb16) < 0.01) {
-        std::snprintf(out, static_cast<size_t>(cap), "16-bit");
-        return;
-    }
-    if (std::fabs(mark - kLevelDb24) < 0.01) {
-        std::snprintf(out, static_cast<size_t>(cap), "24-bit");
-        return;
-    }
-    const int raw = gridBits > 0 ? gridBits : 0;
-    const int bits = raw > 0 ? quantap_spectrum_source_out_clamped_bits(raw) : 24;
-    std::snprintf(out, static_cast<size_t>(cap), "%d-bit", bits);
-}
-
 bool paintMark(double mark, double floor, double ceiling, double* out) {
     if (!markShows(mark, floor, ceiling)) return false;
     if (out != nullptr) *out = mark < floor ? floor : mark;
     return true;
-}
-
-bool replacesMark(double db, double mark, double floor, double ceiling) {
-    double paint = 0.0;
-    if (!paintMark(mark, floor, ceiling, &paint) || !std::isfinite(db)) return false;
-    if (db == mark || db == paint) return true;
-    if (!markInRange(mark, floor, ceiling)) return false;
-    return std::fabs(db - mark) < kGridReplaceHalfStepDb;
-}
-
-bool gutterBitMajor(double levelDb, double floor, double ceiling) {
-    if (!std::isfinite(levelDb)) return false;
-    for (double mark : kScaleMarks) {
-        if (!markInRange(mark, floor, ceiling)) continue;
-        if (std::fabs(mark - levelDb) < 0.01) return true;
-    }
-    return false;
-}
-
-int visibleScaleBits(double floor, double ceiling, int* out, int cap) {
-    constexpr int kBits[] = {16, 20, 24};
-    int n = 0;
-    for (int i = 0; i < 3; ++i) {
-        if (!markInRange(kScaleMarks[i], floor, ceiling)) continue;
-        if (out != nullptr && n < cap) out[n] = kBits[i];
-        ++n;
-    }
-    return n;
-}
-
-bool replacesScaleMarks(double db, double floor, double ceiling) {
-    if (!std::isfinite(db) || !finiteOrdered(floor, ceiling)) return false;
-    for (double mark : kScaleMarks) {
-        if (!markInRange(mark, floor, ceiling)) continue;
-        if (db == mark || std::fabs(db - mark) < kGridReplaceHalfStepDb) return true;
-    }
-    return false;
 }
 
 bool shows(const QuantapSpectrumTraceSettings& s, uint32_t bit) { return (s.showBits & bit) != 0; }
@@ -305,91 +242,8 @@ double quantap_spectrum_bit_floor_fill_floor_db(double plotFloor, int gridBits, 
     return paint;
 }
 
-int quantap_spectrum_bit_floor_shows(double mark, double floor, double ceiling) {
-    return markShows(mark, floor, ceiling) ? 1 : 0;
-}
-
-int quantap_spectrum_bit_floor_shows_in_range(double mark, double floor, double ceiling) {
-    return markInRange(mark, floor, ceiling) ? 1 : 0;
-}
-
-double quantap_spectrum_bit_floor_mark_db(int gridBits, double floor, double ceiling) {
-    return markDbForCard(gridBits, floor, ceiling);
-}
-
 double quantap_spectrum_bit_floor_card_level_db(int bits) {
     return cardLevelDb(bits);
-}
-
-void quantap_spectrum_bit_floor_card_label(
-    int gridBits, double floor, double ceiling, char* out, int cap) {
-    cardLabel(gridBits, floor, ceiling, out, cap);
-}
-
-int quantap_spectrum_bit_floor_is_gutter_bit_major(double levelDb, double floor, double ceiling) {
-    return gutterBitMajor(levelDb, floor, ceiling) ? 1 : 0;
-}
-
-int quantap_spectrum_bit_floor_visible_scale_bits(double floor, double ceiling, int* out, int cap) {
-    return visibleScaleBits(floor, ceiling, out, cap);
-}
-
-int quantap_spectrum_bit_floor_shows_on_card(int gridBits, double floor, double ceiling) {
-    return markShows(markDbForCard(gridBits, floor, ceiling), floor, ceiling) ? 1 : 0;
-}
-
-int quantap_spectrum_bit_floor_paint_db(double mark, double floor, double ceiling, double* outDb) {
-    return paintMark(mark, floor, ceiling, outDb) ? 1 : 0;
-}
-
-int quantap_spectrum_bit_floor_paint_card_db(int gridBits, double floor, double ceiling, double* outDb) {
-    return paintMark(markDbForCard(gridBits, floor, ceiling), floor, ceiling, outDb) ? 1 : 0;
-}
-
-int quantap_spectrum_bit_floor_replaces_grid_line(double db, double mark, double floor, double ceiling) {
-    return replacesMark(db, mark, floor, ceiling) ? 1 : 0;
-}
-
-int quantap_spectrum_bit_floor_replaces_grid_line_for_scale_marks(double db, double floor, double ceiling) {
-    return replacesScaleMarks(db, floor, ceiling) ? 1 : 0;
-}
-
-int quantap_spectrum_bit_floor_replaces_grid_line_for_card(double db, int gridBits, double floor, double ceiling) {
-    const double mark = markDbForCard(gridBits, floor, ceiling);
-    if (replacesMark(db, mark, floor, ceiling)) return 1;
-    return replacesScaleMarks(db, floor, ceiling) ? 1 : 0;
-}
-
-int quantap_spectrum_bit_floor_paints_separate_reference_16(int gridBits, double floor, double ceiling) {
-    if (!markInRange(kLevelDb16, floor, ceiling)) return 0;
-    const double mark = markDbForCard(gridBits, floor, ceiling);
-    double paint = 0.0;
-    if (!markShows(mark, floor, ceiling) || !paintMark(mark, floor, ceiling, &paint)) return 1;
-    return std::fabs(paint - kLevelDb16) >= 0.01 ? 1 : 0;
-}
-
-double quantap_spectrum_bit_floor_gutter_axis_step_db(double floor, double ceiling, double plotHeight) {
-    if (!finiteOrdered(floor, ceiling) || !std::isfinite(plotHeight) || !(plotHeight > 0.0)) return 2.0;
-    const double span = ceiling - floor;
-    const double oneSpacing = plotHeight / std::max(span, 1.0);
-    const int labels = static_cast<int>(std::ceil(span)) + 1;
-    if (oneSpacing >= kGutterMinLabelSpacingPt && labels <= kGutterLabelBudgetMax) return 1.0;
-    return 2.0;
-}
-
-int quantap_spectrum_bit_floor_caption_toward_ceiling(double lineY, double plotMinY, double captionHeight) {
-    if (!std::isfinite(lineY) || !std::isfinite(plotMinY) || !std::isfinite(captionHeight) || !(captionHeight > 0.0)) {
-        return 0;
-    }
-    return lineY - captionHeight >= plotMinY ? 1 : 0;
-}
-
-double quantap_spectrum_bit_floor_caption_origin_y(
-    double lineY, double plotMinY, double captionHeight, double captionGap) {
-    if (quantap_spectrum_bit_floor_caption_toward_ceiling(lineY, plotMinY, captionHeight) != 0) {
-        return lineY - captionHeight;
-    }
-    return lineY + captionGap;
 }
 
 } // extern "C"

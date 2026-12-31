@@ -135,8 +135,7 @@ extension StreamSession {
         }
     }
 
-    /// Mute and Prepare were yielded off the control loop. Apply them here, where
-    /// `hostPipeRunOnMain` runs inline instead of `DispatchQueue.main.sync`.
+    /// Mute and Prepare yield off the control loop so they run inline on `@MainActor` with live facts.
     private func applyYieldedPipeModeStep(_ run: SessionExecutionRun, _ step: Int32) {
         withUnsafeMutablePointer(to: &run.shared.pointee.pipeModeSession) { session in
             quantap_pipe_mode_exec_apply_yielded_step(hostPipeCommitCtx(), session, step)
@@ -177,6 +176,7 @@ extension StreamSession {
         quantapBridgedCopyFixedCString(&session.reason, args.reason)
         run.shared.pointee.pipeModeSession = session
         run.shared.pointee.context.isStreaming = session.isStreaming
+        publishHostPipeOffMainFacts()
     }
 
     private func unbindSessionExecutionPipeMode(_ run: SessionExecutionRun) {
@@ -193,5 +193,6 @@ extension StreamSession {
     private func prepareSessionExecutionResume(_ run: SessionExecutionRun) {
         quantap_session_execution_run_shared_prepare_resume(run.shared, gridHuntParkEpoch, Task.isCancelled ? 1 : 0, "", "", "")
         refreshSessionExecutionHuntPackRunContext(&run.shared.pointee.context)
+        publishHostPipeOffMainFacts()
     }
 }

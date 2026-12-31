@@ -84,19 +84,6 @@ void expectWidth(double actual, double expected) {
     QUANTAP_NATIVE_EXPECT_NEAR_EPS(actual, expected, 0.001);
 }
 
-void testConstantsAndPriority() {
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_hop_card_slice_width(), 36.0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_hop_card_min_expanded_width(), 236.0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_hop_card_outer_spacing(), 12.0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_hop_card_group_spacing(), 8.0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_hop_card_overflow_priority(quantapHopCardSlotHTTPRx), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_hop_card_overflow_priority(quantapHopCardSlotHTTPTx), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_hop_card_overflow_priority(quantapHopCardSlotDSP), 2);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_hop_card_overflow_priority(quantapHopCardSlotTap), 3);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_hop_card_overflow_priority(quantapHopCardSlotDAC), 4);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_hop_card_overflow_priority(quantapHopCardSlotMusic), 5);
-}
-
 void testGroupWeight() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_hop_card_group_weight(0, 0), 1.0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_hop_card_group_weight(3, 3), 0.0);
@@ -227,7 +214,6 @@ void testHiddenDSPLeavesRowSoSourceFitsAt640() {
 } // namespace
 
 QUANTAP_NATIVE_TEST_VOID(HopCardOverflowBridgePolicyTests) {
-    testConstantsAndPriority();
     testGroupWeight();
     testColumnWidthsMatchesSwiftCases();
     testNoWidthOrNoPresentHidesNothing();

@@ -9,6 +9,7 @@ QUANTAP_C_BRIDGE_BEGIN
 typedef struct QuantapSyntheticTapFeed QuantapSyntheticTapFeed;
 typedef struct QuantapTapPath QuantapTapPath;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 QuantapSyntheticTapFeed* _Nullable quantap_synthetic_tap_feed_create(int32_t maxLoopFrames, int32_t maxCallbackFrames);
 void quantap_synthetic_tap_feed_destroy(QuantapSyntheticTapFeed* _Nullable feed);
 void quantap_synthetic_tap_feed_stop(QuantapSyntheticTapFeed* _Nullable feed);
@@ -35,6 +36,7 @@ int32_t quantap_synthetic_tap_feed_step_manual(QuantapSyntheticTapFeed* _Nullabl
 
 /// Total frames pushed since the last `start`.
 uint64_t quantap_synthetic_tap_feed_frames_pushed(const QuantapSyntheticTapFeed* _Nullable feed);
+#endif
 
 #ifdef __cplusplus
 uint64_t synthFeedNextDeadline(uint64_t deadline, uint64_t now, uint64_t period);

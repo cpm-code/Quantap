@@ -54,6 +54,7 @@ int quantap_play_path_hold_count(void);
 void quantap_play_path_hold_count_reset(void);
 
 void quantap_play_path_publish_hunt_sensors(void);
+void quantap_play_path_nudge_main(void);
 #endif
 int quantap_play_path_copy(QuantapSessionExecutionPlayBindings* _Nullable out);
 

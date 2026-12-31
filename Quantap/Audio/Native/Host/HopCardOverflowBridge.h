@@ -16,18 +16,7 @@ typedef enum QuantapHopCardSlot {
     quantapHopCardSlotCount = 6
 } QuantapHopCardSlot;
 
-#if defined(__cplusplus) || !defined(__OBJC__)
-double quantap_hop_card_slice_width(void);
-double quantap_hop_card_min_expanded_width(void);
-double quantap_hop_card_outer_spacing(void);
-double quantap_hop_card_group_spacing(void);
-#endif
 double quantap_hop_card_group_weight(int shown, int collapsed);
-
-#if defined(__cplusplus) || !defined(__OBJC__)
-/// Hide-first order: HTTP Rx, HTTP Tx, DSP, Tap, DAC, Music. Lower is hidden first.
-int quantap_hop_card_overflow_priority(int slot);
-#endif
 
 /// Same split as `StageCardRowLayout.columnWidths`; returns 0 if count is 0 or pointers missing.
 int quantap_stage_card_row_column_widths(

@@ -171,8 +171,7 @@ int32_t quantap_pipe_mode_exec_run_segment(
             status = quantapSessionExecRunNeedsEffect;
             break;
         }
-        // Production defers Decide. Mute and Prepare take the same yield so the
-        // control thread does not DispatchQueue.main.sync inside the segment.
+        // Production defers Decide; Mute and Prepare yield too so they run inline on MainActor with live facts.
         if (effect != nullptr && session->deferPlanApply != 0 &&
             (step == quantapPipeModeExecStepMute || step == quantapPipeModeExecStepPrepareOn ||
              step == quantapPipeModeExecStepPrepareOff)) {

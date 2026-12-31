@@ -151,11 +151,6 @@ typedef struct QuantapDSPRemoteRendererMenu {
     int32_t modeCode;
 } QuantapDSPRemoteRendererMenu;
 
-int32_t quantap_dsp_remote_renderer_menu_parse(
-    const char* _Nullable tag, QuantapDSPRemoteRendererMenu* _Nullable out);
-void quantap_dsp_remote_renderer_menu_tag(
-    int32_t isOff, int32_t mode, char* _Nullable out, int cap);
-
 enum {
     quantapDSPExplainerStoryMake = 0,
     quantapDSPExplainerStoryHold = 1,

@@ -7,61 +7,6 @@
 
 namespace {
 
-void testMixSwitch() {
-    struct Row {
-        int c, p, pipe, clk, live, render, silent, expect;
-    };
-    static constexpr Row kSwitchRows[] = {
-        {0, 1, 1, 1, 1, 1, 0, quantapMixSwitchHoldMuted},
-        {1, 0, 1, 1, 1, 1, 0, quantapMixSwitchHoldMuted},
-        {1, 1, 1, 1, 1, 1, 0, quantapMixSwitchKeepPlaying},
-        {1, 1, 1, 1, 1, 1, 1, quantapMixSwitchRestoreLevel},
-        {1, 1, 1, 1, 1, 0, 0, quantapMixSwitchRestampOutput},
-        {1, 1, 0, 1, 1, 1, 0, quantapMixSwitchRestampOutput},
-        {1, 1, 1, 0, 1, 1, 0, quantapMixSwitchRestampOutput},
-        {1, 1, 1, 1, 0, 1, 0, quantapMixSwitchRestampOutput},
-    };
-    for (const auto& r : kSwitchRows) {
-        QUANTAP_NATIVE_EXPECT_EQ(
-            quantap_mix_switch_playback_action(r.c, r.p, r.pipe, r.clk, r.live, r.render, r.silent),
-            r.expect);
-    }
-}
-
-void testMixClockLocalDACFact() {
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_mix_clock_local_dac_fact(quantapMixSwitchKeepPlaying, 0),
-        quantapMixClockLocalDACFactKeep);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_mix_clock_local_dac_fact(quantapMixSwitchRestoreLevel, 0),
-        quantapMixClockLocalDACFactLevel);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_mix_clock_local_dac_fact(quantapMixSwitchRestampOutput, 0),
-        quantapMixClockLocalDACFactRestamp);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_clock_local_dac_fact(quantapMixSwitchHoldMuted, 0), quantapMixClockLocalDACFactHold);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_mix_clock_local_dac_fact(quantapMixSwitchKeepPlaying, 1),
-        quantapMixClockLocalDACFactSkip);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_clock_local_dac_fact(quantapMixSwitchHoldMuted, 1), quantapMixClockLocalDACFactSkip);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_mix_clock_local_dac_fact(99, 0), quantapMixClockLocalDACFactHold);
-}
-
-void testLocalDACStop() {
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_local_dac_stop_action(quantapLocalDACStopSOAPStop), quantapLocalDACStopIOKeepHog);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_local_dac_stop_action(quantapLocalDACStopSessionStopLocalDAC),
-        quantapLocalDACStopIOKeepHog);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_local_dac_stop_action(quantapLocalDACStopSessionStopRemoteRenderer),
-        quantapLocalDACStopReleaseAndDispose);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_local_dac_stop_action(quantapLocalDACStopLoopbackReclock),
-        quantapLocalDACStopReleaseAndDispose);
-    QUANTAP_NATIVE_EXPECT_EQ(
-        quantap_local_dac_stop_action(quantapLocalDACStopServerShutdown),
-        quantapLocalDACStopReleaseAndDispose);
-}
-
 void testDSPEndpointReconcile() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_endpoint_reconcile_action(1, 1, 0, 0, 0, 0, 1, 0), quantapDSPEndpointKeep);
     QUANTAP_NATIVE_EXPECT_EQ(
@@ -256,9 +201,6 @@ int runMixPlaybackBridgePolicyTestsMore();
 
 QUANTAP_NATIVE_TEST(MixPlaybackBridgePolicyTests) {
     const int start = quantap::native_test::failureCount();
-    testMixSwitch();
-    testMixClockLocalDACFact();
-    testLocalDACStop();
     testDSPEndpointReconcile();
     testEgressClockReason();
     testLocalDACRetarget();

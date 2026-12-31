@@ -6,9 +6,7 @@
 
 QUANTAP_C_BRIDGE_BEGIN
 
-double quantap_live_meter_max_frame_hertz(void);
 float quantap_live_meter_silence(void);
-float quantap_live_meter_presentation_quantum(void);
 /// `choice` 0 follows the screen up to 120. 30, 60, and 120 are fixed rates.
 float quantap_live_meter_preferred_frame_hertz(int32_t screenMaximum, int32_t choice);
 int32_t quantap_live_meter_is_audible(float level);

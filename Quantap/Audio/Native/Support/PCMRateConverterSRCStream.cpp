@@ -2,6 +2,7 @@
 #include "PCMRateConverterInternal.hpp"
 #include <memory>
 #include "AudioDeadlineShared.h"
+#include "QuantapStereoConvert.hpp"
 #include <Accelerate/Accelerate.h>
 #include <arm_neon.h>
 
@@ -49,8 +50,7 @@ int quantap_src_stream_process(
     double* l = stream->historyL.data();
     double* r = stream->historyR.data();
     const double* t = table->table.data();
-    vDSP_vspdp(interleaved, 2, l + stream->held, 1, (vDSP_Length)n);
-    vDSP_vspdp(interleaved + 1, 2, r + stream->held, 1, (vDSP_Length)n);
+    quantap::stereo::deinterleaveFloatToPlanarDoubleNeon(interleaved, l + stream->held, r + stream->held, n);
     stream->held += n;
     int last = stream->held - 1;
     while (produced < maxOut) {

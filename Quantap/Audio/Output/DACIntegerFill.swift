@@ -218,12 +218,4 @@ extension QuantapDACDeviceGrid {
         quantap_dac_device_grid(Int32(layout.containerBytes), Int32(layout.bits), layout.alignedHigh ? 1 : 0, &bits, &shift)
         return DACDeviceGrid(bits: Int(bits), placementShift: Int(shift))
     }
-
-    var maxValue: Double {
-        quantap_dac_device_grid_max_value(Int32(bits))
-    }
-
-    var minValue: Double {
-        quantap_dac_device_grid_min_value(Int32(bits))
-    }
 }

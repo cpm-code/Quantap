@@ -177,9 +177,119 @@ inline void storeFromLJ(uint8_t* p, int32_t lj, const WordGrid& grid, HPTPDF* di
     storeBytes(p, static_cast<int32_t>(static_cast<uint32_t>(native) << grid.shift), grid.bytes);
 }
 
+template <int Shift>
+inline int64x2_t roundLJHalfAwayPair(int64x2_t v) QUANTAP_RT {
+    constexpr int64_t half = int64_t{1} << (Shift - 1);
+    constexpr int64_t hi = (int64_t{1} << (31 - Shift)) - 1;
+    constexpr int64_t lo = -(int64_t{1} << (31 - Shift));
+    const uint64x2_t neg = vcltq_s64(v, vdupq_n_s64(0));
+    const int64x2_t halfv = vdupq_n_s64(half);
+    const int64x2_t adj = vbslq_s64(neg, vsubq_s64(v, halfv), vaddq_s64(v, halfv));
+    const int64x2_t mag = vshrq_n_s64(vabsq_s64(adj), Shift);
+    const int64x2_t rounded = vbslq_s64(neg, vnegq_s64(mag), mag);
+    const int64x2_t top = vdupq_n_s64(hi);
+    const int64x2_t bot = vdupq_n_s64(lo);
+    const int64x2_t capped = vbslq_s64(vcgtq_s64(rounded, top), top, rounded);
+    return vbslq_s64(vcltq_s64(capped, bot), bot, capped);
+}
+
+template <int Bits>
+inline int32x4_t roundLJx4(int32x4_t lj) QUANTAP_RT {
+    constexpr int shift = 32 - Bits;
+    const int64x2_t lo = roundLJHalfAwayPair<shift>(vmovl_s32(vget_low_s32(lj)));
+    const int64x2_t hi = roundLJHalfAwayPair<shift>(vmovl_high_s32(lj));
+    return vcombine_s32(vqmovn_s64(lo), vqmovn_s64(hi));
+}
+
+/// Loads exactly 12 bytes into lanes 0..11 with no over-read and no stack bounce.
+inline uint8x16_t loadBytes12(const uint8_t* src) QUANTAP_RT {
+    uint32_t hi4 = 0;
+    std::memcpy(&hi4, src + 8, 4);
+    return vcombine_u8(vld1_u8(src), vreinterpret_u8_u32(vdup_n_u32(hi4)));
+}
+
+/// Stores lanes 0..11 (exactly 12 bytes) with no over-write and no stack bounce.
+inline void storeBytes12(uint8_t* dst, uint8x16_t v) QUANTAP_RT {
+    vst1_u8(dst, vget_low_u8(v));
+    const uint32_t hi4 = vgetq_lane_u32(vreinterpretq_u32_u8(v), 2);
+    std::memcpy(dst + 8, &hi4, 4);
+}
+
 inline void repackBlock(const uint8_t* src, int inBytes, uint8_t* dst, const WordGrid& grid, int count) QUANTAP_RT {
+    if (src == nullptr || dst == nullptr || count <= 0 || inBytes <= 0 || grid.bytes <= 0) {
+        return;
+    }
+    const bool alignedNoShift = (grid.shift == 0 && grid.bits == grid.bytes * 8);
+    if (alignedNoShift && inBytes == grid.bytes) {
+        std::memmove(dst, src, static_cast<size_t>(count) * static_cast<size_t>(inBytes));
+        return;
+    }
+    const size_t inSpan = static_cast<size_t>(count) * static_cast<size_t>(inBytes);
+    const size_t outSpan = static_cast<size_t>(count) * static_cast<size_t>(grid.bytes);
+    const bool srcOverlapsDst = (dst >= src && dst < src + inSpan);
+    const bool anyOverlap = (dst < src + inSpan) && (src < dst + outSpan);
+    const bool canNeon = (!anyOverlap || (dst == src && grid.bytes <= inBytes)) &&
+                         (inBytes == 2 || inBytes == 3 || inBytes == 4) &&
+                         (grid.bytes == 2 || grid.bytes == 3 || grid.bytes == 4) &&
+                         (grid.bits == 16 || grid.bits == 24 || grid.bits == 32);
+    if (canNeon) {
+        alignas(16) constexpr uint8_t kLoad24Idx[16] = {
+            0xFF, 0, 1, 2, 0xFF, 3, 4, 5, 0xFF, 6, 7, 8, 0xFF, 9, 10, 11};
+        alignas(16) constexpr uint8_t kPack24Idx[16] = {
+            0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 0, 0, 0, 0};
+        const uint8x16_t vLoad24 = vld1q_u8(kLoad24Idx);
+        const uint8x16_t vPack24 = vld1q_u8(kPack24Idx);
+        const int shift = grid.shift;
+        int i = 0;
+        for (; i + 4 <= count; i += 4) {
+            const uint8_t* sp = src + static_cast<size_t>(i) * static_cast<size_t>(inBytes);
+            int32x4_t lj;
+            if (inBytes == 2) {
+                const int16x4_t s16 = vreinterpret_s16_u8(vld1_u8(sp));
+                lj = vshlq_n_s32(vmovl_s16(s16), 16);
+            } else if (inBytes == 3) {
+                const uint8x16_t b = loadBytes12(sp);
+                lj = vreinterpretq_s32_u8(vqtbl1q_u8(b, vLoad24));
+            } else {
+                lj = vreinterpretq_s32_u8(vld1q_u8(sp));
+            }
+            int32x4_t q;
+            if (grid.bits == 16) {
+                q = roundLJx4<16>(lj);
+            } else if (grid.bits == 24) {
+                q = roundLJx4<24>(lj);
+            } else {
+                q = lj;
+            }
+            const uint32x4_t shifted = vshlq_u32(vreinterpretq_u32_s32(q), vdupq_n_s32(shift));
+            uint8_t* dp = dst + static_cast<size_t>(i) * static_cast<size_t>(grid.bytes);
+            if (grid.bytes == 2) {
+                vst1_u8(dp, vreinterpret_u8_s16(vmovn_s32(vreinterpretq_s32_u32(shifted))));
+            } else if (grid.bytes == 3) {
+                storeBytes12(dp, vqtbl1q_u8(vreinterpretq_u8_u32(shifted), vPack24));
+            } else {
+                vst1q_u8(dp, vreinterpretq_u8_u32(shifted));
+            }
+        }
+        for (; i < count; ++i) {
+            storeFromLJ(dst + static_cast<size_t>(i) * static_cast<size_t>(grid.bytes),
+                        loadLJ(src + static_cast<size_t>(i) * static_cast<size_t>(inBytes), inBytes),
+                        grid, nullptr, 0);
+        }
+        return;
+    }
+    if (srcOverlapsDst && grid.bytes > inBytes) {
+        for (int i = count - 1; i >= 0; --i) {
+            storeFromLJ(dst + static_cast<size_t>(i) * static_cast<size_t>(grid.bytes),
+                        loadLJ(src + static_cast<size_t>(i) * static_cast<size_t>(inBytes), inBytes),
+                        grid, nullptr, 0);
+        }
+        return;
+    }
     for (int i = 0; i < count; ++i) {
-        storeFromLJ(dst + (size_t)i * (size_t)grid.bytes, loadLJ(src + (size_t)i * (size_t)inBytes, inBytes), grid, nullptr, 0);
+        storeFromLJ(dst + static_cast<size_t>(i) * static_cast<size_t>(grid.bytes),
+                    loadLJ(src + static_cast<size_t>(i) * static_cast<size_t>(inBytes), inBytes),
+                    grid, nullptr, 0);
     }
 }
 
@@ -231,9 +341,7 @@ inline void swapSampleEndianness(uint8_t* data, size_t len, int bytesPerSample) 
         size_t off = 0;
         for (; off + 16 <= len; off += 12) {
             const uint8x16_t swapped = vqtbl1q_u8(vld1q_u8(data + off), idx);
-            alignas(16) uint8_t tmp[16];
-            vst1q_u8(tmp, swapped);
-            std::memcpy(data + off, tmp, 12);
+            storeBytes12(data + off, swapped);
         }
         for (; off + 2 < len; off += 3) {
             const uint8_t t = data[off];
@@ -254,44 +362,6 @@ inline void swapSampleEndianness(uint8_t* data, size_t len, int bytesPerSample) 
             data[off + 2] = t1;
         }
     }
-}
-
-template <int Shift>
-inline int64x2_t roundLJHalfAwayPair(int64x2_t v) QUANTAP_RT {
-    constexpr int64_t half = int64_t{1} << (Shift - 1);
-    constexpr int64_t hi = (int64_t{1} << (31 - Shift)) - 1;
-    constexpr int64_t lo = -(int64_t{1} << (31 - Shift));
-    const uint64x2_t neg = vcltq_s64(v, vdupq_n_s64(0));
-    const int64x2_t halfv = vdupq_n_s64(half);
-    const int64x2_t adj = vbslq_s64(neg, vsubq_s64(v, halfv), vaddq_s64(v, halfv));
-    const int64x2_t mag = vshrq_n_s64(vabsq_s64(adj), Shift);
-    const int64x2_t rounded = vbslq_s64(neg, vnegq_s64(mag), mag);
-    const int64x2_t top = vdupq_n_s64(hi);
-    const int64x2_t bot = vdupq_n_s64(lo);
-    const int64x2_t capped = vbslq_s64(vcgtq_s64(rounded, top), top, rounded);
-    return vbslq_s64(vcltq_s64(capped, bot), bot, capped);
-}
-
-template <int Bits>
-inline int32x4_t roundLJx4(int32x4_t lj) QUANTAP_RT {
-    constexpr int shift = 32 - Bits;
-    const int64x2_t lo = roundLJHalfAwayPair<shift>(vmovl_s32(vget_low_s32(lj)));
-    const int64x2_t hi = roundLJHalfAwayPair<shift>(vmovl_high_s32(lj));
-    return vcombine_s32(vqmovn_s64(lo), vqmovn_s64(hi));
-}
-
-/// Loads exactly 12 bytes into lanes 0..11 with no over-read and no stack bounce.
-inline uint8x16_t loadBytes12(const uint8_t* src) QUANTAP_RT {
-    uint32_t hi4 = 0;
-    std::memcpy(&hi4, src + 8, 4);
-    return vcombine_u8(vld1_u8(src), vreinterpret_u8_u32(vdup_n_u32(hi4)));
-}
-
-/// Stores lanes 0..11 (exactly 12 bytes) with no over-write and no stack bounce.
-inline void storeBytes12(uint8_t* dst, uint8x16_t v) QUANTAP_RT {
-    vst1_u8(dst, vget_low_u8(v));
-    const uint32_t hi4 = vgetq_lane_u32(vreinterpretq_u32_u8(v), 2);
-    std::memcpy(dst + 8, &hi4, 4);
 }
 
 /// Unsigned 16-bit magnitude peak accumulator (INT16_MIN wraps to 0x8000 = 32768u under vabsq_s16).

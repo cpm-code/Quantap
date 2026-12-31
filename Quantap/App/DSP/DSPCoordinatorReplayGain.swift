@@ -27,6 +27,43 @@ extension StreamSession {
         applyingActiveReplayGain(to: dsp.dspTone)
     }
 
+    func resolvedTrackPreGainDb(
+        tags: ReplayGainTags?,
+        adjacentSameAlbum: Bool,
+        isDecimatedDSD: Bool
+    ) -> Double? {
+        guard dsp.isUpsamplingEnabled, playbackEngine.supportsReplayGain else { return nil }
+        let rg = ReplayGainMath.effectiveGainDb(
+            mode: dsp.replayGainMode,
+            preventClipping: dsp.replayGainPreventClipping,
+            shuffleEnabled: localLibrary.shuffleEnabled,
+            adjacentSameAlbum: adjacentSameAlbum,
+            tags: tags
+        ) ?? 0
+        let dsdBoost = isDecimatedDSD ? Double(dsp.dsdPCMGain.rawValue) : 0
+        let total = rg + dsdBoost
+        guard total.isFinite, abs(total) >= 0.05 else { return nil }
+        return total
+    }
+
+    func stageSourceToSinkTrackPreGain(nextOverride: (hasNext: Bool, nextDb: Double?)? = nil) {
+        guard !isPreview else { return }
+        let activeDb = activeTrackPreGainDb ?? 0
+        let hasNext: Bool
+        let nextDb: Double
+        if let nextOverride {
+            hasNext = nextOverride.hasNext
+            nextDb = nextOverride.nextDb ?? 0
+        } else if let armed = localLibrary.preArmedNext {
+            hasNext = true
+            nextDb = armed.preGainDb ?? 0
+        } else {
+            hasNext = false
+            nextDb = 0
+        }
+        output.stageSourceToSinkTrackPreGain(activeDb: activeDb, hasNext: hasNext, nextDb: nextDb)
+    }
+
     func setReplayGainMode(_ mode: ReplayGainMode) {
         guard dsp.replayGainMode != mode else { return }
         dsp.setReplayGainMode(mode)
@@ -34,6 +71,7 @@ extension StreamSession {
             AppSettingsStore.defaults.set(mode.rawValue, forKey: StreamSession.replayGainModeKey)
         }
         syncReplayGainForActiveTrack()
+        localLibrary.syncPreArmedNext()
     }
 
     func setReplayGainPreventClipping(_ on: Bool) {
@@ -43,6 +81,7 @@ extension StreamSession {
             AppSettingsStore.defaults.set(on, forKey: StreamSession.replayGainPreventClippingKey)
         }
         syncReplayGainForActiveTrack()
+        localLibrary.syncPreArmedNext()
     }
 
     func setDSDPCMLowPass(_ value: DSDPCMLowPass) {
@@ -63,6 +102,7 @@ extension StreamSession {
         }
         log(.format, "DSD → PCM gain: \(value.displayLabel)")
         syncReplayGainForActiveTrack()
+        localLibrary.syncPreArmedNext()
         localLibrary.reconfigureActivePlaybackIfNeeded()
     }
 
@@ -114,6 +154,7 @@ extension StreamSession {
         guard rgChanged || dsdChanged else { return }
         dsp.setActiveReplayGainDb(next)
         dsp.setActiveDSDDSPBoostDb(nextDSDBoost)
+        stageSourceToSinkTrackPreGain()
         if dsp.isUpsamplingEnabled {
             applyDSPABSlots(restageCompareTone: true)
         } else {

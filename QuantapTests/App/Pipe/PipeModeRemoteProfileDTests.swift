@@ -78,10 +78,6 @@ extension PipeModeTests {
             ) == h.expect, "\(h.label)")
         }
         #expect(DSPIntentTruth.captureIsDownstreamMirror)
-        #expect(DSPIntentTruth.readyMirrorsMatch(sessionOn: false, pipeMode: .mixReady))
-        #expect(DSPIntentTruth.readyMirrorsMatch(sessionOn: true, pipeMode: .mixTimesLReady))
-        #expect(!(DSPIntentTruth.readyMirrorsMatch(sessionOn: true, pipeMode: .mixReady)))
-        #expect(DSPIntentTruth.readyMirrorsMatch(sessionOn: false, pipeMode: .transitioningOff), "transitioning is not a Ready mirror check failure")
     }
 
     @Test func dSPPipeGenerationAbortGate() {

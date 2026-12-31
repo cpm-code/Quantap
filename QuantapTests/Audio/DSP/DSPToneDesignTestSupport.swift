@@ -1,4 +1,5 @@
 import Foundation
+@testable import Quantap
 
 typealias DSPToneSOS = QuantapToneSOSCoeff
 
@@ -10,18 +11,7 @@ extension QuantapToneSOSCoeff: @retroactive Equatable {
     static let identity = DSPToneSOS(b0: 1, b1: 0, b2: 0, a1: 0, a2: 0)
 
     static func kindCode(_ kind: DSPToneKind) -> Int32 {
-        switch kind {
-        case .peak: 0
-        case .lowShelf: 1
-        case .highShelf: 2
-        case .lowCut: 3
-        case .highCut: 4
-        case .notch: 5
-        case .bandPass: 6
-        case .bandStop: 7
-        @unknown default:
-            0
-        }
+        Int32(kind.rawValue)
     }
 
     static func make(band: DSPToneBand, sampleRate: Double) -> DSPToneSOS? {
@@ -86,7 +76,6 @@ extension QuantapToneSOSCoeff: @retroactive Equatable {
 }
 
 enum DSPToneGraphicKernel {
-    /// 44.1 / 48 kHz length.
     static var tapCount: Int {
         Int(quantap_tone_graphic_tap_count())
     }
@@ -275,7 +264,6 @@ struct DSPToneDesign: Sendable {
         }
     }
 
-    /// Evaluates combined magnitude in dB (using the left IR channel for stereo convolution).
     func magnitudeDb(atHz frequency: Double) -> Double {
         withMagnitudeInputs { ir, irCount, h, d, nodeCount, coeffs, sectionCount in
             quantap_tone_design_magnitude_db(
@@ -325,68 +313,4 @@ enum DSPToneGraphicEngine: CaseIterable, Sendable {
     case timeDomain
 
     static let live = DSPToneGraphicEngine.fft
-}
-
-extension DSPToneDesign {
-    func magnitudeTrace(minHz: Double, maxHz: Double, count: Int) -> [(hz: Double, db: Double)] {
-        let steps = max(count, 2)
-        let points = steps + 1
-        var hzOut = [Double](repeating: 0, count: points)
-        var dbOut = [Double](repeating: 0, count: points)
-        let written = withMagnitudeInputs { ir, irCount, h, d, nodeCount, coeffs, sectionCount in
-            hzOut.withUnsafeMutableBufferPointer { hzBuf in
-                dbOut.withUnsafeMutableBufferPointer { dbBuf in
-                    quantap_tone_magnitude_trace(
-                        bypass ? 1 : 0,
-                        curve.usesConvolution ? 1 : 0,
-                        curve.usesGraphicEQ ? 1 : 0,
-                        sampleRate,
-                        trimGain,
-                        ir,
-                        irCount,
-                        h,
-                        d,
-                        nodeCount,
-                        coeffs,
-                        sectionCount,
-                        minHz,
-                        maxHz,
-                        Int32(count),
-                        hzBuf.baseAddress,
-                        dbBuf.baseAddress,
-                        Int32(points)
-                    )
-                }
-            }
-        }
-        let take = max(Int(written), 0)
-        return (0..<take).map { (hzOut[$0], dbOut[$0]) }
-    }
-
-    func peakMagnitude(minHz: Double, maxHz: Double, count: Int) -> (hz: Double, db: Double) {
-        var hz = 0.0
-        var db = 0.0
-        withMagnitudeInputs { ir, irCount, h, d, nodeCount, coeffs, sectionCount in
-            quantap_tone_magnitude_peak(
-                bypass ? 1 : 0,
-                curve.usesConvolution ? 1 : 0,
-                curve.usesGraphicEQ ? 1 : 0,
-                sampleRate,
-                trimGain,
-                ir,
-                irCount,
-                h,
-                d,
-                nodeCount,
-                coeffs,
-                sectionCount,
-                minHz,
-                maxHz,
-                Int32(count),
-                &hz,
-                &db
-            )
-        }
-        return (hz, db)
-    }
 }

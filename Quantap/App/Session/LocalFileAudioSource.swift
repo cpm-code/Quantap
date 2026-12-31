@@ -44,9 +44,9 @@ final class LocalFileAudioSource: AudioSource {
 
     var idleStatusLine: String {
         if let track = engine?.session?.localLibrary.currentTrack {
-            return "Library — \(track.displayTitle)"
+            return loc("Library — \(track.displayTitle)")
         }
-        return "Open Library (⌘L)"
+        return loc("Open Library (⌘L)")
     }
 
     var usesDirectSourceCard: Bool {
@@ -92,9 +92,9 @@ final class LocalFileAudioSource: AudioSource {
             if track.info != nil {
                 session.localLibrary.refreshIdlePipeFormatChrome()
             }
-            session.captureModel.status = "Library — \(title)"
+            session.captureModel.status = loc("Library — \(title)")
         } else {
-            session.captureModel.status = "Open Library (⌘L)"
+            session.captureModel.status = loc("Open Library (⌘L)")
         }
     }
 
@@ -308,18 +308,18 @@ final class LocalFileAudioSource: AudioSource {
     func primaryTransportControl(in engine: PlaybackEngine) -> AudioSourcePrimaryControl {
         guard let lib = engine.session?.localLibrary else {
             return AudioSourcePrimaryControl(
-                title: "Play",
+                title: loc("Play"),
                 systemImage: "play.fill",
                 isEnabled: false,
-                accessibilityLabel: "Play Library"
+                accessibilityLabel: loc("Play Library")
             )
         }
         let playing = lib.isPlaying && !lib.isPaused
         return AudioSourcePrimaryControl(
-            title: playing ? "Pause" : "Play",
+            title: playing ? loc("Pause") : loc("Play"),
             systemImage: playing ? "pause.fill" : "play.fill",
             isEnabled: !lib.queue.isEmpty,
-            accessibilityLabel: playing ? "Pause Library" : "Play Library"
+            accessibilityLabel: playing ? loc("Pause Library") : loc("Play Library")
         )
     }
 
@@ -328,7 +328,7 @@ final class LocalFileAudioSource: AudioSource {
     }
 
     func liveStatusSourceName(in _: PlaybackEngine) -> String {
-        "Library"
+        loc("Library")
     }
 
     func stopActivePlaybackIfOwned(in engine: PlaybackEngine) -> Bool {

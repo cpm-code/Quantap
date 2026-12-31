@@ -205,36 +205,26 @@ extension CaptureChrome {
         case file
 
         var badge: String {
-            QuantapCString.fill(16) { buf, cap in
-                quantap_capture_rate_origin_badge(policyCode(self), buf, cap)
+            switch self {
+            case .db: "DB"
+            case .discovered: "Discovered"
+            case .file: "File"
             }
         }
 
         var help: String {
-            QuantapCString.fill(128) { buf, cap in
-                quantap_capture_rate_origin_help(policyCode(self), buf, cap)
+            switch self {
+            case .db:
+                "Sample rate loaded from your track-rate history and verified bit-perfect."
+            case .discovered:
+                "Sample rate detected automatically by probing supported rates and verified bit-perfect."
+            case .file:
+                "Sample rate taken from the Music file and verified bit-perfect."
             }
         }
 
         var tone: Tone {
-            policyFromCode(quantap_capture_rate_origin_tone(policyCode(self)), unknown: .blue)
-        }
-
-        static func resolve(
-            seedHz: Double?,
-            lockedHz: Double,
-            historyEnabled: Bool = TrackRateRace.historyEnabledDefault,
-            fileSeed: Bool = false
-        ) -> RateOrigin? {
-            let code = quantap_capture_rate_origin_resolve(
-                seedHz ?? 0,
-                seedHz != nil ? 1 : 0,
-                lockedHz,
-                historyEnabled ? 1 : 0,
-                fileSeed ? 1 : 0
-            )
-            if code < 0 { return nil }
-            return policyFromCode(code, unknown: .discovered)
+            self == .discovered ? .green : .blue
         }
 
         static func locked(lockedHz: Double, current: RateOrigin?) -> RateOrigin? {
@@ -303,14 +293,12 @@ enum TapIOBuffer {
 
 enum TapBufferLine {
     static func caption(holding: Bool, queuedSeconds: Double, targetSeconds: Double) -> String {
-        QuantapCString.fill(48) { buf, cap in
-            quantap_tap_buffer_caption(holding ? 1 : 0, queuedSeconds, targetSeconds, buf, cap)
+        if holding {
+            return String(format: "%.2fs buffered", queuedSeconds)
         }
+        return String(format: "%.2fs queued · %.2fs live", queuedSeconds, targetSeconds)
     }
 
-    static var help: String {
-        QuantapCString.fill(96) { buf, cap in
-            quantap_tap_buffer_help(buf, cap)
-        }
-    }
+    static let help =
+        "Audio buffered ahead of playback. Shows queued vs. target buffer depth while live, or pre-roll buffer during setup."
 }

@@ -4,6 +4,7 @@ Slot* find(const QuantapControl* control);
 Slot* live();
 void unbindSlot(QuantapControl* control);
 void nudgeSlotForMusicVolumeForce(Slot* slot);
+void nudgeSlotMain(Slot* slot);
 void testClearSlots();
 Slot* findLoop(const quantap::control::ControlLoop* loop);
 Slot* claim(QuantapControl* control);
@@ -118,6 +119,9 @@ int halConfigureDSP(Slot* slot);
 /// Detach unpublishes, destroys, and nulls `eq`; call after the run joins.
 int halAttachTone(QuantapToneEQ* eq, double hz);
 void halDetachTone(QuantapToneEQ*& eq);
+void halPromoteNextTrackPreGain();
+void halClearNextTrackPreGain();
+void halResetTrackPreGain();
 void halApplyLiveRunCommands(Slot* slot);
 float halVolumeGain(const Slot* slot);
 /// Snap deadline to last software-equivalent gain so reopen cannot play unity PCM before chip is confirmed.

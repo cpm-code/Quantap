@@ -14,6 +14,7 @@
 #include "PipeReadyHandoffSession.h"
 #include "QuantapRTLog.h"
 #include "ReadyOutputSession.h"
+#include "SessionExecutionPlayPath.h"
 #include "SessionOrchestrationBridge.h"
 #include "UnfairLock.hpp"
 
@@ -76,6 +77,7 @@ struct PublishedSampleStore {
     QuantapHostPipeReadyFormatFacts readyFormat{};
     int pipeCommitLive = 0;
     QuantapHostPipePipeCommitFacts pipeCommit{};
+    double pipeCommitEgressPlayHz = 0;
     double pipeCommitStampedHz = 0;
     int hopLive = 0;
     QuantapPipeModeHopLiveSampleIn hop{};
@@ -170,6 +172,15 @@ void quantap_host_pipe_publish_packed_rebuild(const QuantapPackedPipeRebuildSamp
     gSamples.packed.reason = gSamples.packedReason;
     gSamples.packed.targetShortLabel = gSamples.packedLabel;
     gSamples.packedLive = 1;
+}
+
+void quantap_host_pipe_publish_rebuild_reason(const char* reason) {
+    quantap::support::UnfairLockGuard lock(gSamples.mu);
+    if (gSamples.packedLive == 0) {
+        return;
+    }
+    copyCapped(gSamples.packedReason, quantapPackedPipeRebuildReasonCap, reason);
+    gSamples.packed.reason = gSamples.packedReason;
 }
 
 void quantap_host_pipe_publish_packed_mix_live(const QuantapPackedPipeRebuildMixLiveSampleIn* in) {
@@ -331,10 +342,14 @@ void quantap_host_pipe_publish_pipe_commit(const QuantapHostPipePipeCommitFacts*
     if (facts == nullptr) {
         gSamples.pipeCommitLive = 0;
         gSamples.pipeCommit = {};
+        gSamples.pipeCommitEgressPlayHz = 0;
         gSamples.pipeCommitStampedHz = 0;
         return;
     }
     gSamples.pipeCommit = *facts;
+    if (facts->egressPlayHz > 0.0) {
+        gSamples.pipeCommitEgressPlayHz = facts->egressPlayHz;
+    }
     gSamples.pipeCommitLive = 1;
 }
 
@@ -370,6 +385,9 @@ int quantap_host_pipe_sample_from_published(void* ctx, int32_t kind, void* facts
         auto* session = static_cast<QuantapDSPTapClockAdoptSession*>(facts);
         in.op = session->op;
         in.inFlight = quantap_dsp_tap_clock_is_in_flight();
+        if (in.cancelled == 0 && quantap_host_post_lock_cancel_get() != 0) {
+            in.cancelled = 1;
+        }
         QuantapDSPTapClockAdoptSampleHostOut scratch{};
         quantap_dsp_tap_clock_adopt_sample_host(&in, session, &scratch);
         return 1;
@@ -476,18 +494,15 @@ int quantap_host_pipe_sample_from_published(void* ctx, int32_t kind, void* facts
         return 1;
     }
     case quantapHostSampleEgress: {
-        QuantapEgressSession published{};
-        {
-            quantap::support::UnfairLockGuard lock(gSamples.mu);
+        auto* session = static_cast<QuantapEgressSession*>(facts);
+        quantap::support::UnfairLockGuard lock(gSamples.mu);
+        if (session->phase == 0 && session->wantHz == 0) {
             if (gSamples.egressLive == 0) {
                 return 0;
             }
-            published = gSamples.egress;
+            *session = gSamples.egress;
         }
-        auto* session = static_cast<QuantapEgressSession*>(facts);
-        if (session->phase == 0 && session->wantHz == 0) {
-            *session = published;
-        }
+        gSamples.pipeCommitEgressPlayHz = session->playHz;
         return 1;
     }
     case quantapHostSamplePrepareMay: {
@@ -581,6 +596,7 @@ int quantap_host_pipe_sample_from_published(void* ctx, int32_t kind, void* facts
         return 1;
     case quantapHostSamplePipeCommit: {
         QuantapHostPipePipeCommitFacts published{};
+        double egressPlayHz = 0;
         double stampedHz = 0;
         {
             quantap::support::UnfairLockGuard lock(gSamples.mu);
@@ -588,6 +604,7 @@ int quantap_host_pipe_sample_from_published(void* ctx, int32_t kind, void* facts
                 return 0;
             }
             published = gSamples.pipeCommit;
+            egressPlayHz = gSamples.pipeCommitEgressPlayHz;
             stampedHz = gSamples.pipeCommitStampedHz;
         }
         auto* session = static_cast<QuantapPipeCommitSession*>(facts);
@@ -618,8 +635,8 @@ int quantap_host_pipe_sample_from_published(void* ctx, int32_t kind, void* facts
         session->nativeHz = published.nativeHz;
         session->nativeBits = published.nativeBits;
         session->nativeChannels = published.nativeChannels;
-        if (session->op == quantapPipeCommitHostRequestEgress && published.egressPlayHz >= published.minRate) {
-            stampedHz = published.egressPlayHz;
+        if (session->op == quantapPipeCommitHostRequestEgress && egressPlayHz >= published.minRate) {
+            stampedHz = egressPlayHz;
         }
         {
             quantap::support::UnfairLockGuard lock(gSamples.mu);
@@ -686,6 +703,7 @@ int quantap_host_pipe_enqueue_perform_if_off_main(void* ctx, int32_t action) {
         quantap::support::UnfairLockGuard lock(gPendingMu);
         gPending.push_back(item);
     }
+    quantap_play_path_nudge_main();
     return 1;
 }
 

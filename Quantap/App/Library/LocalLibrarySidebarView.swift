@@ -98,7 +98,7 @@ struct LocalLibrarySidebarView: View {
         }
     }
 
-    private func sidebarSmartRow(title: String, systemImage: String, section: LocalLibrarySection) -> some View {
+    private func sidebarSmartRow(title: LocalizedStringKey, systemImage: String, section: LocalLibrarySection) -> some View {
         HStack(spacing: 6) {
             Image(systemName: systemImage)
                 .foregroundStyle(Color.accentColor)

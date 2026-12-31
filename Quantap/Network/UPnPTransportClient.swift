@@ -398,16 +398,6 @@ extension QuantapRemoteRendererPCMRateMenu: Hashable {
     static func hertz(_ hz: Int) -> QuantapRemoteRendererPCMRateMenu {
         QuantapRemoteRendererPCMRateMenu(isChoose: 0, hertz: Int32(hz))
     }
-
-    var tag: String {
-        QuantapCString.fill(24) { quantap_remote_renderer_pcm_rate_menu_tag(isChoose, hertz, $0, $1) }
-    }
-
-    static func parse(_ tag: String) -> RemoteRendererPCMRateMenuSelection? {
-        var out = QuantapRemoteRendererPCMRateMenu()
-        guard quantap_remote_renderer_pcm_rate_menu_parse(tag, &out) != 0 else { return nil }
-        return out
-    }
 }
 
 typealias RemoteRendererPCMDepthMenuSelection = QuantapRemoteRendererPCMDepthMenu
@@ -427,16 +417,6 @@ extension QuantapRemoteRendererPCMDepthMenu: Hashable {
 
     static func bits(_ bits: Int) -> QuantapRemoteRendererPCMDepthMenu {
         QuantapRemoteRendererPCMDepthMenu(isChoose: 0, bits: Int32(bits))
-    }
-
-    var tag: String {
-        QuantapCString.fill(24) { quantap_remote_renderer_pcm_depth_menu_tag(isChoose, bits, $0, $1) }
-    }
-
-    static func parse(_ tag: String) -> RemoteRendererPCMDepthMenuSelection? {
-        var out = QuantapRemoteRendererPCMDepthMenu()
-        guard quantap_remote_renderer_pcm_depth_menu_parse(tag, &out) != 0 else { return nil }
-        return out
     }
 }
 

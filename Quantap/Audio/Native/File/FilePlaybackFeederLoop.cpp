@@ -327,9 +327,15 @@ void FilePlaybackFeeder::runLoop() {
                 if (drainingFormatSwitch) {
                     mFormatSwitchPending.store(true, std::memory_order_release);
                     quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "file-play format-switch-pending");
+                    if (target.onFormatSwitchPending) {
+                        target.onFormatSwitchPending();
+                    }
                 } else {
                     mReachedEOF.store(true, std::memory_order_release);
                     quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "file-play eof");
+                    if (target.onReachedEOF) {
+                        target.onReachedEOF();
+                    }
                 }
                 drainingEOF = false;
                 drainingFormatSwitch = false;
@@ -416,6 +422,9 @@ void FilePlaybackFeeder::runLoop() {
             mStopRequested.load(std::memory_order_acquire)) {
             if (res.gaplessTransition && !mStopRequested.load(std::memory_order_acquire)) {
                 writeSnapshot(&decodedInfo, 0, true);
+                if (target.onGaplessTransition) {
+                    target.onGaplessTransition();
+                }
             }
             continue;
         }
@@ -528,6 +537,9 @@ void FilePlaybackFeeder::runLoop() {
             mGeneration.load(std::memory_order_acquire) != loopGen) {
             if (res.gaplessTransition && !mStopRequested.load(std::memory_order_acquire)) {
                 writeSnapshot(&decodedInfo, 0, true);
+                if (target.onGaplessTransition) {
+                    target.onGaplessTransition();
+                }
             }
             continue;
         }
@@ -537,6 +549,9 @@ void FilePlaybackFeeder::runLoop() {
                 writeSnapshot(&decodedInfo, decodedFrame, true);
             }
             quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "file-play gapless-transition");
+            if (target.onGaplessTransition) {
+                target.onGaplessTransition();
+            }
         }
         if (res.formatSwitchPending) {
             if (target.waitForDrainBeforeEOF) {
@@ -548,6 +563,9 @@ void FilePlaybackFeeder::runLoop() {
             } else {
                 mFormatSwitchPending.store(true, std::memory_order_release);
                 quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "file-play format-switch-pending");
+                if (target.onFormatSwitchPending) {
+                    target.onFormatSwitchPending();
+                }
             }
         }
         if (res.reachedEOF) {
@@ -560,6 +578,9 @@ void FilePlaybackFeeder::runLoop() {
             } else {
                 mReachedEOF.store(true, std::memory_order_release);
                 quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "file-play eof");
+                if (target.onReachedEOF) {
+                    target.onReachedEOF();
+                }
             }
         }
     }

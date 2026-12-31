@@ -109,15 +109,6 @@ struct EgressClockTests {
         #expect(!(EgressClockReason.volumeWire.staysSilent))
     }
 
-    @Test func egressClockRequestCallersAreTheSessionWriters() {
-        #expect(EgressClock.requestEgressCallers == Set([
-            "StreamSessionEgressClock.swift",
-            "SessionOutputControllerMonitor.swift",
-            "StreamSessionPipeMode.swift",
-        ]))
-        #expect(EgressClock.sessionAllowList == Set(["StreamSessionEgressClock.swift"]))
-    }
-
     @Test func readyOutputActionForcesPlayWhenExclusiveNotLive() {
         // Idle Local DAC: hint only.
         #expect(EgressClock.readyOutputAction(
@@ -139,93 +130,14 @@ struct EgressClockTests {
         ) == .play(force: false), "remote/idle without hog → hogAssociatedDAC path")
     }
 
-    @Test func rateFoundUSBRestampOwnerInSources() {
-        #expect(EgressClock.requestEgressCallers.contains("SessionOutputControllerMonitor.swift"))
-        #expect(EgressClock.sessionAllowList.contains("StreamSessionEgressClock.swift"))
-    }
-
-    /// want already matches resolve; `.program` must not adopt belt snaps.
-    @Test func wantAlreadyMatchesResolveParameterized() {
-        struct Case {
-            let want: Double
-            let mix: Double
-            let dspOn: Bool
-            let multiplier: Int
-            let followed: Bool
-            let gated: Double
-            let blocked: Bool
-            let decision: DACIOPhaseMachine.ClockDecision
-            let expect: Bool
-            let label: String
-        }
-        let cases: [Case] = [
-            .init(want: StreamFormat.cdRate, mix: StreamFormat.cdRate, dspOn: false, multiplier: 1,
-                  followed: false, gated: StreamFormat.cdRate, blocked: false, decision: .program,
-                  expect: true, label: "DSP-off Mix program matches resolve"),
-            .init(want: 705_600, mix: StreamFormat.cdRate, dspOn: false, multiplier: 1,
-                  followed: true, gated: StreamFormat.cdRate, blocked: true, decision: .program,
-                  expect: false, label: "DSP-off Mix×L program disagrees with resolve"),
-            .init(want: 705_600, mix: StreamFormat.cdRate, dspOn: true, multiplier: 1,
-                  followed: false, gated: 705_600, blocked: false, decision: .program,
-                  expect: true, label: "DSP-on Mix×L program, HAL multiplier 1"),
-            .init(want: StreamFormat.cdRate, mix: StreamFormat.cdRate, dspOn: true, multiplier: 16,
-                  followed: false, gated: StreamFormat.cdRate, blocked: false, decision: .program,
-                  expect: false, label: "session L=16 would coalesce Mix→Mix×L"),
-            .init(want: StreamFormat.cdRate, mix: StreamFormat.cdRate, dspOn: true, multiplier: 1,
-                  followed: false, gated: StreamFormat.cdRate, blocked: false, decision: .program,
-                  expect: true, label: "HAL write does not upscale (multiplier 1)"),
-            .init(want: 96_000, mix: StreamFormat.cdRate, dspOn: false, multiplier: 1,
-                  followed: false, gated: 96_000, blocked: false, decision: .program,
-                  expect: true, label: "hunt rate stays"),
-            .init(want: StreamFormat.cdRate, mix: StreamFormat.cdRate, dspOn: false, multiplier: 1,
-                  followed: false, gated: StreamFormat.cdRate, blocked: false, decision: .skipReadyMatched,
-                  expect: true, label: "skip is not a program rewrite"),
-            .init(want: 705_600, mix: 0, dspOn: false, multiplier: 1,
-                  followed: false, gated: 705_600, blocked: true, decision: .program,
-                  expect: false, label: "blocked Mix×L with no snap still fails program"),
-            .init(want: 705_600, mix: StreamFormat.cdRate, dspOn: false, multiplier: 1,
-                  followed: true, gated: StreamFormat.cdRate, blocked: true, decision: .skipMixPendingFinal,
-                  expect: false, label: "resolve disagreement fails even when not programming"),
-            .init(want: StreamFormat.dvdRate, mix: StreamFormat.cdRate, dspOn: false, multiplier: 1,
-                  followed: false, gated: StreamFormat.cdRate, blocked: false, decision: .program,
-                  expect: false, label: "gated rate must not differ on program"),
-        ]
-        for c in cases {
-            #expect(EgressClock.wantAlreadyMatchesResolve(
-                wantHz: c.want,
-                mixHz: c.mix,
-                dspOn: c.dspOn,
-                multiplier: c.multiplier,
-                followed: c.followed,
-                gatedRate: c.gated,
-                gatedBlocked: c.blocked,
-                decision: c.decision
-            ) == c.expect, "\(c.label)")
-        }
-        // Matching program does not trap.
-        EgressClock.debugAssertWantAlreadyResolved(
-            wantHz: StreamFormat.cdRate,
-            mixHz: StreamFormat.cdRate,
-            dspOn: false,
-            followed: false,
-            gatedRate: StreamFormat.cdRate,
-            gatedBlocked: false,
-            decision: .program
-        )
-    }
-
     @Test func dSPOffRestampBudgetPerGeneration() {
-        #expect(Int(quantap_dsp_off_restamp_pipe_ready_off_play_usb_sets()) == 1)
         #expect(Int(quantap_dsp_off_restamp_rebuild_usb_sets(1, 0)) == 0)
         #expect(Int(quantap_dsp_off_restamp_rebuild_usb_sets(0, 0)) == 1)
         #expect(Int(quantap_dsp_off_restamp_rebuild_usb_sets(0, 1)) == 0, "mismatch after the Off program is not a second USB Set")
-        #expect(Int(quantap_dsp_off_restamp_usb_sets_per_off_toggle(1)) == 1, "Mix live: play owns one Set; rebuild adds zero")
-        #expect(Int(quantap_dsp_off_restamp_usb_sets_per_off_toggle(0)) == 1, "mismatch after the Off program still adds zero rebuild Sets")
     }
 
     /// After the Off program, clock/client/ring mismatch does not add a rebuild Set.
     @Test func dSPOffRestampBudgetWhenMixNotLive() {
-        #expect(Int(quantap_dsp_off_restamp_usb_sets_per_off_toggle(0)) == 1, "Off program is the only Set; rebuild does not Set again")
         #expect(Int(quantap_dsp_off_restamp_rebuild_usb_sets(0, 0)) == 1)
         #expect(Int(quantap_dsp_off_restamp_rebuild_usb_sets(0, 1)) == 0)
     }

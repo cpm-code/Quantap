@@ -4,6 +4,8 @@
 #include "QuantapRTLog.h"
 
 #include <Accelerate/Accelerate.h>
+#include <arm_neon.h>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -58,27 +60,97 @@ void quantap_grid_probe(
         return;
     }
     const uint64_t residualStart = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-    float scale = t.scale24;
-    vDSP_vsmul(buffer, (vDSP_Stride)stride, &scale, scaled, 1, (vDSP_Length)n);
-    int n32 = n;
-    vvnintf(rounded, scaled, &n32);
-    vDSP_vsub(rounded, 1, scaled, 1, residual, 1, (vDSP_Length)n);
-    vDSP_vabs(residual, 1, residual, 1, (vDSP_Length)n);
-    float lo = -t.scale24;
-    float hi = t.maxInt24;
-    vDSP_vclip(scaled, 1, &lo, &hi, scaled, 1, (vDSP_Length)n);
-    vDSP_vfixr32(scaled, 1, fixed, 1, (vDSP_Length)n);
-    float meanBest = 0;
-    float maxStandard = 0;
-    vDSP_meanv(residual, 1, &meanBest, (vDSP_Length)n);
-    vDSP_maxv(residual, 1, &maxStandard, (vDSP_Length)n);
-    const QuantapTapGridBins bins = quantap_tap_grid_bins_count(
-        residual,
-        n,
-        t.maxMeanResidual,
-        t.residualQuarterHi,
-        t.residualUnitDyadic25Hi,
-        t.minHalfResidual);
+    const float scale = t.scale24;
+    const float lo = -t.scale24;
+    const float hi = t.maxInt24;
+    const float hitHi = t.maxMeanResidual;
+    const float quarterHi = t.residualQuarterHi;
+    const float unitDyadic25Hi = t.residualUnitDyadic25Hi;
+    const float messyHi = t.minHalfResidual;
+
+    // Keep 1-pass NEON: fuses 7 vDSP calls + histogram loop and accumulates meanBest in float64.
+    const float32x4_t vScale = vdupq_n_f32(scale);
+    const float32x4_t vLo = vdupq_n_f32(lo);
+    const float32x4_t vHi = vdupq_n_f32(hi);
+    const float32x4_t vHit = vdupq_n_f32(hitHi);
+    const float32x4_t vQ = vdupq_n_f32(quarterHi);
+    const float32x4_t vD = vdupq_n_f32(unitDyadic25Hi);
+    const float32x4_t vM = vdupq_n_f32(messyHi);
+
+    uint32x4_t accHit = vdupq_n_u32(0);
+    uint32x4_t accQ = vdupq_n_u32(0);
+    uint32x4_t accD = vdupq_n_u32(0);
+    uint32x4_t accM = vdupq_n_u32(0);
+    float64x2_t sumLo = vdupq_n_f64(0.0);
+    float64x2_t sumHi = vdupq_n_f64(0.0);
+    float32x4_t vMax = vdupq_n_f32(0.0f);
+
+    int i = 0;
+    const int n4 = n & ~3;
+    const float32x4_t vZero = vdupq_n_f32(0.0f);
+    auto processVec = [&](float32x4_t x, int idx) {
+        const float32x4_t s = vmulq_f32(x, vScale);
+        const float32x4_t r = vrndnq_f32(s);
+        const float32x4_t res = vabdq_f32(s, r);
+        vst1q_f32(residual + idx, res);
+        const float32x4_t clamped = vbslq_f32(vceqq_f32(s, s), vminq_f32(vHi, vmaxq_f32(vLo, s)), vZero);
+        vst1q_s32(fixed + idx, vcvtnq_s32_f32(clamped));
+        sumLo = vaddq_f64(sumLo, vcvt_f64_f32(vget_low_f32(res)));
+        sumHi = vaddq_f64(sumHi, vcvt_high_f64_f32(res));
+        vMax = vmaxq_f32(vMax, res);
+        accHit = vsubq_u32(accHit, vcltq_f32(res, vHit));
+        accQ = vsubq_u32(accQ, vcltq_f32(res, vQ));
+        accD = vsubq_u32(accD, vcltq_f32(res, vD));
+        accM = vsubq_u32(accM, vcltq_f32(res, vM));
+    };
+    if (stride == 1) {
+        for (; i < n4; i += 4) {
+            processVec(vld1q_f32(buffer + i), i);
+        }
+    } else if (stride == 2) {
+        for (; i < n4; i += 4) {
+            processVec(vld2q_f32(buffer + static_cast<size_t>(i) * 2).val[0], i);
+        }
+    } else {
+        for (; i < n4; i += 4) {
+            const float32x4_t x = {
+                buffer[static_cast<size_t>(i) * static_cast<size_t>(stride)],
+                buffer[static_cast<size_t>(i + 1) * static_cast<size_t>(stride)],
+                buffer[static_cast<size_t>(i + 2) * static_cast<size_t>(stride)],
+                buffer[static_cast<size_t>(i + 3) * static_cast<size_t>(stride)],
+            };
+            processVec(x, i);
+        }
+    }
+    const int c0 = static_cast<int>(vaddvq_u32(accHit));
+    const int c1 = static_cast<int>(vaddvq_u32(accQ));
+    const int c2 = static_cast<int>(vaddvq_u32(accD));
+    const int c3 = static_cast<int>(vaddvq_u32(accM));
+    QuantapTapGridBins bins = {c0, c1 - c0, c2 - c1, c3 - c2, n4 - c3};
+    const float64x2_t sumPair = vaddq_f64(sumLo, sumHi);
+    double sum = vgetq_lane_f64(sumPair, 0) + vgetq_lane_f64(sumPair, 1);
+    float maxStandard = vmaxvq_f32(vMax);
+    for (; i < n; ++i) {
+        const float s = buffer[static_cast<size_t>(i) * static_cast<size_t>(stride)] * scale;
+        const float res = std::fabs(s - std::nearbyintf(s));
+        residual[i] = res;
+        const float clamped = std::fmin(std::fmax(s, lo), hi);
+        fixed[i] = std::isnan(clamped) ? 0 : static_cast<int32_t>(std::nearbyintf(clamped));
+        sum += static_cast<double>(res);
+        if (res > maxStandard) maxStandard = res;
+        if (res < hitHi) {
+            bins.hit++;
+        } else if (res < quarterHi) {
+            bins.quarter++;
+        } else if (res < unitDyadic25Hi) {
+            bins.unitDyadic25++;
+        } else if (res < messyHi) {
+            bins.messy++;
+        } else {
+            bins.half++;
+        }
+    }
+    const float meanBest = static_cast<float>(sum / static_cast<double>(n));
     out->residualNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - residualStart;
     const float nf = (float)n;
     const float hitRate = (float)bins.hit / nf;

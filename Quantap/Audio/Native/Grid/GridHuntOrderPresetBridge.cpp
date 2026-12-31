@@ -64,30 +64,6 @@ void quantap_grid_hunt_order_preset_title(int32_t code, char* buf, int32_t cap) 
     presentationCopy(buf, std::size_t(cap), text);
 }
 
-void quantap_grid_hunt_order_preset_help(int32_t code, char* buf, int32_t cap) {
-    if (buf == nullptr || cap <= 0) {
-        return;
-    }
-    const char* text = "Reorder the six hunt rates below. Affects initial park / cold start only.";
-    switch (code) {
-    case quantapGridHuntOrderProduction:
-        text = "Ship default. Tries CD rates before hi-res pairs.";
-        break;
-    case quantapGridHuntOrderHiResFirst:
-        text = "After 44.1, try 88.2 / 176.4 before 48 / 96 / 192.";
-        break;
-    case quantapGridHuntOrderHiResLadder:
-        text = "Start on hi-res ladder, then fall back to 44.1 / 48 / 96.";
-        break;
-    case quantapGridHuntOrderDescending:
-        text = "Try highest rates first — fastest when Music is already hi-res.";
-        break;
-    default:
-        break;
-    }
-    presentationCopy(buf, std::size_t(cap), text);
-}
-
 int32_t quantap_grid_hunt_order_preset_rates(int32_t code, double* out, int32_t cap) {
     switch (code) {
     case quantapGridHuntOrderProduction: {

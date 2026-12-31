@@ -64,85 +64,8 @@ struct DSPDelayFillLane: Equatable, Sendable {
 }
 
 enum DSPABCompare {
-    static func plan(
-        interp: DSPABSlot,
-        peq: DSPABSlot,
-        dspOn: Bool = true,
-        wantGateOn: Bool = false,
-        hasPipeline: Bool = false,
-        running: Bool = false,
-        toneShaping: Bool = false,
-        presetReady: Bool = false
-    ) -> QuantapDSPABPlan {
-        var facts = QuantapDSPABPlanFacts()
-        facts.interp = policyCode(interp)
-        facts.peq = policyCode(peq)
-        facts.dspOn = dspOn ? 1 : 0
-        facts.wantGateOn = wantGateOn ? 1 : 0
-        facts.hasPipeline = hasPipeline ? 1 : 0
-        facts.running = running ? 1 : 0
-        facts.toneShaping = toneShaping ? 1 : 0
-        facts.presetReady = presetReady ? 1 : 0
-        var out = QuantapDSPABPlan()
-        quantap_dspab_plan(&facts, &out)
-        return out
-    }
-
-    static func effectiveOutput(
-        interp: DSPABSlot,
-        peq: DSPABSlot,
-        toneShaping: Bool
-    ) -> Int32 {
-        plan(interp: interp, peq: peq, toneShaping: toneShaping).effectiveOutput
-    }
-
-    static func kind(interp: DSPABSlot, peq: DSPABSlot) -> Int32 {
-        plan(interp: interp, peq: peq).kind
-    }
-
-    static func gateAction(
-        dspOn: Bool,
-        wantOn: Bool,
-        interp: DSPABSlot,
-        peq: DSPABSlot
-    ) -> Int32 {
-        plan(interp: interp, peq: peq, dspOn: dspOn, wantGateOn: wantOn).gateAction
-    }
-
-    static func secondInterpolatorLive(output: Int32, running: Bool) -> Bool {
-        output == Int32(quantapDSPABOutputDual) && running
-    }
-
-    static func keepDualPipeline(output: Int32) -> Bool {
-        output == Int32(quantapDSPABOutputDual)
-    }
-
-    static func shouldKickSecondInterpolator(hasPipeline: Bool, kind: Int32) -> Bool {
-        quantap_dspab_should_kick_second_interpolator(hasPipeline ? 1 : 0, kind) != 0
-    }
-
-    static func liveToneABBypass(interp: DSPABSlot, peq: DSPABSlot) -> Bool {
-        plan(interp: interp, peq: peq).liveToneBypass != 0
-    }
-
-    static func compareToneBypass(interp: DSPABSlot, peq: DSPABSlot) -> Bool {
-        plan(interp: interp, peq: peq).compareToneBypass != 0
-    }
-
-    static func gateOn(interp: DSPABSlot, peq: DSPABSlot) -> Bool {
-        plan(interp: interp, peq: peq).gateOn != 0
-    }
-
     static func reminderTriangle(gateOn: Bool, secondLive: Bool) -> Bool {
         gateOn && secondLive
-    }
-
-    static func radiosEnabled(dspOn: Bool) -> Bool {
-        dspOn
-    }
-
-    static func presetRadioEnabled(dspOn: Bool, presetReady: Bool) -> Bool {
-        dspOn && presetReady
     }
 
     static func target(
@@ -206,28 +129,6 @@ enum DSPABCompare {
             presetMode: DSPMultiplierMode.clamped(presetMode),
             presetResolvedL: presetResolvedL
         )
-    }
-
-    static func tapPadFrames(groupDelayA: Int, groupDelayB: Int) -> (padA: Int, padB: Int) {
-        let pad = quantap_dspab_tap_pad_frames(Int32(groupDelayA), Int32(groupDelayB))
-        return (Int(pad.padA), Int(pad.padB))
-    }
-
-    static func livePadB(groupDelayA: Int, groupDelayB: Int) -> Int {
-        tapPadFrames(groupDelayA: groupDelayA, groupDelayB: groupDelayB).padB
-    }
-
-    static func groupDelayTapFrames(
-        peakIndex: Int,
-        multiplier: Int,
-        limiterTapFrames: Int
-    ) -> Int {
-        let L = max(multiplier, 1)
-        return max(peakIndex, 0) / L + max(limiterTapFrames, 0)
-    }
-
-    static func fillReady(tapFrames: Int, needTapFrames: Int) -> Bool {
-        max(tapFrames, 0) >= max(needTapFrames, 0)
     }
 }
 
@@ -299,9 +200,5 @@ extension QuantapDSPABCompareTarget: Equatable, Hashable {
 
     var dspabTargetKindCode: Int32 {
         kindCode
-    }
-
-    var needsDualInterpolator: Bool {
-        quantap_dspab_target_needs_dual_interpolator(kindCode) != 0
     }
 }

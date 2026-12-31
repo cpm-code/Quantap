@@ -16,7 +16,7 @@ import re
 import sys
 from pathlib import Path
 
-from gate_lib import SOURCE_EXTS, iter_tree_files, rel_posix, run_gate_main
+from gate_lib import SOURCE_EXTS, SOURCE_TOPS, iter_tree_files, rel_posix, run_gate_main
 
 BANNED = re.compile(r"\b(huntPackHostCtx|sessionExecutionApply[A-Za-z0-9_]*)\b")
 
@@ -24,7 +24,7 @@ BANNED = re.compile(r"\b(huntPackHostCtx|sessionExecutionApply[A-Za-z0-9_]*)\b")
 def scan(files: list[Path] | None = None) -> list[str]:
     errors: list[str] = []
     paths = files if files is not None else iter_tree_files(
-        ("Quantap", "QuantapTests"), suffixes=SOURCE_EXTS, skip_dot_components=True
+        SOURCE_TOPS, suffixes=SOURCE_EXTS, skip_dot_components=True
     )
     for path in paths:
         rel = rel_posix(path)

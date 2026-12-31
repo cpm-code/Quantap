@@ -85,19 +85,22 @@ def tracked_files() -> list[Path]:
     return sorted(
         p
         for p in iter_tree_files(
-            ("Quantap", "QuantapTests", "QuantapCoreTests", "scripts", "docs"),
+            ("Quantap", "QuantapCore", "QuantapTests", "QuantapCoreTests", "scripts", "docs"),
             suffixes=None,
             skip_dir_names=SKIP_REPO_DIR_NAMES,
         )
         if not rel_posix(p).startswith("Quantap/Audio/Native/ThirdParty/")
     )
 
+SOURCE_ROOTS = ("Quantap/", "QuantapCore/", "QuantapTests/", "QuantapCoreTests/")
+
+
 def check_file_names(files: list[Path]) -> list[Violation]:
     out: list[Violation] = []
     for p in files:
         r = rel_posix(p)
         stem, ext = p.stem, p.suffix
-        if ext == ".swift" and r.startswith(("Quantap/", "QuantapTests/")) and not PASCAL.match(stem):
+        if ext == ".swift" and r.startswith(SOURCE_ROOTS) and not PASCAL.match(stem):
             out.append(Violation("file-swift", r, p.name, 0, "Swift files are PascalCase TypeRole.swift"))
         if ext in C_EXTS | {".m", ".mm"} and r.startswith("Quantap/") and r != BRIDGING_HEADER:
             if not r.startswith(NATIVE + "/"):
@@ -111,7 +114,7 @@ def check_file_names(files: list[Path]) -> list[Violation]:
                 continue
             if not KEBAB.match(stem) or ext not in {".sh", ".py", ".swift", ".txt"}:
                 out.append(Violation("file-script", r, p.name, 0, "scripts are kebab-case .sh/.py/.swift"))
-        if r.startswith(("Quantap/", "QuantapTests/")) and p.suffix in C_EXTS | {".swift"}:
+        if r.startswith(SOURCE_ROOTS) and p.suffix in C_EXTS | {".swift"}:
             for m in TITLE_ACRONYM.finditer(stem):
                 out.append(Violation("acronym-case", r, p.name, 0, f"write {m.group(1).upper()}, not {m.group(1)}"))
         if r.startswith(TEST_ROOTS) and ext == ".swift" and not stem.endswith(("Tests", "TestSupport", "Harness")):
@@ -190,7 +193,7 @@ def check_swift(files: list[Path]) -> list[Violation]:
     out: list[Violation] = []
     for p in files:
         r = rel_posix(p)
-        if p.suffix != ".swift" or not r.startswith(("Quantap/", "QuantapTests/")):
+        if p.suffix != ".swift" or not r.startswith(SOURCE_ROOTS):
             continue
         text = strip_swift(p.read_text(encoding="utf-8"))
         for m in SWIFT_TYPE_DECL.finditer(text):
@@ -247,7 +250,7 @@ def check_acronyms(files: list[Path]) -> list[Violation]:
     out: list[Violation] = []
     for p in files:
         r = rel_posix(p)
-        if not r.startswith(("Quantap/", "QuantapTests/")):
+        if not r.startswith(SOURCE_ROOTS):
             continue
         if p.suffix == ".swift":
             text = strip_swift(p.read_text(encoding="utf-8"))

@@ -26,13 +26,13 @@ enum DSPKernelGuidePages {
             familyLabel: "Same |H| as the brick-wall sinc",
             what: "Hann-windowed interpolating sinc, cutoff at the original Nyquist. Peak at N/2. Brick-wall anti-imaging with Gibbs ringing on both sides of the peak.",
             delay: "N/2 output samples — several seconds at 1M taps.",
-            delayVsSource: "Source plays now; you hear it later. The interpolator waits for the centered tap.",
+            delayVsSource: "Source plays now; you hear it later. The interpolator waits for the centred tap.",
             preRing: "Symmetric Gibbs pre-echo: oscillatory energy before the attack (a swish into hits).",
             postRing: "Matching Gibbs post-echo after the attack. Same envelope as the pre-ring, mirrored.",
             frequency: "Same |H(f)| as min-phase, intermediate, and passband-linear when Passband is brick-wall. 95/99/90% roll off earlier.",
             when: "Reference listening, measurements, or when you want constant group delay and do not mind latency.",
             down: "Seconds of delay at 1M taps. Pre-ring on every hit. Heaviest digital ring of the sinc family.",
-            irCaption: "Centered sinc · pre-echo + post-echo · peak at N/2. Sketch is 129 taps; live default is 1M."
+            irCaption: "Centred sinc · pre-echo + post-echo · peak at N/2. Sketch is 129 taps; live default is 1M."
         ),
         .passbandLinear: DSPKernelGuidePage(
             title: "Passband linear",
@@ -89,22 +89,22 @@ enum DSPKernelGuidePages {
         .apodizing: DSPKernelGuidePage(
             title: "Apodizing",
             familyLabel: "Trades stopband for less ring",
-            what: "Same Hann sinc construction, but cutoff is 90% of original Nyquist, then DC-matched. Still linear-phase and centered.",
+            what: "Same Hann sinc construction, but cutoff is 90% of original Nyquist, then DC-matched. Still linear-phase and centred.",
             delay: "N/2 output samples — same multi-second wait as linear-phase at 1M taps.",
             delayVsSource: "Same lag as linear-phase. Apodizing does not reduce delay.",
-            preRing: "Still centered Gibbs, but milder. Rolling off the last 10% of Nyquist tames source sinc-ring.",
+            preRing: "Still centred Gibbs, but milder. Rolling off the last 10% of Nyquist tames source sinc-ring.",
             postRing: "Matching milder post-ring. Not ring-free.",
             frequency: "Not the brick-wall |H|. Earlier transition, weaker near-Nyquist. DC gain is matched only.",
             when: "Linear-phase listening where you want less source-filter ringing and will accept an earlier cutoff.",
             down: "Still N/2 delay. Still oscillatory Gibbs. Not the same |H| as the 1M sinc family.",
-            irCaption: "Centered like linear · softer brick wall · still pre + post Gibbs"
+            irCaption: "Centred like linear · softer brick wall · still pre + post Gibbs"
         ),
         .mainLobe: DSPKernelGuidePage(
             title: "Main-lobe",
             familyLabel: "Trades stopband for less ring",
             what: "Only the first positive sinc lobe, packed at the start. Peak at L−1. No sidelobes, no oscillatory Gibbs. DC-matched.",
             delay: "About one input sample (peak at L−1) — not N/2.",
-            delayVsSource: "Stays with the source. You are not waiting on a 1M centered kernel.",
+            delayVsSource: "Stays with the source. You are not waiting on a 1M centred kernel.",
             preRing: "None oscillatory. A short all-positive bump before the peak, not a Gibbs swish.",
             postRing: "Positive right half of the lobe, then zeros. Smear, not ringing.",
             frequency: "No brick wall: images are much softer than the 1M sinc. Same DC gain only.",
@@ -117,7 +117,7 @@ enum DSPKernelGuidePages {
             familyLabel: "Trades stopband for less ring",
             what: "Causal all-positive Gaussian, peak at t=0, σ = 0.28×L, DC-matched. Every tap is ≥ 0, so the IR cannot oscillate through zero.",
             delay: "The short bump itself, not N/2. Peak is at tap 0.",
-            delayVsSource: "Tracks the source. Delay is the Gaussian width, not a centered 1M FIR.",
+            delayVsSource: "Tracks the source. Delay is the Gaussian width, not a centred 1M FIR.",
             preRing: "None. Causal: nothing before t=0.",
             postRing: "Smooth positive decay. Smear / loss of tightness, not Gibbs.",
             frequency: "Softest images of the picker. Not a brick wall. Same DC as linear; |H(f)| is a wide Gaussian.",
@@ -196,7 +196,7 @@ enum DSPKernelGuidePages {
         .controlImaging: DSPKernelGuidePage(
             title: "Allow imaging",
             familyLabel: "Sinc family",
-            what: "Lets energy above the passband through so the filter can be less steep (shorter echo). Tap count stays fixed, so this only moves the cutoff: 95% + imaging centers the transition between 95% and Nyquist; brick-wall + imaging pushes cutoff 5% past Nyquist (source to 22.05 kHz kept, first image not fully killed).",
+            what: "Lets energy above the passband through so the filter can be less steep (shorter echo). Tap count stays fixed, so this only moves the cutoff: 95% + imaging centres the transition between 95% and Nyquist; brick-wall + imaging pushes cutoff 5% past Nyquist (source to 22.05 kHz kept, first image not fully killed).",
             delay: "Unchanged.",
             delayVsSource: "Unchanged.",
             preRing: "A bit shorter than the same passband with imaging off, because the transition is less steep.",
@@ -273,16 +273,16 @@ enum DSPKernelGuidePages {
         ),
         .controlConvolve: DSPKernelGuidePage(
             title: "Structure",
-            familyLabel: "Interpolator realization · default polyphase FFT",
+            familyLabel: "Interpolator realisation · default polyphase FFT",
             what: "Polyphase FFT is the current partitioned overlap-add (one interpolator per path). Spectral mix is only offered with Hybrid: transients — one Source FFT per channel, two kernel delay lines. Halfband cascade and Transient bandwidth are only offered with a single-kernel Kernel. Halfband: log₂ L stages of 2× halfband FIRs; last stage uses the selected taps, earlier stages are 255 taps. Transient bandwidth: two min-phase interpolators (brick-wall on tones, 90% cutoff on transients) mixed by the envelope detector or HPSS.",
             delay: "Halfband: sum of short linear-phase 2× stages (not min-phase, not N/2 of 1M). Spectral mix: same delay as the hybrid. Transient bandwidth: min-phase — tracks the source.",
             delayVsSource: "Min-phase + polyphase still tracks the source. Transient bandwidth tracks the source. Halfband cascade does not — it is a linear-phase 2× chain.",
-            preRing: "Halfband IRs are linear-phase sincs with even taps zeroed (except the center). Transient bandwidth is min-phase on both paths, so pre-ring stays tiny.",
+            preRing: "Halfband IRs are linear-phase sincs with even taps zeroed (except the centre). Transient bandwidth is min-phase on both paths, so pre-ring stays tiny.",
             postRing: "Brick-wall path: long min-phase Gibbs. 90% path: shorter post-ring. Halfband: matching linear-phase Gibbs on each 2× stage.",
             frequency: "Transient bandwidth: same prototype; cutoff 1/L vs 0.90/L. Sketch is 129-tap halfband (blue) plus the two min-phase kernels (orange brick, pink 90%).",
             when: "Transient bandwidth if you want shorter ring on hits without mixing linear-phase and min-phase. Halfband for 2/4/8/16 on a single-kernel Kernel if you want cascaded 2×. Spectral mix only for Hybrid: transients.",
             down: "The Structure menu only lists combinations that drive the interpolator. None is a quality claim.",
-            irCaption: "Structure choices, not Kernel phase. Halfband is centered; the two min-phase kernels share a peak."
+            irCaption: "Structure choices, not Kernel phase. Halfband is centred; the two min-phase kernels share a peak."
         ),
     ]
 

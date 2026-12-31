@@ -52,19 +52,6 @@ int quantap_http_fetch_redirect_url(
 int quantap_http_fetch_redirect_target_allowed(
     const char* _Nullable from_url,
     const char* _Nullable to_url);
-
-/// `headers` optional multiline "Name: value\\r\\n" block (UTF-8).
-void quantap_http_fetch_post(
-    const char* _Nonnull url_cstr,
-    const char* _Nullable headers,
-    const uint8_t* _Nullable body,
-    int32_t body_len,
-    double timeout_seconds,
-    int32_t max_bytes,
-    int32_t no_redirect,
-    dispatch_queue_t queue,
-    QuantapHTTPFetchCallback cb,
-    void* _Nullable ctx);
 #endif
 
 typedef struct QuantapHTTPFetchResult {

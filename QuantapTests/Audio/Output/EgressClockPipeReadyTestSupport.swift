@@ -77,31 +77,6 @@ enum EgressPipeReadyGate {
         ) == idleMonitoringAllows, "\(idleMonitoringMessage)", sourceLocation: sourceLocation)
     }
 
-    static func assertConfirmAdoptOpenWhenPipeReady(
-        sourceLocation: SourceLocation = #_sourceLocation
-    ) {
-        #expect(!(PipeModeEgress.mayRequestConfirmAdoptEgress(
-            pipeReady: true,
-            holdsUntilLock: dualHold(.idle, streaming: true)
-        )), "streaming idle Start must not confirm-adopt open before park/Play", sourceLocation: sourceLocation)
-        #expect(PipeModeEgress.mayRequestConfirmAdoptEgress(
-            pipeReady: true,
-            holdsUntilLock: dualHold(.idle, streaming: false)
-        ), "monitoring idle may confirm-adopt open when pipe Ready", sourceLocation: sourceLocation)
-        for hold in holdHuntingHeld {
-            #expect(!(PipeModeEgress.mayRequestConfirmAdoptEgress(
-                pipeReady: true,
-                holdsUntilLock: dualHold(hold, streaming: true)
-            )), "\(hold) confirm-adopt closed", sourceLocation: sourceLocation)
-        }
-        for open in openPhases {
-            #expect(PipeModeEgress.mayRequestConfirmAdoptEgress(
-                pipeReady: true,
-                holdsUntilLock: dualHold(open, streaming: true)
-            ), "\(open) confirm-adopt open when pipe Ready", sourceLocation: sourceLocation)
-        }
-    }
-
     static func assertEgressProvenHoldsOnIdleHuntingHeld(
         holdMessage: (GridSessionPhase) -> String,
         openMessage: (GridSessionPhase) -> String,

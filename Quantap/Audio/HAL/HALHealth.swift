@@ -11,15 +11,6 @@ struct HALHealth: Equatable {
     var ioCycleUsage: Double = 0
     var ioCyclePeak: Double = 0
     var ioBufferFrames: UInt32 = 0
-    var probeUs: Double = 0
-    var residualUs: Double = 0
-    var lsbUs: Double = 0
-    var missUs: Double = 0
-    var absorbUs: Double = 0
-    var packUs: Double = 0
-    var convertUs: Double = 0
-    var stereoPackUs: Double = 0
-    var writeUs: Double = 0
     var gridUs: Double = 0
     var huntUs: Double = 0
     var ioCallbacks: UInt64 = 0
@@ -88,32 +79,6 @@ extension HALHealth {
         timeFormatterLock.withLock { $0.string(from: date) }
     }
 
-    private var probeFacts: QuantapHALProbeFacts {
-        var facts = QuantapHALProbeFacts()
-        facts.ingestOn = ingestOn ? 1 : 0
-        facts.ioCallbacks = ioCallbacks
-        facts.ioBufferFrames = ioBufferFrames
-        facts.probeUs = probeUs
-        facts.residualUs = residualUs
-        facts.lsbUs = lsbUs
-        facts.missUs = missUs
-        facts.absorbUs = absorbUs
-        facts.packUs = packUs
-        facts.convertUs = convertUs
-        facts.stereoPackUs = stereoPackUs
-        facts.writeUs = writeUs
-        facts.gridUs = gridUs
-        facts.huntUs = huntUs
-        return facts
-    }
-
-    var probeChipLabel: String {
-        var facts = probeFacts
-        return QuantapCString.fill(64) { dst, cap in
-            quantap_hal_probe_chip_label(&facts, dst, cap)
-        }
-    }
-
     var overloadLabel: String {
         var facts = QuantapHALOverloadFacts()
         facts.tapOverloads = Int32(tapOverloads)
@@ -127,66 +92,6 @@ extension HALHealth {
         return QuantapCString.fill(192) { dst, cap in
             quantap_hal_overload_label(&facts, dst, cap)
         }
-    }
-}
-
-typealias FiiOHIDKind = QuantapFiiOHIDKind
-
-enum FiiOHID {
-    typealias Kind = FiiOHIDKind
-
-    struct Snapshot: Equatable, Sendable {
-        var vendorID: Int
-        var productID: Int
-        var usagePage: Int
-        var maxInput: Int
-        var maxOutput: Int
-        var maxFeature: Int
-        var reportDescriptor: Data
-        var outputStatus: [UInt8]
-        var kind: Kind
-
-        var statusHex: String {
-            outputStatus.map { String(format: "%02x", $0) }.joined(separator: " ")
-        }
-
-        var summary: String {
-            let hex = statusHex
-            return QuantapCString.fill(160) { buf, n in
-                hex.withCString { quantap_fiio_hid_summary(Int32(kind.rawValue), $0, outputStatus.isEmpty ? 1 : 0, buf, n) }
-            }
-        }
-    }
-
-    static func classify(usagePage: Int, usage: Int, descriptor: Data = Data()) -> Kind {
-        let code = descriptor.withUnsafeBytes { raw in
-            quantap_fiio_hid_classify(
-                Int32(usagePage),
-                Int32(usage),
-                raw.bindMemory(to: UInt8.self).baseAddress,
-                Int32(descriptor.count)
-            )
-        }
-        return Kind(rawValue: Kind.RawValue(code)) ?? .none
-    }
-
-    static func probe(matchingProduct: String = "") -> Snapshot? {
-        var snap = QuantapFiiOHIDSnapshot()
-        let ok = matchingProduct.withCString { quantap_fiio_hid_probe($0, &snap) }
-        guard ok != 0 else { return nil }
-        let desc = withUnsafeBytes(of: &snap.descriptor) { Data($0.prefix(Int(snap.descriptorLen))) }
-        let status = withUnsafeBytes(of: &snap.outputStatus) { Array($0.prefix(Int(snap.outputStatusLen))) }
-        return Snapshot(
-            vendorID: Int(snap.vendorID),
-            productID: Int(snap.productID),
-            usagePage: Int(snap.usagePage),
-            maxInput: Int(snap.maxInput),
-            maxOutput: Int(snap.maxOutput),
-            maxFeature: Int(snap.maxFeature),
-            reportDescriptor: desc,
-            outputStatus: status,
-            kind: Kind(rawValue: Kind.RawValue(snap.kind)) ?? .none
-        )
     }
 }
 

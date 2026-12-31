@@ -23,7 +23,7 @@ private final class MagnitudeTraceCache {
            self.count == count {
             return trace
         }
-        let built = DSPParametricEQ.magnitudeTrace(curve, sampleRate: sampleRate, minHz: minHz, maxHz: maxHz, count: count)
+        let built = DSPToneResponse.magnitudeTrace(curve, sampleRate: sampleRate, minHz: minHz, maxHz: maxHz, count: count)
         self.curve = curve
         self.sampleRate = sampleRate
         self.minHz = minHz
@@ -67,19 +67,19 @@ struct DSPToneMagnitudeSketch: View {
     private var magnitudeHelp: (title: String, text: String) {
         if curve.usesConvolution {
             return (
-                "Convolution magnitude",
-                "Log Hz, dB magnitude from the imported IR (left ear) × Trim. Off and PEQ Bypass stay a flat 0 dB."
+                loc("Convolution magnitude"),
+                loc("Log Hz, dB magnitude from the imported IR (left ear) × Trim. Off and PEQ Bypass stay a flat 0 dB.")
             )
         }
         if curve.usesGraphicEQ {
             return (
-                "GraphicEQ magnitude",
-                "Log Hz, dB magnitude. GraphicEQ is the imported polyline. Dashed line is without trim; solid is what Source gets. Off and PEQ Bypass stay a flat 0 dB."
+                loc("GraphicEQ magnitude"),
+                loc("Log Hz, dB magnitude. GraphicEQ is the imported polyline. Dashed line is without trim; solid is what Source gets. Off and PEQ Bypass stay a flat 0 dB.")
             )
         }
         return (
-            "PEQ magnitude",
-            "Log Hz, dB magnitude. Parametric dots are band centers — drag Fc/gain; ⌥-drag for Q. Dashed line is the bands without trim; solid line is what Source gets. Off and PEQ Bypass stay a flat 0 dB."
+            loc("PEQ magnitude"),
+            loc("Log Hz, dB magnitude. Parametric dots are band centres — drag Fc/gain; ⌥-drag for Q. Dashed line is the bands without trim; solid line is what Source gets. Off and PEQ Bypass stay a flat 0 dB.")
         )
     }
 

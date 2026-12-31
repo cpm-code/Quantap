@@ -55,12 +55,14 @@ typedef struct QuantapGridProveApplyExecutionPlan {
     int32_t ops[quantapGridProveApplyExecMaxOps];
 } QuantapGridProveApplyExecutionPlan;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 void quantap_grid_prove_apply_execution_plan(
     int state,
     int kind,
     int event,
     int gaplessPreFence,
     QuantapGridProveApplyExecutionPlan* outPlan);
+#endif
 
 typedef struct QuantapGridProveApplyRunInputs {
     int32_t gapless;
@@ -69,12 +71,14 @@ typedef struct QuantapGridProveApplyRunInputs {
     int32_t wasScrub;
 } QuantapGridProveApplyRunInputs;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Live session sensors for prove soft-keep (bound on run-handle `begin`).
 void quantap_grid_prove_apply_run_inputs_from_plan(
     const QuantapGridProveApplyExecutionPlan* plan,
     int32_t tapGridSoftFeed,
     int32_t gridProveGaplessPreFence,
     QuantapGridProveApplyRunInputs* outInputs);
+#endif
 
 /// Keep-prove mailbox apply kinds (`quantapKeepProveApply*`).
 enum {

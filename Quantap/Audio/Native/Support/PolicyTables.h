@@ -228,9 +228,6 @@ int quantap_mix_dump_is_device(
     uint32_t tapAggregate,
     uint32_t localDACClock,
     int processTapCapture);
-#if defined(__cplusplus) || !defined(__OBJC__)
-int quantap_mix_dump_nominal_may_set(int isMusicMixDump, int processTapCapture, int authority);
-#endif
 
 int quantap_tap_grid_may_absorb(int cadenceAllowsPack, double measuredHz);
 
@@ -260,7 +257,6 @@ int quantap_same_clock_join_should_idle(
     int packedMatches,
     int alreadyLive);
 
-int quantap_mix_hunt_ready_may_unmute(int tapCadenceMatches, int cadenceLost, double measuredHz);
 #if defined(__cplusplus) || !defined(__OBJC__)
 int quantap_mix_hunt_hold_should_drain(int digitallySilent);
 #endif

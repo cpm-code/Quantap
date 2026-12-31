@@ -1,6 +1,7 @@
 import Foundation
 import Network
 @testable import Quantap
+import Synchronization
 import Testing
 
 @MainActor
@@ -211,6 +212,49 @@ final class SessionRemoteStopSleepWakeTests {
         #expect(session.dsp.upsampleMultiplier == before)
         session.applyPendingHostPipePerforms()
         #expect(session.dsp.upsampleMultiplier == want)
+    }
+
+    @Test func offMainBoundPerformNudgesLiveControlToDrainOnMain() async {
+        let control = SessionExecutionControl(manual: false)
+        let prevControl = SessionExecutionControl.activeOverride
+        let prevLoop = SessionExecutionControl.activeLoopOverride.withLock { $0 }
+        SessionExecutionControl.activeOverride = control
+        SessionExecutionControl.activeLoopOverride.withLock { $0 = control.loop }
+        defer {
+            SessionExecutionControl.activeOverride = prevControl
+            SessionExecutionControl.activeLoopOverride.withLock { $0 = prevLoop }
+        }
+
+        let session = StreamSession(preview: .idle)
+        session.registerHostPipeCommitCallbacksIfNeeded()
+        control.onMainNudge = { [weak session] in
+            session?.applyPendingHostPipePerforms()
+        }
+        _ = session.makeSessionExecutionPlayBindings()
+        defer { session.clearPlayPath() }
+
+        let targetPipe = session.analyser.pipeFormat(for: session.analyser.tapClockFormat())
+        let staleRate = targetPipe.sampleRate == 96_000 ? 44_100.0 : 96_000.0
+        session.format = StreamFormat(sampleRate: staleRate, bitDepth: 16, channels: 2)
+        let ctxBits = UInt(bitPattern: session.hostPipeCommitCtx())
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global().async {
+                var effect = QuantapHostEffect()
+                effect.duties = UInt32(quantapPipeCommitDutyPublishFormat)
+                quantap_host_perform_effect(
+                    UnsafeMutableRawPointer(bitPattern: ctxBits)!,
+                    Int32(quantapPipeCommitHostApplyEffect),
+                    &effect
+                )
+                cont.resume()
+            }
+        }
+
+        let deadline = Date().addingTimeInterval(2.0)
+        while session.format != targetPipe, Date() < deadline {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        #expect(session.format == targetPipe)
     }
 }
 

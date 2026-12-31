@@ -35,5 +35,7 @@ else
   echo "check-scripts-lint: actionlint not installed; skipped"
 fi
 
+./scripts/lib/ci-progress.sh --self-test
+./scripts/test-load-schedule.sh --self-test
 python3 scripts/check-periphery-baseline.py --self-test
 python3 scripts/check-source-boundary.py --self-test

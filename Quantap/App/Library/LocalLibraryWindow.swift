@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 enum LocalLibraryWindow {
     static let id = "local-library"
-    static let title = "Library"
+    static let title = loc("Library")
 }
 
 struct LocalLibraryView: View {
@@ -70,7 +70,10 @@ struct LocalLibraryView: View {
                         Label("Rescan", systemImage: "arrow.clockwise")
                     }
                 }
-                .infoHover("Rescan reachable folders into library index (\(library.indexedTrackCount) indexed)", title: "Rescan")
+                .infoHover(
+                    loc("Rescan reachable folders into library index (\(library.indexedTrackCount) indexed)"),
+                    title: loc("Rescan")
+                )
                 .disabled(library.isIndexing || library.roots.isEmpty)
             }
             ToolbarItem(placement: .automatic) {
@@ -80,7 +83,7 @@ struct LocalLibraryView: View {
                 Toggle(isOn: $showsQueue) {
                     Label("Up Next", systemImage: "list.bullet")
                 }
-                .infoHover("Show or hide the Up Next queue", title: "Up Next")
+                .infoHover(loc("Show or hide the Up Next queue"), title: loc("Up Next"))
             }
         }
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
@@ -268,22 +271,28 @@ struct LocalLibraryView: View {
     }
 
     private var emptyMessage: String {
-        if library.isSearching { return "No matching tracks" }
+        if library.isSearching { return loc("No matching tracks") }
         switch library.activeSection {
         case .albums:
-            return library.selectedAlbum == nil ? "No albums indexed yet" : "No tracks in this album"
+            return library.selectedAlbum == nil
+                ? loc("No albums indexed yet")
+                : loc("No tracks in this album")
         case .artists:
-            return library.selectedArtist == nil ? "No artists indexed yet" : "No tracks for this artist"
+            return library.selectedArtist == nil
+                ? loc("No artists indexed yet")
+                : loc("No tracks for this artist")
         case .hiRes:
             if let codec = library.hiResCodecFilter {
-                return "No hi-res \(codec) tracks indexed"
+                return loc("No hi-res \(codec) tracks indexed")
             }
-            return "No hi-res tracks indexed yet (24-bit+ or 88.2 kHz+)"
+            return loc("No hi-res tracks indexed yet (24-bit+ or 88.2 kHz+)")
         case .playlist:
-            return "Playlist is empty"
+            return loc("Playlist is empty")
         case .folders:
-            if library.roots.isEmpty { return "Add a folder or drag FLAC, ALAC, WAV, AIFF, DSD (.dsf/.dff), or .cue files here" }
-            return "No FLAC, ALAC, WAV, AIFF, DSD, or .cue files in this folder"
+            if library.roots.isEmpty {
+                return loc("Add a folder or drag FLAC, ALAC, WAV, AIFF, DSD (.dsf/.dff), or .cue files here")
+            }
+            return loc("No FLAC, ALAC, WAV, AIFF, DSD, or .cue files in this folder")
         }
     }
 
@@ -292,11 +301,11 @@ struct LocalLibraryView: View {
     }
 
     private var playbackOptionsHoverText: String {
-        var lines = ["ReplayGain: \(replayGainStatusSummary)"]
+        var lines = [loc("ReplayGain: \(replayGainStatusSummary)")]
         if let badge = ReplayGainMath.badgeText(appliedDb: session.dsp.activeReplayGainDb) {
-            lines.append("Applied: \(badge)")
+            lines.append(loc("Applied: \(badge)"))
         } else if session.dsp.replayGainMode != .off, !session.dsp.isUpsamplingEnabled {
-            lines.append("Bypassed while DSP is off")
+            lines.append(loc("Bypassed while DSP is off"))
         }
         return lines.joined(separator: "\n")
     }
@@ -307,7 +316,7 @@ struct LocalLibraryView: View {
         } label: {
             Label("ReplayGain", systemImage: "slider.horizontal.3")
         }
-        .infoHover(playbackOptionsHoverText, title: "ReplayGain")
+        .infoHover(playbackOptionsHoverText, title: loc("ReplayGain"))
         .popover(isPresented: $showPlaybackOptions, arrowEdge: .bottom) {
             playbackOptionsPopover
         }

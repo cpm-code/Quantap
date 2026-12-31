@@ -81,16 +81,6 @@ void quantap_signal_path_dsp_filter_name(
 void quantap_signal_path_dsp_status_filter_short(
     const char* _Nullable filterName, char* _Nullable out, int cap);
 
-void quantap_signal_path_music_hygiene_detail(
-    int hasSnapshot,
-    int looksConfirmedLossless,
-    int musicHasConflicts,
-    int streamQualityIsHiRes,
-    int losslessEnabled,
-    int soundVolume,
-    char* _Nullable out,
-    int cap);
-
 int quantap_signal_path_presentations_on(int sessionEnabled, int livePipelineAttached);
 
 /// DSP hop paints live only once the DAC accepts; hunting / held / handoff before that shows no DSP.

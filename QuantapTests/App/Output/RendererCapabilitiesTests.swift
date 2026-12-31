@@ -165,13 +165,8 @@ struct RendererCapabilitiesTests {
     }
 
     @Test func outputPolicyExclusivityAndLegacyRawValue() {
-        #expect(!(OutputPolicy.mayCombineLocalDACAndLocalRenderer()))
-        #expect(OutputPolicy.hogExclusive(.localDAC))
-        #expect(OutputPolicy.hogExclusive(.localRenderer))
-        #expect(!(OutputPolicy.hogExclusive(.off)))
         #expect(OutputPolicy.needsFanout(localMode: .localDAC, remoteSelected: true))
         #expect(!(OutputPolicy.needsFanout(localMode: .localRenderer, remoteSelected: true)))
-        #expect(OutputPolicy.defaultVolumeIsSoftware())
         // Every current raw value round-trips; every retired one still opens.
         for mode in OutputMode.allCases {
             #expect(OutputMode(rawValue: mode.persistName) == mode)
@@ -193,17 +188,7 @@ struct RendererCapabilitiesTests {
         let fromLAN = OutputPolicy.router(mode: .remoteRenderer, lanMonitorEnabled: true, remoteSelected: true)
         #expect(fromLAN.isLocalDACMode)
         #expect(fromLAN.needsFanout)
-        let localDACOnly = OutputPolicy.router(mode: .localDAC, lanMonitorEnabled: false, remoteSelected: false)
-        let local = OutputPolicy.router(mode: .localRenderer, lanMonitorEnabled: false, remoteSelected: false)
         let remoteOnly = OutputPolicy.router(mode: .remoteRenderer, lanMonitorEnabled: false, remoteSelected: true)
-        #expect(!(OutputPolicy.hogReleased(from: .localDAC, to: .localRenderer)))
-        #expect(OutputPolicy.hogReleased(from: .localDAC, to: .off))
-        #expect(OutputPolicy.hogReleased(from: .localRenderer, to: .off))
-        #expect(!(OutputPolicy.hogReleased(from: .off, to: .localDAC)))
-        #expect(OutputPolicy.fanoutStarts(from: localDACOnly, to: fromLAN))
-        #expect(OutputPolicy.fanoutStops(from: fromLAN, to: local))
-        #expect(OutputPolicy.fanoutStarts(from: remoteOnly, to: fromLAN))
-        #expect(!(OutputPolicy.fanoutStarts(from: fromLAN, to: fromLAN)))
         #expect(!(remoteOnly.needsFanout))
         #expect(fromLAN.needsFanout)
         let remoteDeselected = OutputPolicy.router(mode: .remoteRenderer, lanMonitorEnabled: true, remoteSelected: false)

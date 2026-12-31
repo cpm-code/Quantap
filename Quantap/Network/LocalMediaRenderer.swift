@@ -175,8 +175,7 @@ final nonisolated class LocalMediaRenderer: Sendable {
         return device
     }
 
-    /// A Stop that a Play will follow keeps exclusive and the HALOutput (`LocalDACStopPolicy`).
-    func stop(reason _: LocalDACStopReason) async {
+    func stop() async {
         stopNow(cancelExistingPull: true)
     }
 

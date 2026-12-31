@@ -1,4 +1,5 @@
 #include "NativeTestAssert.hpp"
+#include "DSPAttachCatalogBridge.h"
 #include "DSPPolicyBridge.h"
 #include "DSPPersistedSettingsBridge.h"
 #include "DSPParameterPresentationBridge.h"
@@ -116,6 +117,52 @@ void testRenderAndCompatible() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_phase_math_applies(quantapDSPPhaseIntermediate, quantapDSPConvolvePolyphase, 4), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_clamp_solo_delta(1, quantapDSPPhaseHybridBands, quantapDSPConvolvePolyphase, 4), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_clamp_solo_delta(1, quantapDSPPhaseMinimum, quantapDSPConvolvePolyphase, 4), 0);
+
+    quantap_dsp_compatible_snapshot(quantapDSPPhaseLinear, quantapDSPConvolvePolyphase, 4, 1, nullptr);
+    const int phases[] = {
+        quantapDSPPhaseLinear,
+        quantapDSPPhaseMinimum,
+        quantapDSPPhaseIntermediate,
+        quantapDSPPhaseGaussian,
+        quantapDSPPhaseHybridBands,
+        quantapDSPPhaseHybridTransient,
+    };
+    const int convolves[] = {
+        quantapDSPConvolvePolyphase,
+        quantapDSPConvolveHalfband,
+        quantapDSPConvolveBandwidthMix,
+        quantapDSPConvolveSpectralMix,
+    };
+    for (int phase : phases) {
+        for (int convolve : convolves) {
+            for (int mult : {1, 2, 4, 16}) {
+                for (int solo : {0, 1}) {
+                    QuantapDSPCompatibleSnapshot snap{};
+                    quantap_dsp_compatible_snapshot(phase, convolve, mult, solo, &snap);
+                    int codes[4] = {};
+                    const int n = quantap_dsp_allowed_convolves(phase, codes, 4);
+                    QUANTAP_NATIVE_EXPECT_EQ(snap.allowedConvolveCount, n);
+                    for (int i = 0; i < n; ++i) {
+                        QUANTAP_NATIVE_EXPECT_EQ(snap.allowedConvolves[i], codes[i]);
+                    }
+                    QUANTAP_NATIVE_EXPECT_EQ(snap.allowsConvolve, quantap_dsp_allows_convolve(convolve, phase));
+                    QUANTAP_NATIVE_EXPECT_EQ(snap.clampedConvolve, quantap_dsp_clamp_convolve(convolve, phase));
+                    QUANTAP_NATIVE_EXPECT_EQ(snap.usesDualInterpolators, quantap_dsp_uses_dual_interpolators(phase));
+                    QUANTAP_NATIVE_EXPECT_EQ(snap.usesPassband, quantap_dsp_uses_passband(phase));
+                    QUANTAP_NATIVE_EXPECT_EQ(snap.appliesSpectralMix, quantap_dsp_applies_spectral_mix(convolve, phase));
+                    QUANTAP_NATIVE_EXPECT_EQ(snap.appliesHalfband, quantap_dsp_applies_halfband(convolve, phase, mult));
+                    QUANTAP_NATIVE_EXPECT_EQ(snap.appliesBandwidthMix, quantap_dsp_applies_bandwidth_mix(convolve, phase, mult));
+                    QUANTAP_NATIVE_EXPECT_EQ(snap.showsSoloDelta, quantap_dsp_shows_solo_delta(convolve, phase, mult));
+                    QUANTAP_NATIVE_EXPECT_EQ(snap.kernelApplies, quantap_dsp_kernel_applies(convolve, phase, mult));
+                    QUANTAP_NATIVE_EXPECT_EQ(snap.passbandApplies, quantap_dsp_passband_applies(phase, convolve, mult));
+                    QUANTAP_NATIVE_EXPECT_EQ(snap.prototypeApplies, quantap_dsp_prototype_applies(phase, convolve, mult));
+                    QUANTAP_NATIVE_EXPECT_EQ(snap.phaseMathApplies, quantap_dsp_phase_math_applies(phase, convolve, mult));
+                    QUANTAP_NATIVE_EXPECT_EQ(snap.splitApplies, quantap_dsp_split_applies(phase, convolve, mult));
+                    QUANTAP_NATIVE_EXPECT_EQ(snap.clampedSoloDelta, quantap_dsp_clamp_solo_delta(solo, phase, convolve, mult));
+                }
+            }
+        }
+    }
 }
 
 void testOPRAAndKernelCache() {
@@ -233,8 +280,6 @@ void testPersistedSettingsRestore() {
 } // namespace
 
 void testColdLaunch() {
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_cold_multiplier_before_reconcile(), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_cold_reconfigure_before_first_handshake(), 0);
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_dsp_cold_should_reconfigure_after_reconcile(1, 1), 1);
     QUANTAP_NATIVE_EXPECT_EQ(
@@ -256,6 +301,16 @@ void testHannWeightMatchesOpenCode() {
     QUANTAP_NATIVE_EXPECT_EQ(hannWeight(0.0, 0.0, M_PI), 1.0);
 }
 
+void testMustAdoptTapClock() {
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_loop_attach_must_adopt_tap_clock(1, 88200.0, 44100.0, 4, 2), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_loop_attach_must_adopt_tap_clock(1, 96000.0, 44100.0, 4, 4), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_loop_attach_must_adopt_tap_clock(1, 44100.0, 0.0, 0, 4), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_loop_attach_must_adopt_tap_clock(1, 44100.0, 44100.0, 0, 16), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_loop_attach_must_adopt_tap_clock(1, 88200.0, 88200.0, 2, 2), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_loop_attach_must_adopt_tap_clock(0, 88200.0, 44100.0, 4, 2), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_loop_attach_must_adopt_tap_clock(1, 8000.0, 0.0, 0, 4), 0);
+}
+
 QUANTAP_NATIVE_TEST_VOID(DSPPolicyBridgePolicyTests) {
     testPointless();
     testRenderAndCompatible();
@@ -264,4 +319,5 @@ QUANTAP_NATIVE_TEST_VOID(DSPPolicyBridgePolicyTests) {
     testColdLaunch();
     testPersistedSettingsRestore();
     testHannWeightMatchesOpenCode();
+    testMustAdoptTapClock();
 }

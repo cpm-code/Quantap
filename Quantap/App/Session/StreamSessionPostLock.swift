@@ -78,36 +78,6 @@ extension TapLifecycleSnapshot {
     static let afterAllow = flags(tapMinted: true, ioStartArmed: true)
 }
 
-enum HALBufferProbe {
-    static func line(
-        side: String,
-        rate: Double,
-        requested: UInt32,
-        granted: UInt32,
-        minimum: UInt32,
-        maximum: UInt32,
-        status: String
-    ) -> String {
-        let hz: Int
-        if rate.isFinite, rate > 0 {
-            let rounded = rate.rounded()
-            hz = rounded < Double(Int.max) ? Int(rounded) : 0
-        } else {
-            hz = 0
-        }
-        return "hal-buf \(side) rate=\(hz) req=\(requested) granted=\(granted) range=[\(minimum),\(maximum)] status=\(status)"
-    }
-}
-
-enum TapTeardownAdmit {
-    static let worker = Int32(quantapTapTeardownCallerWorker)
-    static let terminate = Int32(quantapTapTeardownCallerTerminate)
-
-    static func admits(caller: Int32) -> Bool {
-        quantap_tap_teardown_admits(caller, CaptureHALWorker.isCurrent ? 1 : 0) != 0
-    }
-}
-
 enum TapIORunningWait {
     static func isLive(armed: Bool, tapPresent: Bool) -> Bool {
         quantap_tap_io_running_wait_is_live(armed ? 1 : 0, tapPresent ? 1 : 0) != 0

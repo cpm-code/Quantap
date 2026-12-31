@@ -3,45 +3,75 @@
 #include "DSPBlockLane.hpp"
 #include "QuantapDbLin.hpp"
 #include "QuantapPCMWord.hpp"
+#include "QuantapStereoConvert.hpp"
 #include "QuantapStereoMix.hpp"
 
 void quantap_dsp_widen(
     const float* src, double* left, double* right,
     int frames, int grid, float* scratch, int16_t* i16, int32_t* i32) {
     if (src == nullptr || left == nullptr || right == nullptr || frames <= 0) return;
-    vDSP_Length n = (vDSP_Length)frames;
     if (grid == 1 && scratch != nullptr && i16 != nullptr) {
-        float scale = quantap::pcm::kInt16FullScaleF, lo = quantap::pcm::kInt16MinF, hi = quantap::pcm::kInt16MaxF;
-        double inv = quantap::pcm::kInt16Unit;
-        vDSP_vsmul(src, 2, &scale, scratch, 1, n);
-        vDSP_vclip(scratch, 1, &lo, &hi, scratch, 1, n);
-        vDSP_vfixr16(scratch, 1, i16, 1, n);
-        vDSP_vflt16D(i16, 1, left, 1, n);
-        vDSP_vsmulD(left, 1, &inv, left, 1, n);
-        vDSP_vsmul(src + 1, 2, &scale, scratch, 1, n);
-        vDSP_vclip(scratch, 1, &lo, &hi, scratch, 1, n);
-        vDSP_vfixr16(scratch, 1, i16, 1, n);
-        vDSP_vflt16D(i16, 1, right, 1, n);
-        vDSP_vsmulD(right, 1, &inv, right, 1, n);
+        // Keep 1-pass NEON: fuses 10 vDSP calls and scratch bounces; NaN->0 matches vDSP_vfixr*.
+        const float32x4_t vScale = vdupq_n_f32(quantap::pcm::kInt16FullScaleF);
+        const float32x4_t vLo = vdupq_n_f32(quantap::pcm::kInt16MinF);
+        const float32x4_t vHi = vdupq_n_f32(quantap::pcm::kInt16MaxF);
+        const float32x4_t vZero = vdupq_n_f32(0.0f);
+        const double inv = quantap::pcm::kInt16Unit;
+        int i = 0;
+        for (; i + 4 <= frames; i += 4) {
+            const float32x4x2_t s = vld2q_f32(src + static_cast<size_t>(i) * 2);
+            const float32x4_t sl = vmulq_f32(s.val[0], vScale);
+            const float32x4_t sr = vmulq_f32(s.val[1], vScale);
+            const float32x4_t cl = vbslq_f32(vceqq_f32(sl, sl), vminq_f32(vHi, vmaxq_f32(vLo, sl)), vZero);
+            const float32x4_t cr = vbslq_f32(vceqq_f32(sr, sr), vminq_f32(vHi, vmaxq_f32(vLo, sr)), vZero);
+            const int32x4_t qL = vcvtnq_s32_f32(cl);
+            const int32x4_t qR = vcvtnq_s32_f32(cr);
+            vst1q_f64(left + i, vmulq_n_f64(vcvtq_f64_s64(vmovl_s32(vget_low_s32(qL))), inv));
+            vst1q_f64(left + i + 2, vmulq_n_f64(vcvtq_f64_s64(vmovl_s32(vget_high_s32(qL))), inv));
+            vst1q_f64(right + i, vmulq_n_f64(vcvtq_f64_s64(vmovl_s32(vget_low_s32(qR))), inv));
+            vst1q_f64(right + i + 2, vmulq_n_f64(vcvtq_f64_s64(vmovl_s32(vget_high_s32(qR))), inv));
+        }
+        for (; i < frames; ++i) {
+            const float sl = src[i * 2] * quantap::pcm::kInt16FullScaleF;
+            const float sr = src[i * 2 + 1] * quantap::pcm::kInt16FullScaleF;
+            const float cl = std::isnan(sl) ? 0.0f : std::fmin(std::fmax(sl, quantap::pcm::kInt16MinF), quantap::pcm::kInt16MaxF);
+            const float cr = std::isnan(sr) ? 0.0f : std::fmin(std::fmax(sr, quantap::pcm::kInt16MinF), quantap::pcm::kInt16MaxF);
+            left[i] = static_cast<double>(static_cast<int32_t>(std::rintf(cl))) * inv;
+            right[i] = static_cast<double>(static_cast<int32_t>(std::rintf(cr))) * inv;
+        }
         return;
     }
     if (grid == 2 && scratch != nullptr && i32 != nullptr) {
-        float scale = quantap::pcm::kInt24FullScaleF, lo = quantap::pcm::kInt24MinF, hi = quantap::pcm::kInt24MaxF;
-        double inv = quantap::pcm::kInt24Unit;
-        vDSP_vsmul(src, 2, &scale, scratch, 1, n);
-        vDSP_vclip(scratch, 1, &lo, &hi, scratch, 1, n);
-        vDSP_vfixr32(scratch, 1, i32, 1, n);
-        vDSP_vflt32D(i32, 1, left, 1, n);
-        vDSP_vsmulD(left, 1, &inv, left, 1, n);
-        vDSP_vsmul(src + 1, 2, &scale, scratch, 1, n);
-        vDSP_vclip(scratch, 1, &lo, &hi, scratch, 1, n);
-        vDSP_vfixr32(scratch, 1, i32, 1, n);
-        vDSP_vflt32D(i32, 1, right, 1, n);
-        vDSP_vsmulD(right, 1, &inv, right, 1, n);
+        const float32x4_t vScale = vdupq_n_f32(quantap::pcm::kInt24FullScaleF);
+        const float32x4_t vLo = vdupq_n_f32(quantap::pcm::kInt24MinF);
+        const float32x4_t vHi = vdupq_n_f32(quantap::pcm::kInt24MaxF);
+        const float32x4_t vZero = vdupq_n_f32(0.0f);
+        const double inv = quantap::pcm::kInt24Unit;
+        int i = 0;
+        for (; i + 4 <= frames; i += 4) {
+            const float32x4x2_t s = vld2q_f32(src + static_cast<size_t>(i) * 2);
+            const float32x4_t sl = vmulq_f32(s.val[0], vScale);
+            const float32x4_t sr = vmulq_f32(s.val[1], vScale);
+            const float32x4_t cl = vbslq_f32(vceqq_f32(sl, sl), vminq_f32(vHi, vmaxq_f32(vLo, sl)), vZero);
+            const float32x4_t cr = vbslq_f32(vceqq_f32(sr, sr), vminq_f32(vHi, vmaxq_f32(vLo, sr)), vZero);
+            const int32x4_t qL = vcvtnq_s32_f32(cl);
+            const int32x4_t qR = vcvtnq_s32_f32(cr);
+            vst1q_f64(left + i, vmulq_n_f64(vcvtq_f64_s64(vmovl_s32(vget_low_s32(qL))), inv));
+            vst1q_f64(left + i + 2, vmulq_n_f64(vcvtq_f64_s64(vmovl_s32(vget_high_s32(qL))), inv));
+            vst1q_f64(right + i, vmulq_n_f64(vcvtq_f64_s64(vmovl_s32(vget_low_s32(qR))), inv));
+            vst1q_f64(right + i + 2, vmulq_n_f64(vcvtq_f64_s64(vmovl_s32(vget_high_s32(qR))), inv));
+        }
+        for (; i < frames; ++i) {
+            const float sl = src[i * 2] * quantap::pcm::kInt24FullScaleF;
+            const float sr = src[i * 2 + 1] * quantap::pcm::kInt24FullScaleF;
+            const float cl = std::isnan(sl) ? 0.0f : std::fmin(std::fmax(sl, quantap::pcm::kInt24MinF), quantap::pcm::kInt24MaxF);
+            const float cr = std::isnan(sr) ? 0.0f : std::fmin(std::fmax(sr, quantap::pcm::kInt24MinF), quantap::pcm::kInt24MaxF);
+            left[i] = static_cast<double>(static_cast<int32_t>(std::rintf(cl))) * inv;
+            right[i] = static_cast<double>(static_cast<int32_t>(std::rintf(cr))) * inv;
+        }
         return;
     }
-    vDSP_vspdp(src, 2, left, 1, n);
-    vDSP_vspdp(src + 1, 2, right, 1, n);
+    quantap::stereo::deinterleaveFloatToPlanarDoubleNeon(src, left, right, frames);
 }
 
 static int crossfadeRounded(double seconds, double sampleRate) {

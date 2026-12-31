@@ -140,44 +140,11 @@ final class GridHuntMusicLiveTests {
         #expect(!(help.contains("Locked rate held")))
     }
 
-    /// DAC phase machine + `GridSession.holdsUntilLock` — hunt egress FSM is native.
-    @Test func beltWalkReWalkNeverProgramsDACPlayProgramsOnceAtProvenRate() {
-        hz = 176_400
-        let programmedHz = StreamFormat.cdRate
-        var dacPrograms = 0
+    @Test func beltHoldAndLockOwnershipAcrossHuntPhases() {
         #expect(GridSession.holdsUntilLock(phase: .hunting))
         #expect(GridSession.holdsUntilLock(phase: .held))
-        func program(_ provenHz: Double) -> Int {
-            DACIOPhaseMachine.clock(.ready, target: programmedHz, want: provenHz) == .program ? 1 : 0
-        }
-        dacPrograms += program(96_000)
-        #expect(dacPrograms == 1, "Play programs the DAC once at the proven rate")
-        #expect(program(programmedHz) == 0, "proven rate already programmed: skip")
-    }
-
-    @Test func beltHeldPlayCommitNoSetNoColdStartStaysAtParkedRate() {
-        let parkedHz = 192_000.0
-        #expect(!(GridSession.ownsLockRate(.held)), "Held Play is not skipped as a re-lock")
-        for phase in [GridSessionPhase.handingOff, .playing] {
-            #expect(EgressClock.mustForbidColdStart(
-                ownsLockRate: GridSession.ownsLockRate(phase),
-                finalEgressHz: parkedHz,
-                playHz: parkedHz
-            ), "post-commit \(phase) forbids coldStart")
-        }
-    }
-
-    @Test func beltMidHuntDACSwapOpensNominalNoProgramPlayProgramsOnce() {
-        var dacPrograms = 0
-        let programmedHz = StreamFormat.cdRate
-        let provenHz = 96_000.0
-        func program(_ want: Double) -> Int {
-            DACIOPhaseMachine.clock(.ready, target: programmedHz, want: want) == .program ? 1 : 0
-        }
-        #expect(GridSession.holdsUntilLock(phase: .hunting))
-        #expect(dacPrograms == 0, "swap mid-hunt: 0 DAC programs")
-        dacPrograms += program(provenHz)
-        #expect(dacPrograms == 1, "Play: exactly 1 program at the proven rate")
-        #expect(program(programmedHz) == 0, "already at proven rate: skip")
+        #expect(!(GridSession.ownsLockRate(.held)))
+        #expect(GridSession.ownsLockRate(.handingOff))
+        #expect(GridSession.ownsLockRate(.playing))
     }
 }

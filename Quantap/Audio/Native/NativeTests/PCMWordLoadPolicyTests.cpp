@@ -434,9 +434,7 @@ void testListenStartActionMatrix() {
     for (int match = 0; match <= 1; ++match) {
         for (int lost = 0; lost <= 1; ++lost) {
             for (double hz : rates) {
-                const int unmute = quantap_mix_hunt_ready_may_unmute(match, lost, hz);
-                QUANTAP_NATIVE_EXPECT_EQ(
-                    quantap_listen_start_may_unmute(match, lost, hz), unmute);
+                const int unmute = quantap_listen_start_may_unmute(match, lost, hz);
                 for (int dac = 0; dac <= 1; ++dac) {
                     for (int reclock = 0; reclock <= 1; ++reclock) {
                         const int want = unmute == 0
@@ -523,10 +521,6 @@ void testSpectrumHoldAndImageSplit() {
     QUANTAP_NATIVE_EXPECT(wrote > 0);
 }
 
-void testDSPLoadQualityNeverSacrifices() {
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_dsp_diagnostic_hold_stride(), 8);
-}
-
 void testCadenceWindowAndLoopPressureTapIn() {
     QUANTAP_NATIVE_EXPECT_EQ(
         quantap_tap_cadence_window_matches_wanted(kPCMRate44100, kPCMRate44100, 0), 1);
@@ -563,7 +557,6 @@ QUANTAP_NATIVE_TEST_VOID(ResidualPolicyShellPolicyTests) {
     testListenStartActionMatrix();
     testMixClockBroadcastAndDumpIdentity();
     testSpectrumHoldAndImageSplit();
-    testDSPLoadQualityNeverSacrifices();
     testCadenceWindowAndLoopPressureTapIn();
     testHardLeaveLogNotifyKeepToken();
 }

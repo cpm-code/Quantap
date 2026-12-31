@@ -546,15 +546,4 @@ extension SessionAnalyserModel {
             && session.http.format.matches(target)
             && (session.lan.dlnaFormat?.matches(target) ?? true)
     }
-
-    func confirmAdoptOpensEgress() -> Bool {
-        guard let session else { return false }
-        return PipeModeEgress.mayRequestConfirmAdoptEgress(
-            pipeReady: session.pipeMode.isReady,
-            holdsUntilLock: GridSession.holdsPipeReadyUSB(
-                phase: session.gridHuntState,
-                streaming: session.enginePlaying
-            )
-        )
-    }
 }

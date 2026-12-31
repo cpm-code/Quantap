@@ -91,8 +91,6 @@ struct QuantapPCMHTTPPumpJob {
     }
 };
 
-#include <string>
-
 namespace quantap_serve {
 
 inline void assertServerQueue(const QuantapPCMHTTPServer* server) {

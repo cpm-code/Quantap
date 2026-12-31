@@ -118,6 +118,34 @@ int dacPrerollFrames(double sampleRate, int ioFrames);
 /// Unread play lead (see `quantap_play_hold_samples`).
 int playDelayLeadFrames(double sampleRate, int ioFrames);
 int dacReadLeadFrames(int egressLeadFrames, double sampleRate, int ioFrames);
+
+Peaks fillFloat(
+    AudioBufferList* abl,
+    const uint8_t* packed,
+    int frames,
+    int gotFrames,
+    int pipeBPS,
+    int channels,
+    float gain,
+    float gainEnd,
+    double panStartL,
+    double panEndL,
+    double panStartR,
+    double panEndR);
+
+Peaks fillInteger(
+    AudioBufferList* abl,
+    const uint8_t* packed,
+    int frames,
+    int gotFrames,
+    int pipeBPS,
+    int channels,
+    int containerBytes,
+    int bits,
+    int alignedHigh,
+    float gain,
+    float gainEnd,
+    Dither& dither);
 int32_t magnitude(int32_t v);
 int32_t sampleWord(const uint8_t* packed, int frame, int channel, int pipeBPS);
 int32_t narrowedToInt16(int32_t sample, int pipeBPS);

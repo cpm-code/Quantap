@@ -9,11 +9,11 @@ enum CatalogFetchError: LocalizedError, Equatable, Sendable {
     var errorDescription: String? {
         switch self {
         case .httpStatus(let code):
-            "Catalog server returned HTTP \(code)."
+            loc("Catalogue server returned HTTP \(code).")
         case .network(let code):
-            "Network error (\(code)) while fetching catalog."
+            loc("Network error (\(code)) while fetching catalogue.")
         case .emptyBody:
-            "Catalog server returned an empty response."
+            loc("Catalogue server returned an empty response.")
         }
     }
 }

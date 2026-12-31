@@ -169,9 +169,6 @@ typedef struct QuantapDACDeviceGrid {
     int32_t placementShiftCode;
 } QuantapDACDeviceGrid;
 
-double quantap_dac_device_grid_max_value(int32_t bits);
-double quantap_dac_device_grid_min_value(int32_t bits);
-
 double quantap_software_volume_scale(double gain, int pipeBPS, int gridBits);
 
 int32_t quantap_software_volume_word(

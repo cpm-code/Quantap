@@ -5,17 +5,6 @@ import Testing
 
 extension SpectrumPolicyTests {
     @Test func meterSpanEveryBranch() {
-        #expect(SpectrumDSPAlign.default == .firPeak)
-        #expect(SpectrumDSPAlign.clamped("") == .default)
-        #expect(SpectrumDSPAlign.clamped("TAPNOW") == .default)
-        #expect(SpectrumDSPAlign.clamped("firPeak") == .firPeak)
-        #expect(Set(SpectrumDSPAlign.allCases.map(\.rawValue)).count == SpectrumDSPAlign.allCases.count)
-        #expect(!(SpectrumDSPAlign.tapNow.usesHoldFeed))
-        #expect(SpectrumDSPAlign.firPeak.usesHoldFeed)
-        #expect(SpectrumDSPAlign.tapLane(dspLive: false) == .tapNow)
-        #expect(SpectrumDSPAlign.tapLane(dspLive: false, holdPublished: 99) == .tapNow)
-        #expect(SpectrumDSPAlign.tapLane(dspLive: true, holdPublished: 0) == .tapNow)
-        #expect(SpectrumDSPAlign.tapLane(dspLive: true, holdPublished: 1) == .firPeak)
         #expect(SpectrumLRebin.stride(0) == 1)
         #expect(SpectrumLRebin.stride(4) == 4)
         #expect(SpectrumLRebin.stride(32) == SpectrumLRebin.maxStride)
@@ -44,31 +33,6 @@ extension SpectrumPolicyTests {
         #expect(hopCursor(last: 0, seq: 50_000, hopFrames: 1_024) == 50_000)
         #expect(hopCursor(last: 50_000, seq: 60_000, hopFrames: 1_024) == 59_216)
         #expect(hopCursor(last: 59_216, seq: 59_500, hopFrames: 1_024) == nil)
-        #expect(SpectrumDSPAlign.dspHopFrames(tapHop: 2_048, multiplier: 4) == 8_192)
-        #expect(SpectrumDSPAlign.dspHopFrames(tapHop: 2_048, multiplier: 1) == 2_048)
-        #expect(SpectrumDSPAlign.dspHopFrames(tapHop: 0, multiplier: 4) == 4)
-        #expect(SpectrumDSPAlign.dspHopFrames(tapHop: 2_048, multiplier: 0) == 2_048)
-        #expect(SpectrumDSPAlign.dspHopFrames(tapHop: -8, multiplier: -2) == 1)
-        // Hold feed is Source-rate: its hop is the TAP hop, never tapHop / L.
-        #expect(SpectrumDSPAlign.holdHopFrames(tapHop: 2_048) == 2_048)
-        #expect(SpectrumDSPAlign.holdHopFrames(tapHop: 0) == 1)
-        #expect(SpectrumDSPAlign.holdHopFrames(tapHop: -8) == 1)
-        for L in [1, 2, 4, 8] {
-            #expect(SpectrumDSPAlign.holdHopFrames(tapHop: 2_048) * L == SpectrumDSPAlign.dspHopFrames(tapHop: 2_048, multiplier: L), "Hold and DSP hops cover the same wall-clock at L=\(L)")
-        }
-        for align in SpectrumDSPAlign.allCases {
-            #expect(!(align.help.isEmpty))
-            #expect(SpectrumDSPAlign.clamped(align.persistName) == align)
-            #expect(align.usesHoldFeed == (align == .firPeak))
-        }
-        #expect(SpectrumDSPAlign.tapNow.help.contains("IOProc"))
-        #expect(SpectrumDSPAlign.firPeak.help.contains("Hold feed"))
-        #expect(SpectrumPushWork.allCases == [.metersAndFFT, .fftOnly, .metersOnly])
-        for work in SpectrumPushWork.allCases {
-            #expect(work.runsMeters == (work != .fftOnly))
-            #expect(work.runsFFT == (work != .metersOnly))
-            #expect(SpectrumPushWork(rawValue: work.rawValue) == work)
-        }
     }
 
     @Test func fFTFanoutIndependentHopsEveryBranch() {

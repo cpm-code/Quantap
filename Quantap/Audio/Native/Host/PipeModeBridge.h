@@ -23,14 +23,6 @@ enum {
     quantapPipeProcessHopDSP = 2
 };
 
-/// PipeModeReadyHandoff.Step CaseIterable order.
-enum {
-    quantapPipeModeStepWaitSourceRate = 0,
-    quantapPipeModeStepConfigure = 1,
-    quantapPipeModeStepWaitDACReadyHeld = 2,
-    quantapPipeModeStepPlayZeroWipeOpen = 3
-};
-
 int quantap_pipe_mode_source_rate_confirmed(
     int ownsLockRate, double lockedHz);
 /// Live hunt slot when one exists; otherwise the bound snapshot. 0 when neither is present.
@@ -55,19 +47,13 @@ double quantap_pipe_source_snapshot_locked_hz(QuantapPipeSourceSnapshot* _Nonnul
 int quantap_pipe_source_snapshot_confirmed(QuantapPipeSourceSnapshot* _Nonnull snapshot);
 
 int quantap_pipe_mode_may_configure_on(int sourceConfirmed);
-int quantap_pipe_mode_may_configure_without_source(int streaming);
 
 int quantap_pipe_mode_arms_session_before_source_confirm(
     int turningOn, int streaming, int preview);
 
 int quantap_pipe_mode_may_open(int dacReady, int playZeroWipeDone);
 
-/// `completedMask` bit i set when step i finished (see quantapPipeModeStep*).
-int quantap_pipe_mode_may_perform(
-    int step, uint32_t completedMask, int sourceConfirmed, int dacReady);
-
 double quantap_pipe_mode_egress_rate(double mixHz, int multiplierL, int wantsDSPOn);
-int quantap_pipe_mode_rates_match(double a, double b);
 int quantap_pipe_mode_all_match(double pack, double ring, double usb, double client);
 int quantap_pipe_mode_is_dsp_rate_hop(double pack, double ring, double usb, double client);
 #if defined(__cplusplus) || !defined(__OBJC__)
@@ -76,26 +62,14 @@ int quantap_pipe_ready_dac_fail_leaves_live(
     int egressAccepting, int handoffIdle, double targetHz, double clientHz);
 #endif
 int quantap_pipe_mode_should_assert_ready_quad(double usb, double client);
-int quantap_pipe_mode_programmed_triple_matches(
-    double clock, double client, double ring);
 
-int quantap_pipe_mode_may_request_confirm_adopt_egress(
-    int pipeReady, int holdsUntilLock);
 int quantap_pipe_mode_may_program_pipe_ready_usb(int holdsUntilLock);
 int quantap_pipe_mode_may_restore_playback_after_ready(
     int holdsUntilLock, int postLockScrubPending);
 int quantap_pipe_mode_ignores_duplicate_click(int wantOn, int pipeMode);
 
-/// pipeReadyOff play — sole USB Set for the Off stamp.
-int quantap_dsp_off_restamp_pipe_ready_off_play_usb_sets(void);
-
 /// afterOffProgram → 0; else mixLiveAtTarget → 0 else 1.
 int quantap_dsp_off_restamp_rebuild_usb_sets(int mixLiveAtTarget, int afterOffProgram);
-
-/// One Off toggle = play sets + rebuild(afterOffProgram=1).
-int quantap_dsp_off_restamp_usb_sets_per_off_toggle(int mixLiveAfterPipeReadyOff);
-
-/// generations * usbSetsPerOffToggle (generations clamped >= 0).
 
 enum {
     quantapRemoteProfileDSPIntentKeep = 0,
@@ -108,7 +82,6 @@ int quantap_remote_profile_dsp_intent_resolve(
 
 int quantap_dsp_intent_persisted_want_on(int userChoseOff, int hasGlobal, int global, int hasUID, int uidEnabled);
 int quantap_dsp_intent_uid_needs_heal(int userChoseOff, int globalOff, int hasUID, int uidEnabled);
-int quantap_dsp_intent_ready_mirrors_match(int sessionOn, int pipeModeReady, int pipeModeDSPOnReady);
 int32_t quantap_cold_start_dac_usb_should_defer(
     int32_t sessionOn,
     int32_t userChoseOff,

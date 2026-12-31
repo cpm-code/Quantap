@@ -37,9 +37,6 @@ typedef struct QuantapAudioFileMetadata {
 } QuantapAudioFileMetadata;
 
 int32_t quantap_file_supports_path(const char* _Nullable path);
-#if defined(__cplusplus) || !defined(__OBJC__)
-int32_t quantap_file_probe(const char* _Nullable path, QuantapAudioFileInfo* _Nullable infoOut);
-#endif
 int32_t quantap_file_probe_metadata(
     const char* _Nullable path,
     QuantapAudioFileInfo* _Nullable infoOut,

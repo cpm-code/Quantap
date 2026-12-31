@@ -64,10 +64,22 @@ QuantapSRCPeaks quantap_src_pack(
     if (interleaved == nullptr || out == nullptr || dither == nullptr) return peaks;
     if (frames <= 0) return peaks;
     QuantapSRCGrid grid = quantap_src_grid_of(outBPS);
-    double peakL = 0;
-    double peakR = 0;
-    vDSP_maxmgvD(interleaved, 2, &peakL, (vDSP_Length)frames);
-    vDSP_maxmgvD(interleaved + 1, 2, &peakR, (vDSP_Length)frames);
+    float64x2_t maxL = vdupq_n_f64(0.0);
+    float64x2_t maxR = vdupq_n_f64(0.0);
+    int i = 0;
+    for (; i + 2 <= frames; i += 2) {
+        const float64x2x2_t s = vld2q_f64(interleaved + static_cast<size_t>(i) * 2);
+        maxL = vmaxq_f64(maxL, vabsq_f64(s.val[0]));
+        maxR = vmaxq_f64(maxR, vabsq_f64(s.val[1]));
+    }
+    double peakL = vmaxvq_f64(maxL);
+    double peakR = vmaxvq_f64(maxR);
+    for (; i < frames; ++i) {
+        const double al = std::fabs(interleaved[i * 2]);
+        const double ar = std::fabs(interleaved[i * 2 + 1]);
+        if (al > peakL) peakL = al;
+        if (ar > peakR) peakR = ar;
+    }
     quantap::dither_pack::packInterleavedDouble(
         &dither->state, &dither->prevL, &dither->prevR, interleaved, frames, grid, out);
     peaks.peakL = (float)(std::isfinite(peakL) ? peakL : 0);

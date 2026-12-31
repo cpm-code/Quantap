@@ -1,40 +1,56 @@
 import Foundation
 
 enum DSPCompatible {
+    static func snapshot(
+        phase: DSPPhase,
+        convolve: DSPConvolve = .polyphase,
+        multiplier: Int = 1,
+        soloOn: Bool = false
+    ) -> QuantapDSPCompatibleSnapshot {
+        var snap = QuantapDSPCompatibleSnapshot()
+        quantap_dsp_compatible_snapshot(
+            phase.bridgeCode,
+            convolve.bridgeCode,
+            pipeInt(multiplier),
+            soloOn ? 1 : 0,
+            &snap
+        )
+        return snap
+    }
+
     static func allowedConvolves(for phase: DSPPhase) -> [DSPConvolve] {
-        var codes = [Int32](repeating: 0, count: 4)
-        let n = codes.withUnsafeMutableBufferPointer { buf in
-            quantap_dsp_allowed_convolves(phase.bridgeCode, buf.baseAddress, Int32(buf.count))
-        }
-        return (0..<Int(n)).compactMap { DSPConvolve.fromBridgeCode(codes[$0]) }
+        let snap = snapshot(phase: phase)
+        let codes = [snap.allowedConvolves.0, snap.allowedConvolves.1, snap.allowedConvolves.2, snap.allowedConvolves.3]
+        let count = max(0, min(Int(snap.allowedConvolveCount), codes.count))
+        return codes.prefix(count).compactMap { DSPConvolve.fromBridgeCode($0) }
     }
 
     static func allows(_ convolve: DSPConvolve, phase: DSPPhase) -> Bool {
-        quantap_dsp_allows_convolve(convolve.bridgeCode, phase.bridgeCode) != 0
+        snapshot(phase: phase, convolve: convolve).allowsConvolve != 0
     }
 
     static func clampConvolve(_ convolve: DSPConvolve, phase: DSPPhase) -> DSPConvolve {
-        DSPConvolve.fromBridgeCode(quantap_dsp_clamp_convolve(convolve.bridgeCode, phase.bridgeCode)) ?? .polyphase
+        DSPConvolve.fromBridgeCode(snapshot(phase: phase, convolve: convolve).clampedConvolve) ?? .polyphase
     }
 
     static func kernelApplies(convolve: DSPConvolve, phase: DSPPhase, multiplier: Int) -> Bool {
-        quantap_dsp_kernel_applies(convolve.bridgeCode, phase.bridgeCode, pipeInt(multiplier)) != 0
+        snapshot(phase: phase, convolve: convolve, multiplier: multiplier).kernelApplies != 0
     }
 
     static func passbandApplies(phase: DSPPhase, convolve: DSPConvolve, multiplier: Int) -> Bool {
-        quantap_dsp_passband_applies(phase.bridgeCode, convolve.bridgeCode, pipeInt(multiplier)) != 0
+        snapshot(phase: phase, convolve: convolve, multiplier: multiplier).passbandApplies != 0
     }
 
     static func prototypeApplies(phase: DSPPhase, convolve: DSPConvolve, multiplier: Int) -> Bool {
-        quantap_dsp_prototype_applies(phase.bridgeCode, convolve.bridgeCode, pipeInt(multiplier)) != 0
+        snapshot(phase: phase, convolve: convolve, multiplier: multiplier).prototypeApplies != 0
     }
 
     static func phaseMathApplies(phase: DSPPhase, convolve: DSPConvolve, multiplier: Int) -> Bool {
-        quantap_dsp_phase_math_applies(phase.bridgeCode, convolve.bridgeCode, pipeInt(multiplier)) != 0
+        snapshot(phase: phase, convolve: convolve, multiplier: multiplier).phaseMathApplies != 0
     }
 
     static func splitApplies(phase: DSPPhase, convolve: DSPConvolve, multiplier: Int) -> Bool {
-        quantap_dsp_split_applies(phase.bridgeCode, convolve.bridgeCode, pipeInt(multiplier)) != 0
+        snapshot(phase: phase, convolve: convolve, multiplier: multiplier).splitApplies != 0
     }
 
     static func clampSoloDelta(
@@ -43,7 +59,7 @@ enum DSPCompatible {
         convolve: DSPConvolve,
         multiplier: Int
     ) -> Bool {
-        quantap_dsp_clamp_solo_delta(on ? 1 : 0, phase.bridgeCode, convolve.bridgeCode, pipeInt(multiplier)) != 0
+        snapshot(phase: phase, convolve: convolve, multiplier: multiplier, soloOn: on).clampedSoloDelta != 0
     }
 }
 

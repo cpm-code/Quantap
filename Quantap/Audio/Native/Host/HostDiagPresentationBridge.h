@@ -6,23 +6,6 @@
 
 QUANTAP_C_BRIDGE_BEGIN
 
-typedef struct QuantapHALProbeFacts {
-    int32_t ingestOn;
-    uint64_t ioCallbacks;
-    uint32_t ioBufferFrames;
-    double probeUs;
-    double residualUs;
-    double lsbUs;
-    double missUs;
-    double absorbUs;
-    double packUs;
-    double convertUs;
-    double stereoPackUs;
-    double writeUs;
-    double gridUs;
-    double huntUs;
-} QuantapHALProbeFacts;
-
 typedef struct QuantapHALOverloadFacts {
     int32_t tapOverloads;
     int32_t outputOverloads;
@@ -31,11 +14,6 @@ typedef struct QuantapHALOverloadFacts {
     int32_t hasLastEvent;
     char lastEvent[24];
 } QuantapHALOverloadFacts;
-
-void quantap_hal_probe_chip_label(
-    const QuantapHALProbeFacts* _Nullable facts,
-    char* _Nullable buf,
-    int32_t cap);
 
 void quantap_hal_overload_label(
     const QuantapHALOverloadFacts* _Nullable facts,
@@ -87,20 +65,6 @@ void quantap_dsp_tone_plot_band_hsb(
 
 QuantapRGBA quantap_spectrum_gpu_color(int32_t id);
 QuantapRGBA quantap_spectrum_gpu_fill(float r, float g, float b);
-
-void quantap_post_scrub_line(
-    const char* _Nullable tag,
-    int32_t hasPos,
-    double posSeconds,
-    double measuredHz,
-    int32_t matches,
-    int32_t lost,
-    int32_t musicIO,
-    int32_t hold,
-    int32_t splice,
-    double sinceScrubSeconds,
-    char* _Nullable buf,
-    int32_t cap);
 
 void quantap_paths_app_support_name(char* _Nullable out, int cap);
 int32_t quantap_paths_is_own_virtual_device(const char* _Nullable name);

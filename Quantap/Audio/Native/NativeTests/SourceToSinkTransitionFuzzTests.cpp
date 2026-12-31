@@ -266,8 +266,6 @@ void runStageAction(SplitMix64& rng, FuzzModel& model) {
     static constexpr std::array<int, 4> kMultipliers = {1, 2, 4, 8};
     static constexpr std::array<int, 3> kBlockFrames = {256, 512, 1024};
     static constexpr std::array<double, 4> kCeilings = {-3.0, -1.0, -0.5, -0.1};
-    static constexpr std::array<double, 4> kCompareIR = {1.0, 0.0, 0.0, 0.0};
-    static constexpr std::array<double, 3> kRates = {44100.0, 48000.0, 96000.0};
 
     QuantapLivePipelineKernelSnap kernel{};
     kernel.multiplier = kMultipliers[rng.range(static_cast<uint32_t>(kMultipliers.size()))];
@@ -290,18 +288,15 @@ void runStageAction(SplitMix64& rng, FuzzModel& model) {
         live.compare.filterLength = rng.chance(1, 2) ? 127 : 255;
         live.compareToneGen = ++model.compareToneGen;
 
-        QuantapToneBlob blob{};
-        blob.ir = kCompareIR.data();
-        blob.nTaps = static_cast<int>(kCompareIR.size());
-        blob.trimGain = 1.0;
-        blob.bypass = 0;
-        blob.kind = "fuzz";
-        quantap_source_to_sink_stage_compare_tone(&blob, kRates[rng.range(static_cast<uint32_t>(kRates.size()))]);
+        QuantapToneSpec cmpSpec{};
+        cmpSpec.on = 1;
+        cmpSpec.trimDb = rng.chance(1, 2) ? -3.0 : 0.0;
+        quantap_source_to_sink_stage_tone_spec(1, &cmpSpec);
     } else {
         live.abOutput = quantapDSPABOutputLiveFIR;
         live.abKind = quantapDSPABKindNone;
         live.abHoldArmed = 0;
-        quantap_source_to_sink_stage_compare_tone(nullptr, 0.0);
+        quantap_source_to_sink_stage_tone_spec(1, nullptr);
     }
 
     quantap_source_to_sink_stage_dsp_kernel(rng.chance(4, 5) ? &kernel : nullptr, live);
@@ -540,7 +535,7 @@ QUANTAP_NATIVE_TEST_VOID(SourceToSinkTransitionFuzzTests) {
         runSeed(seedIndex);
     }
 
-    quantap_source_to_sink_stage_compare_tone(nullptr, 0.0);
+    quantap_source_to_sink_stage_tone_spec(1, nullptr);
     quantap_source_to_sink_stage_dsp_kernel(nullptr, defaultLiveRun());
     quantap::sourcesink::resetPreClaimDSPStaging();
     quantap_http_idle_rearm_reset_facts();

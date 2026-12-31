@@ -164,22 +164,6 @@ void quantap_tap_egress_lead_plan(
 
 extern "C" {
 
-int quantap_fanout_live_pack_wipe_requires_barrier(void) {
-    return 1;
-}
-
-const char* quantap_fanout_live_pack_wipe_barrier_check_script(void) {
-    return "scripts/check-fanout-live-pack-wipe-barrier.py";
-}
-
-int quantap_fanout_off_tail_barrier_before_stop(void) {
-    return 1;
-}
-
-} // extern "C"
-
-extern "C" {
-
 int64_t quantap_fnv1a64(const uint8_t* bytes, int count) {
     uint64_t hash = 0xcbf29ce484222325ULL;
     const uint64_t prime = 0x100000001b3ULL;

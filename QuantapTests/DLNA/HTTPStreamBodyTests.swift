@@ -6,24 +6,6 @@ struct HTTPStreamBodyTests {
     private let pcm16 = StreamFormat(sampleRate: StreamFormat.cdRate, bitDepth: 16, channels: 2)
     private let pcm24 = StreamFormat(sampleRate: 88_200, bitDepth: 24, channels: 2)
 
-    @Test func hTTPRearmReasonLogsIdleAndAbortOnlyNotReadyOutput() {
-        let reasons: [HTTPRearmReason] = [.idleOutput, .readyOutput, .abortedReclock]
-        #expect(reasons.map(\.rawValue) == [0, 1, 2])
-        for reason in reasons {
-            switch reason {
-            case .idleOutput:
-                #expect(reason.successLine == "HTTP GET re-armed (HTTP→ was idle)")
-            case .readyOutput:
-                #expect(reason.successLine == nil, "applyReadyOutput already logs the format; no second line")
-            case .abortedReclock:
-                #expect(reason.successLine == "HTTP GET re-armed after aborted reclock")
-            @unknown default:
-                Issue.record("reason \(reason)")
-            }
-        }
-        #expect(Set(reasons.compactMap(\.successLine)).count == 2, "distinct lines")
-    }
-
     @Test func defaultIsWAVForSignatureRendu() {
         #expect(HTTPStreamBody.default == .wav)
         #expect(HTTPStreamBody.wav.sendsWAVHeader)
@@ -339,17 +321,6 @@ extension HTTPStreamBodyTests {
         #expect(throws: UPnPSOAP.SOAPError.fault(701)) {
             try UPnPSOAP.reply(faultResult)
         }
-
-        let chooseRate = RemoteRendererPCMRateMenuSelection.choose
-        #expect(RemoteRendererPCMRateMenuSelection.parse(chooseRate.tag) == chooseRate)
-        let rate192 = QuantapRemoteRendererPCMRateMenu(isChoose: 0, hertz: 192_000)
-        #expect(RemoteRendererPCMRateMenuSelection.parse(rate192.tag) == rate192)
-        #expect(RemoteRendererPCMRateMenuSelection.parse("bogus") == nil)
-        let chooseDepth = RemoteRendererPCMDepthMenuSelection.choose
-        #expect(RemoteRendererPCMDepthMenuSelection.parse(chooseDepth.tag) == chooseDepth)
-        let depth24 = RemoteRendererPCMDepthMenuSelection.bits(24)
-        #expect(RemoteRendererPCMDepthMenuSelection.parse(depth24.tag) == depth24)
-        #expect(RemoteRendererPCMDepthMenuSelection.parse("bogus") == nil)
     }
 
     @Test @MainActor func rendererProfileKeyMergeAndDIDLXMLEscaping() throws {

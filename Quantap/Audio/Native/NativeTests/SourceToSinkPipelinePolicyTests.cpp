@@ -24,58 +24,6 @@
 
 namespace {
 
-constexpr double kGainSOS[10] = {1.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0};
-
-QuantapToneBlob gainBlob(int sections, const char* kind) {
-    QuantapToneBlob blob{};
-    blob.sos = kGainSOS;
-    blob.nSections = sections;
-    blob.trimGain = 1;
-    blob.kind = kind;
-    return blob;
-}
-
-int32_t toneStale() {
-    int32_t stale = -1;
-    quantap_source_to_sink_tone_rate(&stale);
-    return stale;
-}
-
-std::string toneKind(const QuantapToneEQ* eq) {
-    QuantapToneStatus status{};
-    quantap_tone_eq_status(eq, &status);
-    return status.kind;
-}
-
-void testToneStagedBeforeArmLoadsAtArm() {
-    const QuantapToneBlob blob = gainBlob(1, "sos 1");
-    quantap_source_to_sink_stage_tone(&blob, kPCMRate44100);
-    QUANTAP_NATIVE_EXPECT_EQ(toneStale(), 0);
-    QuantapToneEQ* eq = quantap_tone_eq_create(kPCMRate44100, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halAttachTone(eq, kPCMRate44100), 1);
-    QUANTAP_NATIVE_EXPECT_DBL(quantap_source_to_sink_tone_rate(nullptr), kPCMRate44100);
-    QUANTAP_NATIVE_EXPECT_EQ(toneStale(), 0);
-    QUANTAP_NATIVE_EXPECT(toneKind(eq) == "sos 1");
-    quantap::sourcesink::halDetachTone(eq);
-    QUANTAP_NATIVE_EXPECT(eq == nullptr);
-    QUANTAP_NATIVE_EXPECT_DBL(quantap_source_to_sink_tone_rate(nullptr), 0.0);
-}
-
-void testToneWrongRateWaitsForRedesign() {
-    const QuantapToneBlob stale = gainBlob(1, "sos 1");
-    quantap_source_to_sink_stage_tone(&stale, kPCMRate48000);
-    QuantapToneEQ* eq = quantap_tone_eq_create(kPCMRate44100, 0);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halAttachTone(eq, kPCMRate44100), 0);
-    QUANTAP_NATIVE_EXPECT_EQ(toneStale(), 1);
-    QUANTAP_NATIVE_EXPECT(toneKind(eq) == "bypass");
-    const QuantapToneBlob redesign = gainBlob(2, "sos 2");
-    quantap_source_to_sink_stage_tone(&redesign, kPCMRate44100);
-    QUANTAP_NATIVE_EXPECT_EQ(toneStale(), 0);
-    QUANTAP_NATIVE_EXPECT(toneKind(eq) == "sos 2");
-    quantap::sourcesink::halDetachTone(eq);
-    QUANTAP_NATIVE_EXPECT_EQ(toneStale(), 0);
-}
-
 void testDSPMixLEgressLeadMatchesCapture() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_play_path_dac_egress_lead_frames(1), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_play_path_dac_egress_lead_frames(0), -1);
@@ -197,8 +145,6 @@ int runSourceToSinkPipelinePolicyTests() {
     testMusicPlayKickSkipsMixParkWhileLockedLive();
     testDSPDeadlinePackedEgressNeedsEgressRingNotIngress();
     testVUPeaksEmptyWithoutSlot();
-    testToneStagedBeforeArmLoadsAtArm();
-    testToneWrongRateWaitsForRedesign();
     if (runSourceToSinkPipelinePolicyTestsMore() != 0) return 1;
     return quantap::native_test::failureCount() - start;
 }

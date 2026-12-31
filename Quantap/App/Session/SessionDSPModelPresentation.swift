@@ -48,12 +48,12 @@ extension SessionDSPModel {
     var remoteCapsSummary: String {
         guard let session, session.usesRemoteHTTP else { return "—" }
         let advertised = session.lan.advertisedRemoteCaps.isUnknown
-            ? "Renderer did not advertise supported rates"
+            ? loc("Renderer did not advertise supported rates")
             : session.lan.advertisedRemoteCaps.detailLabel
         if let ceiling = session.lan.ceilingForSelectedRemoteRenderer() {
-            return "\(ceiling.capabilities.detailLabel) · advertised \(advertised)"
+            return loc("\(ceiling.capabilities.detailLabel) · advertised \(advertised)")
         }
-        return "set max PCM · advertised \(advertised)"
+        return loc("set max PCM · advertised \(advertised)")
     }
 
     var remoteRendererPCMRateMenuSelection: RemoteRendererPCMRateMenuSelection {
@@ -218,10 +218,10 @@ extension SessionDSPModel {
     var tonePeakCaption: String {
         guard let session, session.dsp.isUpsamplingEnabled, session.dspAB.isHearingToneShaping else { return "" }
         let peak = max(session.telemetry.dspTonePeak, 0)
-        if peak >= 0.99 { return "Peak after curve: clipping" }
-        if peak < 0.001 { return "Peak after curve: silence" }
+        if peak >= 0.99 { return loc("Peak after curve: clipping") }
+        if peak < 0.001 { return loc("Peak after curve: silence") }
         let db = LevelMeterScale.db(from: peak)
-        return String(format: "Peak after curve: %.1f dBFS", db)
+        return loc("Peak after curve: \(String(format: "%.1f", db)) dBFS")
     }
 
     enum ToneImportOutcome: Equatable {
@@ -245,7 +245,7 @@ extension SessionDSPModel {
             return session.volume.unitVolumeLevelDb
         }
         let level: Double = if let curve = unitVolumeHearingCurve(), rate >= StreamFormat.minRate {
-            DSPParametricEQ.meanLevelDb(
+            DSPToneResponse.meanLevelDb(
                 curve,
                 sampleRate: rate,
                 minHz: DSPToneBand.minHz,

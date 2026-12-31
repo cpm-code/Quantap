@@ -59,21 +59,11 @@ typedef struct QuantapTapPathPlan {
 
 QuantapTapPath* _Nullable quantap_tap_path_create(void);
 void quantap_tap_path_destroy(QuantapTapPath* _Nullable path);
-void quantap_tap_path_retain(QuantapTapPath* _Nullable path);
-void quantap_tap_path_release(QuantapTapPath* _Nullable path);
 void quantap_tap_path_set_plan(QuantapTapPath* path, const QuantapTapPathPlan* plan);
-void quantap_tap_path_update_mix_pack(
-    QuantapTapPath* _Nullable path,
-    double mixRate,
-    double outRate,
-    int outBits,
-    int outChannels);
-int quantap_tap_container_bytes(int planar, int isFloat, int bits, int bytesPerFrame, int channels);
 void quantap_tap_path_reset_src(QuantapTapPath* _Nullable path);
 void quantap_tap_path_wait_src(QuantapTapPath* _Nullable path);
 
 typedef void (*QuantapSpectrumTapFn)(void* _Nullable ctx, const float* interleaved, int frames, double rate);
-int quantap_tap_spectrum_feed_is_due(const uint32_t* _Nullable armed);
 
 void quantap_tap_path_set_spectrum(
     QuantapTapPath* path,
@@ -93,17 +83,6 @@ void quantap_tap_path_set_grid_hunt(
     QuantapGridHuntWakeFn _Nullable wake,
     void* _Nullable wakeCtx);
 
-/// Hold TAP writes until an all-zero IOProc followed by a non-zero sample.
-void quantap_tap_path_arm_egress_on_first_sample(QuantapTapPath* _Nullable path);
-/// Post-lock scrub hold: drop pre-seek audio until Off->non-Off or zero->sample after `note_seek_scrub_issued`.
-void quantap_tap_path_arm_egress_for_seek(QuantapTapPath* _Nullable path);
-void quantap_tap_path_note_seek_scrub_issued(QuantapTapPath* _Nullable path);
-void quantap_tap_path_disarm_egress_hold(QuantapTapPath* _Nullable path);
-int quantap_tap_path_egress_hold_state(const QuantapTapPath* _Nullable path);
-int32_t quantap_tap_path_wait_pack_idle(QuantapTapPath* _Nullable path, uint64_t timeoutNs);
-uint32_t quantap_tap_path_new_generation(QuantapTapPath* _Nullable path, const char* why, int32_t* _Nullable wiped);
-uint32_t quantap_tap_path_generation(const QuantapTapPath* _Nullable path);
-
 void quantap_tap_path_set_hunt_sensors(
     QuantapTapPath* _Nullable path,
     int modified24,
@@ -112,7 +91,6 @@ void quantap_tap_path_set_hunt_sensors(
     float meanBest,
     int musicIO,
     int prove, int softFeed);
-void quantap_tap_path_set_hunt_music_io(QuantapTapPath* _Nullable path, int musicIO);
 
 /// Cached TAP native Hz for hunt; never query HAL from TAP IOProc/on_window.
 void quantap_tap_path_set_hunt_tap_native_hz(
@@ -125,23 +103,10 @@ enum {
     quantapSlidingResetDepth = 2
 };
 
-void quantap_tap_path_reset_sliding_grid(QuantapTapPath* _Nullable path);
-void quantap_tap_path_reset_sliding_rate(QuantapTapPath* _Nullable path);
-void quantap_tap_path_reset_sliding_depth(QuantapTapPath* _Nullable path);
-uint32_t quantap_tap_path_sliding_reset_pending(const QuantapTapPath* _Nullable path);
-
 int quantap_tap_path_sliding_is_on(const QuantapTapPath* _Nullable path);
 int quantap_tap_path_ioproc_first_off(const QuantapTapPath* _Nullable path);
 int quantap_tap_path_ioproc_saw_off_unit_dyadic(const QuantapTapPath* _Nullable path);
-uint32_t quantap_tap_path_off_ioproc_total(const QuantapTapPath* _Nullable path);
-int quantap_tap_path_off_burst_hard(const QuantapTapPath* _Nullable path);
-int quantap_tap_path_off_ioproc_run(const QuantapTapPath* _Nullable path);
-int quantap_tap_path_ioproc_budget(const QuantapTapPath* _Nullable path);
-int quantap_tap_path_budget_ioproc_used(const QuantapTapPath* _Nullable path);
 int quantap_tap_path_sliding_is_off(const QuantapTapPath* _Nullable path);
-int quantap_tap_path_sliding_is_building(const QuantapTapPath* _Nullable path);
-int quantap_tap_path_sliding_good_run(const QuantapTapPath* _Nullable path);
-int quantap_tap_path_sliding_depth_material(const QuantapTapPath* _Nullable path);
 int quantap_tap_path_sliding_confirm_windows(const QuantapTapPath* _Nullable path);
 int quantap_tap_path_sliding_confirm_bits(const QuantapTapPath* _Nullable path);
 
@@ -168,12 +133,48 @@ typedef struct QuantapTapSlidingStatus {
     uint32_t offIoprocTotal;
 } QuantapTapSlidingStatus;
 
-void quantap_tap_path_sliding_status(
-    const QuantapTapPath* _Nullable path,
-    QuantapTapSlidingStatus* _Nonnull out);
 uint64_t quantap_tap_path_cadence_encode(double hz, int lost);
 void quantap_tap_path_cadence_decode(uint64_t word, double* _Nullable hz, int* _Nullable lost);
 int quantap_tap_path_read_spectrum(QuantapTapPath* path, float* _Nullable dst, int maxFrames, double* _Nullable rate);
+
+#if defined(__cplusplus) || !defined(__OBJC__)
+void quantap_tap_path_retain(QuantapTapPath* _Nullable path);
+void quantap_tap_path_release(QuantapTapPath* _Nullable path);
+void quantap_tap_path_update_mix_pack(
+    QuantapTapPath* _Nullable path,
+    double mixRate,
+    double outRate,
+    int outBits,
+    int outChannels);
+int quantap_tap_container_bytes(int planar, int isFloat, int bits, int bytesPerFrame, int channels);
+int quantap_tap_spectrum_feed_is_due(const uint32_t* _Nullable armed);
+/// Hold TAP writes until an all-zero IOProc followed by a non-zero sample.
+void quantap_tap_path_arm_egress_on_first_sample(QuantapTapPath* _Nullable path);
+/// Post-lock scrub hold: drop pre-seek audio until Off->non-Off or zero->sample after `note_seek_scrub_issued`.
+void quantap_tap_path_arm_egress_for_seek(QuantapTapPath* _Nullable path);
+void quantap_tap_path_note_seek_scrub_issued(QuantapTapPath* _Nullable path);
+void quantap_tap_path_disarm_egress_hold(QuantapTapPath* _Nullable path);
+int quantap_tap_path_egress_hold_state(const QuantapTapPath* _Nullable path);
+int32_t quantap_tap_path_wait_pack_idle(QuantapTapPath* _Nullable path, uint64_t timeoutNs);
+uint32_t quantap_tap_path_new_generation(QuantapTapPath* _Nullable path, const char* why, int32_t* _Nullable wiped);
+uint32_t quantap_tap_path_generation(const QuantapTapPath* _Nullable path);
+void quantap_tap_path_set_hunt_music_io(QuantapTapPath* _Nullable path, int musicIO);
+void quantap_tap_path_reset_sliding_grid(QuantapTapPath* _Nullable path);
+void quantap_tap_path_reset_sliding_rate(QuantapTapPath* _Nullable path);
+void quantap_tap_path_reset_sliding_depth(QuantapTapPath* _Nullable path);
+uint32_t quantap_tap_path_sliding_reset_pending(const QuantapTapPath* _Nullable path);
+uint32_t quantap_tap_path_off_ioproc_total(const QuantapTapPath* _Nullable path);
+int quantap_tap_path_off_burst_hard(const QuantapTapPath* _Nullable path);
+int quantap_tap_path_off_ioproc_run(const QuantapTapPath* _Nullable path);
+int quantap_tap_path_ioproc_budget(const QuantapTapPath* _Nullable path);
+int quantap_tap_path_budget_ioproc_used(const QuantapTapPath* _Nullable path);
+int quantap_tap_path_sliding_is_building(const QuantapTapPath* _Nullable path);
+int quantap_tap_path_sliding_good_run(const QuantapTapPath* _Nullable path);
+int quantap_tap_path_sliding_depth_material(const QuantapTapPath* _Nullable path);
+void quantap_tap_path_sliding_status(
+    const QuantapTapPath* _Nullable path,
+    QuantapTapSlidingStatus* _Nonnull out);
+#endif
 
 typedef struct QuantapTapProbeView {
     int numberBuffers;
@@ -190,15 +191,19 @@ int quantap_tap_path_take_probe(
     QuantapTapProbeView* view);
 void quantap_tap_path_on_buffer(QuantapTapPath* path, const AudioBufferList* _Nonnull abl, int spectrum) QUANTAP_RT;
 void quantapTapPathConsume(void* _Nullable ctx, const AudioBufferList* _Nonnull abl);
+#if QUANTAP_TEST_HOOKS
+void quantap_tap_path_test_read_side_wakes(
+    QuantapTapPath* _Nullable path,
+    int32_t* _Nullable park,
+    int32_t* _Nullable apply);
+#endif
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// 0 Music, 1 synthetic; switching to synthetic spins until Music consume drains (50 ms cap).
 int32_t quantap_tap_path_set_input_source(QuantapTapPath* _Nullable path, int32_t synthetic);
 #if QUANTAP_TEST_HOOKS
 void quantap_tap_path_test_set_music_in_flight(QuantapTapPath* _Nullable path, int32_t value);
 void quantap_tap_path_test_use_plan_once(const QuantapTapPathPlan* _Nullable plan);
-void quantap_tap_path_test_read_side_wakes(
-    QuantapTapPath* _Nullable path,
-    int32_t* _Nullable park,
-    int32_t* _Nullable apply);
+#endif
 #endif
 void quantap_tap_path_take_ingress_peaks(QuantapTapPath* path, float* _Nullable l, float* _Nullable r);
 
@@ -218,14 +223,6 @@ enum {
     quantapTapWriteSkipFrames = 8,
     quantapTapWriteSkipStaleGen = 9
 };
-
-int quantap_tap_write_skip_reason(
-    int ingestOn,
-    int egressOpen,
-    int prerollOffDrop,
-    int cadenceMiss,
-    int rateMismatch,
-    int packFail);
 
 typedef struct QuantapTapPathIOHealth {
     double usage;
@@ -247,12 +244,22 @@ typedef struct QuantapTapPathIOHealth {
     uint32_t zeroRunFrames;
 } QuantapTapPathIOHealth;
 
+#if defined(__cplusplus) || !defined(__OBJC__)
+int quantap_tap_write_skip_reason(
+    int ingestOn,
+    int egressOpen,
+    int prerollOffDrop,
+    int cadenceMiss,
+    int rateMismatch,
+    int packFail);
+
 int32_t quantap_tap_path_copy_io_health(
     const QuantapTapPath* _Nullable path,
     QuantapTapPathIOHealth* _Nullable out);
 
 void quantap_tap_path_bind_timing_io(QuantapTapPath* _Nullable path);
 void quantap_tap_path_unbind_timing_io(QuantapTapPath* _Nullable path);
+#endif
 
 #ifdef __cplusplus
 }

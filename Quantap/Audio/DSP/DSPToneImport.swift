@@ -96,7 +96,7 @@ enum DSPToneImport {
     }
 
     private static func apoType(_ kind: DSPToneKind) -> String {
-        QuantapCString.fill(8) { quantap_tone_import_apo_type(DSPToneSOS.kindCode(kind), $0, $1) }
+        QuantapCString.fill(8) { quantap_tone_import_apo_type(Int32(kind.rawValue), $0, $1) }
     }
 
     private static func formatHz(_ hz: Double) -> String {

@@ -268,21 +268,6 @@ extension SpectrumPolicyTests {
         #expect(SpectrumSourceOut.clamped(16) == .int16)
         #expect(SpectrumSourceOut.clamped(24) == .int24)
         #expect(SpectrumSourceOut.clamped(0) == .int16)
-        #expect(SpectrumSourceOut.int16.scale == TapBlockGrid.scale16)
-        #expect(SpectrumSourceOut.int24.scale == TapBlockGrid.scale24)
-        #expect(SpectrumSourceOut.int16.minWord == -32_768)
-        #expect(SpectrumSourceOut.int16.maxWord == 32_767)
-        #expect(SpectrumSourceOut.int24.minWord == -8_388_608)
-        #expect(SpectrumSourceOut.int24.maxWord == 8_388_607)
-        for depth in SpectrumSourceOut.allCases {
-            #expect(!(depth.pickerLabel.isEmpty), "\(depth)")
-            #expect(depth.chromeLabel.contains("Source Out"), "\(depth)")
-            #expect(depth.chromeLabel.contains(depth.pickerLabel), "\(depth)")
-            #expect(depth.help.contains("integer source"), "\(depth)")
-            #expect(depth.help.contains("64-bit floating-point"), "\(depth)")
-            #expect(!(depth.help.contains("CATap")), "\(depth)")
-            #expect(!(depth.help.contains("CATap is int")), "\(depth)")
-        }
 
         #expect(SpectrumSourceOut.depth(kind: .int16, confirmed: false, modified: false, musicBits: 24) == .int16)
         #expect(SpectrumSourceOut.depth(kind: .int24, confirmed: true, modified: false, musicBits: 16) == .int24)
@@ -376,14 +361,6 @@ extension SpectrumPolicyTests {
         #expect(!(SpectrumCopy.overlayHelp.contains("CATap")))
         #expect(SpectrumCopy.overlayHelp.contains(alias))
         #expect(SpectrumOverlayTrace.tap.pickerLabel == "Source")
-        #expect(SpectrumSourceOut.int16.help.contains("capture packing"))
-        #expect(SpectrumSourceOut.int24.help.contains("capture packing"))
-        #expect(SpectrumSourceOut.int16.help.contains(alias))
-        #expect(SpectrumSourceOut.int24.help.contains(alias))
-        for depth in SpectrumSourceOut.allCases {
-            #expect(depth.chromeLabel.hasPrefix(hopTitle), "\(depth)")
-            #expect(!(depth.chromeLabel.hasPrefix(CaptureChrome.GridVoteHop.gridAlias)), "\(depth): TAP Out must not compete as hop chrome")
-        }
 
         var again16 = as16
         again16.withUnsafeMutableBufferPointer { buf in

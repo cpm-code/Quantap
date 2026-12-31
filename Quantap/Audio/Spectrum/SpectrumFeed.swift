@@ -165,8 +165,8 @@ enum SpectrumExport {
     static let pngExtension = "png"
     static let csvHeader = "Hz,dB,dBMax"
     static let filenamePrefix = "Quantap-spectrum"
-    static let pngFailTitle = String(localized: "Could not export PNG")
-    static let pngFailMessage = String(localized: "Metal is required to capture the analyser.")
+    static let pngFailTitle = loc("Could not export PNG")
+    static let pngFailMessage = loc("Metal is required to capture the analyser.")
 
     private static let stampFormatter = Mutex({
         let fmt = DateFormatter()

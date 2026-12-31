@@ -85,7 +85,7 @@ Published frames are stamped with the source stamp at the window end (`contentSo
 | Compare B queue | `SourceToSinkAB.cpp` |
 | One-call Source-to-Sink tick | `SpectrumPumpSourceToSink.cpp` (`quantap_spectrum_pump_context_tick_source_to_sink`) |
 | Frame stamp, publish | `SpectrumPumpExecuteBridgeExec.cpp`, `SpectrumPumpPublishBridge*.cpp` |
-| Presentation clock | `SpectrumPresentClock.cpp` |
+| Presentation clock | `DisplayVsyncWaitBridge.cpp`, `LiveMeterPresentBridge.cpp` |
 | Legend / help text | `SpectrumParameterPaint*.cpp`, `SpectrumPolicyChrome.swift`, `SpectrumPolicyCopy.swift` |
 | Native tests | `AnalyserTimingAlignPolicyTests`, `AnalyserTimingStampMatchPolicyTests`, `AnalyserTonePolicyTests`, `AnalyserPEQHandoffPolicyTests`, `AnalyserUtilityBridgeMicroPolicyTests` |
 | Swift tests | `SpectrumPumpTests`, `SpectrumPumpUnshapedAndShapedTests`, `SpectrumPumpMismatchedDSTests`, `SpectrumAlignBinTests` |

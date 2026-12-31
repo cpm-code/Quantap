@@ -7,8 +7,7 @@
 
 QUANTAP_C_BRIDGE_BEGIN
 
-/// Swift-readable atomics (macOS 14.2 target predates `Synchronization.Atomic`; `p` must outlive readers).
-
+#if defined(__cplusplus) || !defined(__OBJC__)
 /// Seqlock fences order data writes after odd-seq store and data reads before seq re-read.
 static inline void quantap_seqlock_write_fence(void) {
     __atomic_thread_fence(__ATOMIC_RELEASE);
@@ -37,5 +36,6 @@ static inline uint64_t quantap_atomic_load64(const uint64_t* _Nonnull p) {
 static inline void quantap_atomic_store64(uint64_t* _Nonnull p, uint64_t value) {
     __atomic_store_n(p, value, __ATOMIC_RELEASE);
 }
+#endif
 
 QUANTAP_C_BRIDGE_END

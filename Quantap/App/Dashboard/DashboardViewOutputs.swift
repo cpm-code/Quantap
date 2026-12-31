@@ -92,7 +92,10 @@ struct OutputsPanel: View {
             Label("Find remote renderers", systemImage: DashboardSymbol.findRenderers)
         }
         .controlSize(DashboardChrome.headerControlSize)
-        .infoHover("Search for remote renderers on this network.", title: "Find remote renderers")
+        .infoHover(
+            loc("Search for remote renderers on this network."),
+            title: loc("Find remote renderers")
+        )
     }
 
     private var networkSearchCaption: some View {
@@ -132,7 +135,7 @@ struct OutputsPanel: View {
             .controlSize(DashboardChrome.headerControlSize)
             .disabled(routingLocked)
         }
-        .infoHover(StreamSession.lanAdapterPickerHelp, title: "Network")
+        .infoHover(StreamSession.lanAdapterPickerHelp, title: loc("Network"))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Network")
     }
@@ -245,12 +248,12 @@ struct OutputsPanel: View {
     private var remoteRendererPCMPickers: some View {
         HStack(spacing: 12) {
             QuantapLabeledMenuPicker(
-                title: "Max PCM",
+                title: loc("Max PCM"),
                 selection: Binding(
                     get: { session.dsp.remoteRendererPCMRateMenuSelection },
                     set: { selection in lan.selectRemoteRendererPCMRateMenu(selection) }
                 ),
-                help: "Ceiling for this renderer. Auto stays 1× until a max rate is set."
+                help: loc("Ceiling for this renderer. Auto stays 1× until a max rate is set.")
             ) {
                 Text("Choose max rate").tag(RemoteRendererPCMRateMenuSelection.choose)
                 ForEach(StreamFormat.usbPCMRates, id: \.self) { rate in
@@ -259,12 +262,12 @@ struct OutputsPanel: View {
                 }
             }
             QuantapLabeledMenuPicker(
-                title: "Max bits",
+                title: loc("Max bits"),
                 selection: Binding(
                     get: { session.dsp.remoteRendererPCMDepthMenuSelection },
                     set: { selection in lan.selectRemoteRendererPCMDepthMenu(selection) }
                 ),
-                help: "Ceiling depth for this renderer."
+                help: loc("Ceiling depth for this renderer.")
             ) {
                 Text("Choose depth").tag(RemoteRendererPCMDepthMenuSelection.choose)
                 ForEach(RemoteRendererPCMDepthMenuSelection.legalBits, id: \.self) { bits in
@@ -294,7 +297,10 @@ struct OutputsPanel: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .controlSize(.small)
-            .infoHover("Per renderer. 1× keeps the source rate; Auto upsamples up to Max PCM. PEQ, Loudness, Crossfeed, and the limiter still apply.", title: "DSP")
+            .infoHover(
+                loc("Per renderer. 1× keeps the source rate; Auto upsamples up to Max PCM. PEQ, Loudness, Crossfeed, and the limiter still apply."),
+                title: "DSP"
+            )
             .accessibilityLabel("DSP")
         }
     }
@@ -306,7 +312,7 @@ struct OutputsPanel: View {
         ))
         .toggleStyle(.checkbox)
         .disabled(routingLocked)
-        .infoHover(OutputSinkChrome.localMonitorToggleHelp(session.outputSinkFacts), title: "Local monitor")
+        .infoHover(OutputSinkChrome.localMonitorToggleHelp(session.outputSinkFacts), title: loc("Local monitor"))
     }
 
     private var httpBodyPicker: some View {
@@ -340,7 +346,7 @@ struct OutputsPanel: View {
         }
         .pickerStyle(.segmented)
         .disabled(routingLocked)
-        .infoHover(HTTPStreamBody.pickerHelp, title: "HTTP body")
+        .infoHover(HTTPStreamBody.pickerHelp, title: loc("HTTP body"))
     }
 
     private var unknownLengthWAVToggle: some View {
@@ -352,9 +358,9 @@ struct OutputsPanel: View {
         .disabled(routingLocked || !HTTPBodyFooter.toggleEnabled(body: lan.httpStreamBody))
         .infoHover(
             HTTPBodyFooter.toggleEnabled(body: lan.httpStreamBody)
-                ? "Unknown-length header. Use if the renderer stops mid-album at high rates."
-                : "WAV only. Raw PCM has no header to mark.",
-            title: "Unknown-length WAV"
+                ? loc("Unknown-length header. Use if the renderer stops mid-album at high rates.")
+                : loc("WAV only. Raw PCM has no header to mark."),
+            title: loc("Unknown-length WAV")
         )
     }
 
@@ -434,7 +440,7 @@ struct OutputsPanel: View {
                 phase != .linear ? phase.shortLabel : nil,
                 gain != .db0 ? gain.shortLabel : nil,
             ].compactMap(\.self)
-            let summary = parts.isEmpty ? "PCM · Auto" : "PCM · \(parts.joined(separator: " · "))"
+            let summary = parts.isEmpty ? loc("PCM · Auto") : "PCM · \(parts.joined(separator: " · "))"
             Text(summary)
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(.secondary)
@@ -459,8 +465,8 @@ struct OutputsPanel: View {
                 .controlSize(.small)
                 .disabled(routingLocked || session.selectedMonitorUIDString == nil)
                 .infoHover(
-                    "Sends bit-exact DSD64/128/256 over PCM when DSP is off. Bypasses DSP and software volume (hardware DAC volume still works). Enable only for DoP-capable DACs.",
-                    title: "DoP (DSD over PCM)"
+                    loc("Sends bit-exact DSD64/128/256 over PCM when DSP is off. Bypasses DSP and software volume (hardware DAC volume still works). Enable only for DoP-capable DACs."),
+                    title: loc("DoP (DSD over PCM)")
                 )
                 Text("Bit-exact DSD64/128/256 over PCM when DSP is off. Stored per DAC.")
                     .dashboardSecondaryCaption()
@@ -517,8 +523,8 @@ struct OutputsPanel: View {
                 .controlSize(.small)
                 .disabled(routingLocked)
                 .infoHover(
-                    "Linear preserves phase symmetry across the band; Min removes pre-ringing on transients.",
-                    title: "DSD → PCM Filter Phase"
+                    loc("Linear preserves phase symmetry across the band; Min removes pre-ringing on transients."),
+                    title: loc("DSD → PCM Filter Phase")
                 )
             }
             HStack(spacing: 12) {
@@ -563,7 +569,7 @@ struct OutputsPanel: View {
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
                     .disabled(isZero || routingLocked)
-                    .infoHover("Resets the sync offset to 0 ms.", title: "Match Source")
+                    .infoHover(loc("Resets the sync offset to 0 ms."), title: loc("Match Source"))
             }
         ) {
             SyncOffsetView(session: session)

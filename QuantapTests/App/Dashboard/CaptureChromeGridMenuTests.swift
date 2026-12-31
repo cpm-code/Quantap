@@ -101,8 +101,6 @@ extension CaptureChromeTests {
             ("cursorHelp", SpectrumCopy.cursorHelp),
             ("nyquistHelp", SpectrumCopy.nyquistHelp),
             ("overlayHelp", SpectrumCopy.overlayHelp),
-            ("sourceDepth16", SpectrumSourceOut.int16.help),
-            ("sourceDepth24", SpectrumSourceOut.int24.help),
             ("stageHandoffCatap", StageHandoff.catap().help),
         ]
         let checklistSurfaces: [(String, String)] = [
@@ -296,6 +294,9 @@ extension CaptureChromeTests {
         }
         #expect(MenuBarStatus.Rate.capable.label(sampleRate: rate) == "Renderer 192 kHz")
         #expect(MenuBarStatus.Rate.incapable.label(sampleRate: rate) == "Renderer has no 192 kHz")
+        #expect(MenuBarStatus.Rate.capable.label(sampleRate: .infinity) == "Renderer can take this rate")
+        #expect(MenuBarStatus.Rate.incapable.label(sampleRate: .infinity) == "Renderer cannot take this rate")
+        #expect(MenuBarStatus.Rate.capable.label(sampleRate: .nan) == "Renderer can take this rate")
         #expect(Set(MenuBarStatus.Rate.allCases.map { $0.label(sampleRate: rate) }).count == MenuBarStatus.Rate.allCases.count)
         let junk = [StreamFormat.minRate - 1, 0.0, Double.nan, .infinity, -.infinity]
         let capses: [RendererCapabilities] = [.unknown, .none, .usbGrid(maxRate: 192_000, maxDepth: 24)]

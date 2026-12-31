@@ -231,7 +231,7 @@ struct StageCard<
         }
         .buttonStyle(.plain)
         .infoHover(HopCardSlice.showHelp, title: title)
-        .accessibilityLabel(String(localized: "Show \(title)"))
+        .accessibilityLabel(loc("Show \(title)"))
         .accessibilityHint(HopCardSlice.showHelp)
     }
 
@@ -351,8 +351,8 @@ extension StageCard {
                         }
                 }
                 .buttonStyle(.plain)
-                .infoHover(metersOn ? "Hide VU meters" : "Show VU meters")
-                .accessibilityLabel(metersOn ? "Hide VU meters" : "Show VU meters")
+                .infoHover(metersOn ? loc("Hide VU meters") : loc("Show VU meters"))
+                .accessibilityLabel(metersOn ? loc("Hide VU meters") : loc("Show VU meters"))
             }
             if onToggleCollapsed != nil {
                 Button {
@@ -367,7 +367,7 @@ extension StageCard {
                 }
                 .buttonStyle(.plain)
                 .infoHover(HopCardSlice.hideHelp)
-                .accessibilityLabel(String(localized: "Hide \(title)"))
+                .accessibilityLabel(loc("Hide \(title)"))
             }
             Spacer(minLength: 4)
             headerBadges

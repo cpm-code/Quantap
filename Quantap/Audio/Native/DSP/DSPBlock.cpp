@@ -5,6 +5,7 @@
 #include "HPSSOverlap.hpp"
 #include "MixPlaybackBridge.h"
 #include "QuantapPCMWord.hpp"
+#include "QuantapStereoConvert.hpp"
 
 #include <memory>
 
@@ -426,12 +427,47 @@ static void renderBlock(QuantapDSPBlock* b) {
 
 void quantap_dsp_lift_i32(const int32_t* src, double* left, double* right, int frames) {
     if (src == nullptr || left == nullptr || right == nullptr || frames <= 0) return;
-    vDSP_Length n = (vDSP_Length)frames;
-    vDSP_vflt32D(src, 2, left, 1, n);
-    vDSP_vflt32D(src + 1, 2, right, 1, n);
-    double inv = quantap::pcm::kLJUnit;
-    vDSP_vsmulD(left, 1, &inv, left, 1, n);
-    vDSP_vsmulD(right, 1, &inv, right, 1, n);
+    const double inv = quantap::pcm::kLJUnit;
+    int i = 0;
+    for (; i + 4 <= frames; i += 4) {
+        const int32x4x2_t s = vld2q_s32(src + static_cast<size_t>(i) * 2);
+        vst1q_f64(left + i, vmulq_n_f64(vcvtq_f64_s64(vmovl_s32(vget_low_s32(s.val[0]))), inv));
+        vst1q_f64(left + i + 2, vmulq_n_f64(vcvtq_f64_s64(vmovl_s32(vget_high_s32(s.val[0]))), inv));
+        vst1q_f64(right + i, vmulq_n_f64(vcvtq_f64_s64(vmovl_s32(vget_low_s32(s.val[1]))), inv));
+        vst1q_f64(right + i + 2, vmulq_n_f64(vcvtq_f64_s64(vmovl_s32(vget_high_s32(s.val[1]))), inv));
+    }
+    for (; i < frames; ++i) {
+        left[i] = static_cast<double>(src[i * 2]) * inv;
+        right[i] = static_cast<double>(src[i * 2 + 1]) * inv;
+    }
+}
+
+// Keep 1-pass NEON: fuses bit-depth detection and i32 lift instead of 5 separate passes.
+static int liftI32AndDetectBitsNeon(const int32_t* src, double* left, double* right, int frames) QUANTAP_RT {
+    const double inv = quantap::pcm::kLJUnit;
+    uint32x4_t acc = vdupq_n_u32(0);
+    int i = 0;
+    for (; i + 4 <= frames; i += 4) {
+        const int32x4x2_t s = vld2q_s32(src + static_cast<size_t>(i) * 2);
+        acc = vorrq_u32(acc, vorrq_u32(vreinterpretq_u32_s32(s.val[0]), vreinterpretq_u32_s32(s.val[1])));
+        vst1q_f64(left + i, vmulq_n_f64(vcvtq_f64_s64(vmovl_s32(vget_low_s32(s.val[0]))), inv));
+        vst1q_f64(left + i + 2, vmulq_n_f64(vcvtq_f64_s64(vmovl_s32(vget_high_s32(s.val[0]))), inv));
+        vst1q_f64(right + i, vmulq_n_f64(vcvtq_f64_s64(vmovl_s32(vget_low_s32(s.val[1]))), inv));
+        vst1q_f64(right + i + 2, vmulq_n_f64(vcvtq_f64_s64(vmovl_s32(vget_high_s32(s.val[1]))), inv));
+    }
+    const uint64x2_t acc64 = vreinterpretq_u64_u32(acc);
+    const uint64_t merged = vgetq_lane_u64(acc64, 0) | vgetq_lane_u64(acc64, 1);
+    uint32_t mask = static_cast<uint32_t>(merged) | static_cast<uint32_t>(merged >> 32);
+    for (; i < frames; ++i) {
+        const int32_t l = src[i * 2];
+        const int32_t r = src[i * 2 + 1];
+        mask |= static_cast<uint32_t>(l) | static_cast<uint32_t>(r);
+        left[i] = static_cast<double>(l) * inv;
+        right[i] = static_cast<double>(r) * inv;
+    }
+    if ((mask & 0xFFu) != 0) return 32;
+    if ((mask & 0xFFFFu) != 0) return 24;
+    return 16;
 }
 
 static void processPlanar(
@@ -488,8 +524,7 @@ static void processPlanar(
     const uint64_t xfeedNs = nanos ? (t1 - t0) : 0;
     t0 = t1;
     if (toneTap) {
-        vDSP_vdpsp(b->inL.data(), 1, toneTap, 2, (vDSP_Length)b->blockFrames);
-        vDSP_vdpsp(b->inR.data(), 1, toneTap + 1, 2, (vDSP_Length)b->blockFrames);
+        quantap::stereo::interleavePlanarDoubleToFloatNeon(b->inL.data(), b->inR.data(), toneTap, b->blockFrames);
     }
     renderBlock(b);
     t1 = nanos ? quantap_now_ns() : 0;
@@ -546,23 +581,6 @@ static void processPlanar(
     }
 }
 
-static int detectLJBitsNeon(const int32_t* src, int samples) QUANTAP_RT {
-    uint32x4_t acc = vdupq_n_u32(0);
-    int i = 0;
-    for (; i + 4 <= samples; i += 4) {
-        acc = vorrq_u32(acc, vreinterpretq_u32_s32(vld1q_s32(src + i)));
-    }
-    const uint64x2_t acc64 = vreinterpretq_u64_u32(acc);
-    const uint64_t merged = vgetq_lane_u64(acc64, 0) | vgetq_lane_u64(acc64, 1);
-    uint32_t mask = static_cast<uint32_t>(merged) | static_cast<uint32_t>(merged >> 32);
-    for (; i < samples; ++i) {
-        mask |= static_cast<uint32_t>(src[i]);
-    }
-    if ((mask & 0xFFu) != 0) return 32;
-    if ((mask & 0xFFFFu) != 0) return 24;
-    return 16;
-}
-
 void quantap_dsp_block_process(
     QuantapDSPBlock* b, const float* src, uint8_t* packed, float* toneTap,
     int grid, int toneABBypass, QuantapDSPNanos* nanos, float* peakL, float* peakR) {
@@ -592,8 +610,7 @@ void quantap_dsp_block_process_words(
         b->toneABPhase = abTarget;
         b->toneABPrimed = 1;
     }
-    b->sourceBits = std::max(b->sourceBits, detectLJBitsNeon(src, b->blockFrames * 2));
-    quantap_dsp_lift_i32(src, b->inL.data(), b->inR.data(), b->blockFrames);
+    b->sourceBits = std::max(b->sourceBits, liftI32AndDetectBitsNeon(src, b->inL.data(), b->inR.data(), b->blockFrames));
     processPlanar(b, packed, toneTap, toneABBypass, nanos, peakL, peakR, t0);
 }
 
