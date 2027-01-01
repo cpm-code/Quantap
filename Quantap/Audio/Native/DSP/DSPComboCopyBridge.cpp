@@ -26,7 +26,7 @@ struct DSPExplainerDelayRow {
 constexpr auto kCutoff = std::to_array<DSPExplainerCutoffRow>({
     {.code = quantapDSPPassbandSteep, .fmt = "{}Cutoff is 99% of original Nyquist — a little less ring; the last 1% of the source band rolls off."},
     {.code = quantapDSPPassbandSox, .fmt = "{}Cutoff is 95% of original Nyquist. Shorter Gibbs; the last 5% of the source band is attenuated."},
-    {.code = quantapDSPPassbandRelaxed, .fmt = "{}Cutoff is 90% of original Nyquist, the same cutoff as named Apodizing, on this kernel’s phase."},
+    {.code = quantapDSPPassbandRelaxed, .fmt = "{}Cutoff is 90% of original Nyquist on this kernel’s phase."},
 });
 
 constexpr auto kKernel = std::to_array<DSPExplainerKernelRow>({
@@ -35,7 +35,7 @@ constexpr auto kKernel = std::to_array<DSPExplainerKernelRow>({
     {.code = quantapDSPPhaseIntermediate, .kernel = "Intermediate-phase: same |H| as the sinc; phase is a half-blend of min-phase and linear-phase, so the peak sits between them.", .kernelCepstral = "Intermediate-phase: same |H| as the sinc; a cepstral lifter (not a mix of two interpolators) sits the peak between min-phase and N/2."},
     {.code = quantapDSPPhaseMinimum, .kernel = "Min-phase interpolating sinc: the impulse peak is at the start so playback tracks the source; Gibbs sits after the attack."},
     {.code = quantapDSPPhaseMaximum, .kernel = "Max-phase (time-reversed min-phase): all Gibbs sits before the peak, and delay is worse than linear-phase."},
-    {.code = quantapDSPPhaseApodizing, .kernel = "Apodizing: centered linear-phase with cutoff fixed at 90% of original Nyquist, so source sinc-ring is attenuated. Passband and imaging pickers do not apply."},
+    {.code = quantapDSPPhaseApodizing, .kernel = "Apodizing: centered linear-phase Kaiser filter flat through 20 kHz with deep stopband at original Nyquist (22.05 kHz on 44.1 kHz masters). Passband and imaging pickers do not apply."},
     {.code = quantapDSPPhaseMainLobe, .kernel = "Main-lobe: a positive lobe packed at the start (about one input sample of delay) and no Gibbs ring. Passband and imaging pickers do not apply."},
     {.code = quantapDSPPhaseGaussian, .kernel = "Causal Gaussian peaking at t=0: low delay, no oscillatory ring, softer images than a sinc. Passband and imaging pickers do not apply."},
 });
@@ -55,7 +55,7 @@ constexpr auto kDelay = std::to_array<DSPExplainerDelayRow>({
 
 constexpr auto kPrototypeFrequency = std::to_array<DSPExplainerCodeText>({
     {.code = quantapDSPPrototypeHann, .text = "Hann window: stopband floor follows Hann sidelobes at every tap length."},
-    {.code = quantapDSPPrototypeKaiser, .text = "Kaiser / Slepian (β=10): same cutoff as Hann, deeper stopband at every tap length."},
+    {.code = quantapDSPPrototypeKaiser, .text = "Kaiser / Slepian (β=10–18): same cutoff as Hann, deeper stopband scaling up to −172 dB on 1M taps."},
     {.code = quantapDSPPrototypeRemez, .text = "Remez / WLS prototype: Parks–McClellan when N≤1023; Nyquist-weighted least-squares for longer kernels."},
 });
 
@@ -213,7 +213,7 @@ void frequencyParagraph(const QuantapDSPExplainerFacts& f, int L, int phase, int
         cutoffSentence(line, sizeof(line), f.passband, f.allowImaging, L, "");
         add(line);
     } else if (phase == quantapDSPPhaseApodizing) {
-        add("Cutoff is 90% of original Nyquist, same as the 90% Passband value on a sinc.");
+        add("Cutoff is Nyquist-aligned (~95.35% of original Nyquist): flat through 20 kHz with deep stopband at 22.05 kHz on 44.1 kHz masters.");
     }
     if (protoLive != 0) {
         if (const DSPExplainerCodeText* row = presentationFindByCode(std::span{kPrototypeFrequency}, int32_t(f.prototype))) {

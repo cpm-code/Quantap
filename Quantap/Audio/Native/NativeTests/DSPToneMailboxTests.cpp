@@ -555,19 +555,17 @@ void testToneSpecEvaluateMagnitudeMatchesSynthesis() {
     QUANTAP_NATIVE_EXPECT_DBL(nullRes.pointDb, 0.0);
 }
 
-void testGaplessTrackPreGainPromoteAndClear() {
-    auto processDC = [](QuantapToneEQ* eq, int frames) -> double {
-        double outL = 0.0;
-        for (int i = 0; i < frames; ++i) {
-            double l = 1.0;
-            double r = 1.0;
-            quantap_tone_eq_process(eq, &l, &r, 1);
-            outL = l;
-        }
-        return outL;
-    };
+double processDC(QuantapToneEQ* eq, int frames) {
+    double outL = 0.0;
+    for (int i = 0; i < frames; ++i) {
+        double l = 1.0, r = 1.0;
+        quantap_tone_eq_process(eq, &l, &r, 1);
+        outL = l;
+    }
+    return outL;
+}
 
-    // 1. PEQ off + Track A RG 0 dB -> gapless promote Track B RG -6.02 dB (pure trim) -> Track C RG 0 dB (bypass).
+void testGaplessTrackPreGainPromoteAndClear() {
     QuantapToneSpec off{};
     off.on = 0;
     quantap_source_to_sink_stage_track_pre_gain(0.0, 1, -6.020599913279624);
@@ -626,18 +624,6 @@ void testGaplessTrackPreGainPromoteAndClear() {
 }
 
 void testTrackPreGainBeforeToneSpecStaging() {
-    auto processDC = [](QuantapToneEQ* eq, int frames) -> double {
-        double outL = 0.0;
-        for (int i = 0; i < frames; ++i) {
-            double l = 1.0;
-            double r = 1.0;
-            quantap_tone_eq_process(eq, &l, &r, 1);
-            outL = l;
-        }
-        return outL;
-    };
-
-    // Cold-start path: track pre-gain staged before any tone spec is staged.
     quantap_source_to_sink_stage_track_pre_gain(0.0, 1, -6.020599913279624);
     QuantapToneEQ* live = quantap_tone_eq_create(48000.0, 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halAttachTone(live, 48000.0), 1);
@@ -652,10 +638,148 @@ void testTrackPreGainBeforeToneSpecStaging() {
     quantap::sourcesink::halDetachTone(live);
 }
 
+void expectSplitBlock(
+    QuantapToneEQ* eq, int block, uint64_t startByte, int split, double beforeGain, double afterGain) {
+    std::vector<double> l(block, 1.0), r(block, 1.0);
+    toneEQProcessRT(eq, l.data(), r.data(), block, startByte, true);
+    for (int i = 0; i < block; ++i) {
+        const double want = i < split ? beforeGain : afterGain;
+        QUANTAP_NATIVE_EXPECT(std::fabs(l[static_cast<size_t>(i)] - want) < 1e-4);
+        QUANTAP_NATIVE_EXPECT(std::fabs(r[static_cast<size_t>(i)] - want) < 1e-4);
+    }
+}
+
+void testSampleExactScheduledPreGainBoundaryAndReset() {
+    QuantapToneSpec off{};
+    off.on = 0;
+    quantap_source_to_sink_stage_tone_spec(0, &off);
+    quantap_source_to_sink_stage_tone_spec(1, &off);
+    quantap_source_to_sink_stage_track_pre_gain(0.0, 1, -6.020599913279624);
+
+    QuantapToneEQ* live = quantap_tone_eq_create(48000.0, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halAttachTone(live, 48000.0), 1);
+    QuantapToneEQ* mirror = quantap::sourcesink::halCompareTone(48000.0, false, false);
+    QuantapToneEQ* customCmp = quantap::sourcesink::halCompareTone(48000.0, false, true);
+    for (QuantapToneEQ* eq : {live, mirror, customCmp}) toneEQAttach(eq);
+
+    constexpr int kBlock = 256;
+    constexpr int kSplit = 137;
+    quantap::sourcesink::halPromoteNextTrackPreGainAt(static_cast<uint64_t>(kBlock + kSplit) * 8u);
+    for (QuantapToneEQ* eq : {live, mirror, customCmp}) {
+        expectSplitBlock(eq, kBlock, 0u, kBlock, 1.0, 1.0);
+        expectSplitBlock(eq, kBlock, static_cast<uint64_t>(kBlock) * 8u, kSplit, 1.0, 0.5);
+    }
+
+    quantap_source_to_sink_stage_track_pre_gain(0.0, 1, -12.041199826559248);
+    quantap::sourcesink::halPromoteNextTrackPreGainAt(static_cast<uint64_t>(kBlock * 10) * 8u);
+    quantap::sourcesink::halResetTrackPreGain();
+    std::vector<double> l(kBlock, 1.0), r(kBlock, 1.0);
+    for (int blk = 0; blk < 20; ++blk) {
+        std::fill(l.begin(), l.end(), 1.0);
+        std::fill(r.begin(), r.end(), 1.0);
+        toneEQProcessRT(live, l.data(), r.data(), kBlock, static_cast<uint64_t>(blk * kBlock) * 8u, true);
+    }
+    QUANTAP_NATIVE_EXPECT(std::fabs(l.back() - 1.0) < 1e-3);
+
+    for (QuantapToneEQ* eq : {customCmp, mirror, live}) toneEQDetach(eq);
+    quantap::sourcesink::halDetachCompareTone(customCmp);
+    quantap::sourcesink::halDetachCompareTone(mirror);
+    quantap_source_to_sink_stage_tone_spec(1, nullptr);
+    quantap_source_to_sink_stage_tone_spec(0, &off);
+    quantap_source_to_sink_stage_track_pre_gain(0.0, 0, 0.0);
+    quantap::sourcesink::halDetachTone(live);
+}
+
+void testScheduledBoundaryNullCurrentMultiSplitAndSOS() {
+    constexpr int kBlock = 256;
+    QuantapToneEQ* eq = quantap_tone_eq_create(48000.0, 1);
+    toneEQAttach(eq);
+
+    // 1. eq->current == nullptr + two scheduled boundaries in one block ([0,64)=1.0, [64,192)=0.5, [192,256)=0.25).
+    QuantapToneBlob bHalf{};
+    bHalf.trimGain = 0.5;
+    bHalf.kind = "trim";
+    QuantapToneBlob bQuarter = bHalf;
+    bQuarter.trimGain = 0.25;
+    quantap_tone_eq_push_scheduled(eq, &bHalf, 64u * 8u);
+    quantap_tone_eq_push_scheduled(eq, &bQuarter, 192u * 8u);
+    std::vector<double> l(kBlock, 1.0), r(kBlock, 1.0);
+    toneEQProcessRT(eq, l.data(), r.data(), kBlock, 0u, true);
+    for (int i = 0; i < kBlock; ++i) {
+        QUANTAP_NATIVE_EXPECT(std::fabs(l[static_cast<size_t>(i)] - (i < 64 ? 1.0 : (i < 192 ? 0.5 : 0.25))) < 1e-6);
+    }
+
+    // 2. Active IIR SOS preserves filter state across an in-place scheduled trim switch.
+    const double lpSOS[5] = {0.2, 0.2, 0.0, -0.6, 0.0};
+    QuantapToneBlob sosA{};
+    sosA.trimGain = 1.0;
+    sosA.sos = lpSOS;
+    sosA.nSections = 1;
+    sosA.kind = "iir";
+    QuantapToneBlob sosB = sosA;
+    sosB.trimGain = 0.5;
+    QuantapToneEQ* ref = quantap_tone_eq_create(48000.0, 1);
+    toneEQAttach(ref);
+    quantap_tone_eq_load(eq, &sosA);
+    quantap_tone_eq_load(ref, &sosA);
+    quantap_tone_eq_push_scheduled(eq, &sosB, static_cast<uint64_t>(kBlock + 64) * 8u);
+
+    std::vector<double> refL(kBlock, 1.0), refR(kBlock, 1.0);
+    l.assign(kBlock, 1.0);
+    r.assign(kBlock, 1.0);
+    toneEQProcessRT(eq, l.data(), r.data(), kBlock, 0u, true);
+    toneEQProcessRT(ref, refL.data(), refR.data(), kBlock, 0u, true);
+    l.assign(kBlock, 1.0);
+    r.assign(kBlock, 1.0);
+    refL.assign(kBlock, 1.0);
+    std::fill(refL.begin() + 64, refL.end(), 0.5);
+    refR = refL;
+    toneEQProcessRT(eq, l.data(), r.data(), kBlock, static_cast<uint64_t>(kBlock) * 8u, true);
+    toneEQProcessRT(ref, refL.data(), refR.data(), kBlock, static_cast<uint64_t>(kBlock) * 8u, true);
+    for (int i = 0; i < kBlock; ++i) QUANTAP_NATIVE_EXPECT(std::fabs(l[static_cast<size_t>(i)] - refL[static_cast<size_t>(i)]) < 1e-12);
+
+    toneEQDetach(ref);
+    toneEQDetach(eq);
+    quantap_tone_eq_destroy(ref);
+    quantap_tone_eq_destroy(eq);
+}
+
+void testCompareBypassTonePromotesPreGainAtBoundary() {
+    constexpr int kBlock = 128;
+    constexpr int kSplit = 47;
+    // Stage an earlier preset first to confirm bypass compare ToneEQ starts flat and ignores stale curves.
+    QuantapToneSpec stalePreset{};
+    stalePreset.on = 1;
+    stalePreset.trimDb = -12.041199826559248;
+    quantap_source_to_sink_stage_tone_spec(1, &stalePreset);
+    quantap_source_to_sink_stage_track_pre_gain(0.0, 1, -6.020599913279624);
+
+    QuantapToneEQ* cmp = quantap::sourcesink::halCompareTone(48000.0, true, false);
+    QUANTAP_NATIVE_EXPECT(cmp != nullptr);
+    toneEQAttach(cmp);
+    QUANTAP_NATIVE_EXPECT(statusKind(cmp) == "bypass");
+
+    // Promote 0 dB -> -6.02 dB -> 0 dB at exact sample boundaries without rebuilding cmp.
+    quantap::sourcesink::halPromoteNextTrackPreGainAt(static_cast<uint64_t>(kSplit) * 8u);
+    expectSplitBlock(cmp, kBlock, 0u, kSplit, 1.0, 0.5);
+
+    quantap_source_to_sink_stage_track_pre_gain(-6.020599913279624, 1, 0.0);
+    quantap::sourcesink::halPromoteNextTrackPreGainAt(static_cast<uint64_t>(kBlock + kSplit) * 8u);
+    expectSplitBlock(cmp, kBlock, static_cast<uint64_t>(kBlock) * 8u, kSplit, 0.5, 1.0);
+
+    toneEQDetach(cmp);
+    quantap::sourcesink::halDetachCompareTone(cmp);
+    quantap_source_to_sink_stage_tone_spec(1, nullptr);
+    quantap_source_to_sink_stage_track_pre_gain(0.0, 0, 0.0);
+}
+
 } // namespace quantap_tone_mailbox_tests
 
 QUANTAP_NATIVE_TEST_VOID(DSPToneMailboxTests) {
     quantap_tone_mailbox_tests::testTrackPreGainBeforeToneSpecStaging();
+    quantap_tone_mailbox_tests::testSampleExactScheduledPreGainBoundaryAndReset();
+    quantap_tone_mailbox_tests::testScheduledBoundaryNullCurrentMultiSplitAndSOS();
+    quantap_tone_mailbox_tests::testCompareBypassTonePromotesPreGainAtBoundary();
     quantap_tone_mailbox_tests::testFullRingKeepsNewestChange();
     quantap_tone_mailbox_tests::testDetachAppliesHeldChange();
     quantap_tone_mailbox_tests::testCrossfadeScratchFollowsTheLiveBlock();

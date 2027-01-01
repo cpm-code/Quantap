@@ -42,6 +42,7 @@ extension StreamSession {
         if dsp.dspUserConfigs.count != decoded.count, plan.isPreview == 0 {
             persistDSPUserConfigs()
         }
+        dsp.dspISPHeadroom = defaults.object(forKey: StreamSession.dspISPHeadroomKey) as? Bool ?? false
         dsp.dspLoudnessEnabled = defaults.object(forKey: StreamSession.dspLoudnessEnabledKey) as? Bool ?? false
         let storedRefDb = defaults.object(forKey: StreamSession.dspLoudnessRefDbKey) as? Double ?? -20.0
         dsp.dspLoudnessRefDb = min(0.0, max(-50.0, storedRefDb))
@@ -100,6 +101,7 @@ extension StreamSession {
             applySavedOutputProfileIfBound()
         } else {
             setDSPCrossfeed(0)
+            setDSPBinaural(0)
             output.setSyncOffsetMs(0)
         }
     }
@@ -236,43 +238,15 @@ extension StreamSession {
             sessionOn: dsp.isUpsamplingEnabled ? 1 : 0,
             blocked: dspEnableGateSample().blocked
         )
-        let caps = analyser.endpointCaps()
-        let mode = dsp.upsampleMultiplierMode
-        let allowed = DSPLive.allowedMultipliers.map { Int32(clamping: $0) }
-        var sampleIn = QuantapDSPMultiplierApplySampleIn()
-        sampleIn.musicHz = music.sampleRate
-        sampleIn.modeTyped = 1
-        sampleIn.modeFactorOrZero = Int32(mode.factor ?? 0)
-        sampleIn.modeRaw = 0
-        sampleIn.currentMultiplier = Int32(clamping: dsp.upsampleMultiplier)
-        sampleIn.isPreview = isPreview ? 1 : 0
-        sampleIn.dspLoopIsLive = captureModel.signalPathDSPLiveAttached ? 1 : 0
-        sampleIn.isAuto = dsp.upsampleMultiplierMode.isAuto ? 1 : 0
-        sampleIn.maxRendererRate = Int32(caps.rates.max() ?? 0)
-        sampleIn.capsUnknown = caps.isUnknown ? 1 : 0
-        sampleIn.ratesEmpty = caps.rates.isEmpty ? 1 : 0
-        sampleIn.pcmRateOpen = caps.pcmRateOpen ? 1 : 0
-        sampleIn.noSharedModes = caps.noSharedModes ? 1 : 0
-        caps.formatArrays { ratesPtr, rateCount, modeRates, modeDepths, modeCount, depths, depthCount in
-            allowed.withUnsafeBufferPointer { allowedBuf in
-                sampleIn.rates = ratesPtr
-                sampleIn.rateCount = rateCount
-                sampleIn.modeRates = modeRates
-                sampleIn.modeDepths = modeDepths
-                sampleIn.modeCount = modeCount
-                sampleIn.bitDepths = depths
-                sampleIn.depthCount = depthCount
-                sampleIn.allowed = allowedBuf.baseAddress
-                sampleIn.allowedCount = Int32(allowedBuf.count)
-                quantap_host_pipe_publish_multiplier(
-                    scratch.multiplierReconfigure,
-                    music.sampleRate,
-                    Int32(music.bitDepth),
-                    Int32(music.channels),
-                    &enableIn,
-                    &sampleIn
-                )
-            }
+        withDSPMultiplierApplySampleIn(music: music) { sampleIn in
+            quantap_host_pipe_publish_multiplier(
+                scratch.multiplierReconfigure,
+                music.sampleRate,
+                Int32(music.bitDepth),
+                Int32(music.channels),
+                &enableIn,
+                &sampleIn
+            )
         }
     }
 
@@ -341,9 +315,13 @@ extension StreamSession {
         }
         if (duties & quantapDSPMultiplierDutyApply) != 0 {
             let live = Int(active.liveMultiplier)
+            let prev = dsp.upsampleMultiplier
             dsp.setUpsampleMultiplier(live)
             adoptDSPLastStage(multiplier: live)
             postSourceToSinkControlSettingsIfOwned()
+            if (prev > 1) != (live > 1) {
+                volume.syncUnitVolumeDACBump()
+            }
             analyser.publishDSPDelayVisual()
         }
         if (duties & quantapDSPMultiplierDutySyncAB) != 0 {
@@ -351,9 +329,9 @@ extension StreamSession {
         }
     }
 
-    private func fillDSPMultiplierApplySampleIn(
-        _ session: UnsafeMutablePointer<QuantapDSPMultiplierSession>,
-        music: StreamFormat
+    private func withDSPMultiplierApplySampleIn(
+        music: StreamFormat,
+        _ body: (inout QuantapDSPMultiplierApplySampleIn) -> Void
     ) {
         let caps = analyser.endpointCaps()
         let mode = dsp.upsampleMultiplierMode
@@ -383,9 +361,18 @@ extension StreamSession {
                 sampleIn.depthCount = depthCount
                 sampleIn.allowed = allowedBuf.baseAddress
                 sampleIn.allowedCount = Int32(allowedBuf.count)
-                var enableIn = QuantapDSPMultiplierSampleEnableIn()
-                fillDSPMultiplierSamplePolicy(Int32(quantapDSPMultiplierHostSampleApply), &enableIn, &sampleIn, session)
+                body(&sampleIn)
             }
+        }
+    }
+
+    private func fillDSPMultiplierApplySampleIn(
+        _ session: UnsafeMutablePointer<QuantapDSPMultiplierSession>,
+        music: StreamFormat
+    ) {
+        withDSPMultiplierApplySampleIn(music: music) { sampleIn in
+            var enableIn = QuantapDSPMultiplierSampleEnableIn()
+            fillDSPMultiplierSamplePolicy(Int32(quantapDSPMultiplierHostSampleApply), &enableIn, &sampleIn, session)
         }
     }
 

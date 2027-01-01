@@ -109,6 +109,8 @@ void quantap_dsp_quantizer_state_set_format(
     const int nextRegime = quantap::Psycho16Shaper::regimeFor(state->sampleRate);
     if (state->outputBits != prevBits || nextRegime != quantap::Psycho16Shaper::regimeFor(prevRate)) {
         state->resetPsycho16();
+        state->errorHistoryL = 0.0;
+        state->errorHistoryR = 0.0;
     }
     state->psychoRegime = nextRegime;
 }
@@ -120,8 +122,7 @@ int16_t quantap_dsp_quantizer_state_quantize16(
     }
     double* prevRand = (channel == 0) ? &state->prevRandL : &state->prevRandR;
     double* errHist = (channel == 0) ? &state->errorHistoryL : &state->errorHistoryR;
-    if (state->mode != quantapDitherModePsychoacoustic ||
-        !quantap::Psycho16Shaper::supportedFor(state->outputBits, state->sampleRate)) {
+    if (!useMultiOrderShaper(state, true, false)) {
         const double dither = noiseForChannel(state, prevRand);
         return static_cast<int16_t>(finishQuantize(state, sample, dither, errHist, kScale16, kMin16, kMax16));
     }

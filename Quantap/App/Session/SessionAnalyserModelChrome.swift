@@ -257,7 +257,7 @@ extension SessionAnalyserModel {
         session.setIfChanged(\.lan.serverLANURL, httpSnap.lan)
         session.setIfChanged(\.lan.dmrURI, session.localRenderer.hopURI)
         if session.supportsOffGridMeasurement {
-            session.setIfChanged(\.inputFormat, tapClockFormat())
+            session.setIfChanged(\.inputFormat, session.musicSourceDisplayFormat(tapClockFormat()))
         }
     }
 

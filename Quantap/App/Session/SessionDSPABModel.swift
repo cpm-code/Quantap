@@ -531,7 +531,12 @@ extension SessionDSPABModel {
         live.abToneBypass = (dspABInterpSlot != .bypass && dspABPEQSlot == .bypass && !bypassHasReplayGain) ? 1 : 0
         live.abListenLane = hearB ? 2 : 1
         live.compareCrossfeedOverride = abCompareCrossfeedCode >= 0 ? (abCompareCrossfeedCode + 1) : 0
-        live.compareGainDb = abCompareGainDb
+        let ispHoldMatchDb = (dspABInterpSlot == .bypass
+            && session.dsp.isUpsamplingEnabled
+            && !session.localLibrary.isDoPActive
+            && session.dsp.dspISPHeadroom
+            && L > 1) ? -3.0 : 0.0
+        live.compareGainDb = abCompareGainDb + ispHoldMatchDb
         live.compareToneGen = ((dspABPEQSlot == .preset && dspABPEQPresetID != nil) || bypassHasReplayGain)
             ? max(abCompareToneGen, 1)
             : 0

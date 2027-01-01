@@ -9,15 +9,15 @@ enum TapLifecycleStartChrome {
     }
 
     static let preMintNativeLog =
-        "Press Start so macOS can request System Audio Recording permission"
+        loc("Press Start so macOS can request System Audio Recording permission")
     static let postMintArmIO =
-        "Press Start to begin audio capture"
+        loc("Press Start to begin audio capture")
     static let waitSheet =
-        "Source not ready — allow Microphone / System Audio Recording"
+        loc("Source not ready — allow Microphone / System Audio Recording")
     static let tapMissingPreMint =
-        "Source not ready — open Music and allow System Audio Recording"
+        loc("Source not ready — open Music and allow System Audio Recording")
     static let tapMissingPostMint =
-        "Source not ready — open Music (System Audio Recording already Allowed)"
+        loc("Source not ready — open Music (System Audio Recording already Allowed)")
 
     static func blockedStatus(reason: BlockReason, tccMinted: Bool) -> String {
         switch reason {
@@ -85,20 +85,20 @@ extension DashboardStatusLine {
 
     static func sinkPhrase(_ facts: OutputSinkChrome.Facts) -> String {
         let dest = OutputSinkChrome.destinationLabel(facts)
-        return dest == "—" ? "output" : dest
+        return dest == "—" ? loc("output") : dest
     }
 
     static func idleLine(_ facts: OutputSinkChrome.Facts) -> String {
         if facts.remoteMode {
             if facts.usesLocalDAC {
-                return "Idle — start Music, pick a remote renderer, and arm the Local DAC monitor"
+                return loc("Idle — start Music, pick a remote renderer, and arm the Local DAC monitor")
             }
-            return "Idle — start Music and pick a remote renderer"
+            return loc("Idle — start Music and pick a remote renderer")
         }
         if facts.usesLocalRenderer {
-            return "Idle — start Music and arm the Local renderer"
+            return loc("Idle — start Music and arm the Local renderer")
         }
-        return "Idle — start Music and pick a Local DAC"
+        return loc("Idle — start Music and pick a Local DAC")
     }
 
     private static func rewrite(_ status: String, facts: OutputSinkChrome.Facts) -> String {
@@ -107,20 +107,20 @@ extension DashboardStatusLine {
         case .idle:
             return idleLine(facts)
         case .monitoring(let text) where text.hasPrefix("Monitoring Music — Start streams to "):
-            return "Monitoring Music — Start streams to \(sink)"
+            return loc("Monitoring Music — Start streams to \(sink)")
         case .opening:
-            return "Opening \(sink)…"
+            return loc("Opening \(sink)…")
         case .switchingOutput:
-            return "Switching output — \(sink)"
+            return loc("Switching output — \(sink)")
         case .waitingForOutput:
             return OutputSinkChrome.startBlockedHover(facts: facts)
         case .waitingForSource(let source, _):
-            return "\(source)\(sink) armed"
+            return loc("\(source)\(sink) armed")
         case .streaming(let text):
             return rewriteStreaming(rewriteExclusiveMonitor(rewriteUnnamedHops(text), facts: facts), facts: facts)
         case .localDACFailed:
-            let name = OutputSinkChrome.named(facts.monitorName) ?? "the Local DAC"
-            return "Local DAC failed on \(name) — check Local DAC"
+            let name = OutputSinkChrome.named(facts.monitorName) ?? loc("the Local DAC")
+            return loc("Local DAC failed on \(name) — check Local DAC")
         default:
             return status
         }
@@ -131,14 +131,14 @@ extension DashboardStatusLine {
         guard parts.count >= 3 else { return status }
         var rewritten = parts
         for index in 1..<(parts.count - 1) where OutputSinkChrome.named(parts[index]) == nil {
-            rewritten[index] = "loopback"
+            rewritten[index] = loc("loopback")
         }
         return rewritten.joined(separator: " → ")
     }
 
     private static func rewriteExclusiveMonitor(_ status: String, facts: OutputSinkChrome.Facts) -> String {
         guard let marker = status.range(of: "DMR exclusive ") else { return status }
-        let name = OutputSinkChrome.named(facts.monitorName) ?? "Local DAC"
+        let name = OutputSinkChrome.named(facts.monitorName) ?? loc("Local DAC")
         return String(status[..<marker.upperBound]) + name
     }
 
@@ -146,7 +146,7 @@ extension DashboardStatusLine {
         let unnamedLocal = !facts.remoteMode && !facts.usesLocalRenderer
             && OutputSinkChrome.named(facts.monitorName) == nil
         guard facts.remoteMode || facts.usesLocalRenderer || unnamedLocal, let arrow = status.range(of: " → ", options: .backwards) else { return status }
-        let sink = unnamedLocal ? "Local DAC" : sinkPhrase(facts)
+        let sink = unnamedLocal ? loc("Local DAC") : sinkPhrase(facts)
         return String(status[..<arrow.upperBound]) + sink
     }
 }
@@ -167,9 +167,9 @@ enum DSPEndpointChrome {
     static func fallbackTitle(_ facts: OutputSinkChrome.Facts) -> String {
         let dest = OutputSinkChrome.destinationLabel(facts)
         if dest != "—" { return dest }
-        if facts.remoteMode { return "Remote renderer" }
-        if facts.usesLocalRenderer { return "Local renderer" }
-        return "Local DAC"
+        if facts.remoteMode { return loc("Remote renderer") }
+        if facts.usesLocalRenderer { return loc("Local renderer") }
+        return loc("Local DAC")
     }
 
     static func caption(
@@ -183,15 +183,15 @@ enum DSPEndpointChrome {
     ) -> String {
         if facts.remoteMode, capsUnknown {
             if facts.usesLocalDAC {
-                return "\(name) has not listed PCM rates yet (GetProtocolInfo). DSP is not locked to the renderer and Local DAC yet."
+                return loc("\(name) has not listed PCM rates yet (GetProtocolInfo). DSP is not locked to the renderer and Local DAC yet.")
             }
-            return "\(name) has not listed PCM rates yet (GetProtocolInfo). DSP is not locked to the renderer yet."
+            return loc("\(name) has not listed PCM rates yet (GetProtocolInfo). DSP is not locked to the renderer yet.")
         }
         if !dspAllowed {
-            return "\(name) · \(capsDetail). DSP needs 24-bit at the source rate."
+            return loc("\(name) · \(capsDetail). DSP needs 24-bit at the source rate.")
         }
         if ratesEmpty || pcmRateOpen {
-            return "\(name) · \(capsDetail). Set max PCM rate; Auto stays 1× until then."
+            return loc("\(name) · \(capsDetail). Set max PCM rate; Auto stays 1× until then.")
         }
         return ""
     }
@@ -204,53 +204,53 @@ enum DSPEndpointChrome {
     ) -> String {
         if blocked {
             if !accepts24 {
-                return "Needs 24-bit at the source rate. \(name) is 16-bit only."
+                return loc("Needs 24-bit at the source rate. \(name) is 16-bit only.")
             }
-            return "Needs 24-bit at the source rate on \(name). Max \(maxRateLabel) cannot take that."
+            return loc("Needs 24-bit at the source rate on \(name). Max \(maxRateLabel) cannot take that.")
         }
-        return "Upsample by an integer multiple (2×, 4×, etc.) in 24- or 32-bit. Off passes audio through unchanged."
+        return loc("Upsample by an integer multiple (2×, 4×, etc.) in 24- or 32-bit. Off passes audio through unchanged.")
     }
 }
 
 enum BitExactDiagnosticsChrome {
     static func heading(showsDAC: Bool) -> String {
-        showsDAC ? "To the DAC" : "Needs a Local DAC"
+        showsDAC ? loc("To the DAC") : loc("Needs a Local DAC")
     }
 
     static func pathCaption(showsDAC: Bool) -> String? {
-        showsDAC ? nil : "Bit-exact Play needs the Local DAC in the path."
+        showsDAC ? nil : loc("Bit-exact Play needs the Local DAC in the path.")
     }
 }
 
 enum LocalMonitorChrome {
     static func pickerTitle(remoteMode: Bool, usesLocalDAC: Bool) -> String {
-        remoteMode && usesLocalDAC ? "Local monitor" : "Local DAC"
+        remoteMode && usesLocalDAC ? loc("Local monitor") : loc("Local DAC")
     }
 
     static func pickerHelp(remoteMode: Bool, usesLocalDAC: Bool) -> String {
         remoteMode && usesLocalDAC
-            ? "Monitor the remote stream on speakers, a DAC, or headphones."
-            : "Local speakers, DAC, or headphones."
+            ? loc("Monitor the remote stream on speakers, a DAC, or headphones.")
+            : loc("Local speakers, DAC, or headphones.")
     }
 
     static func volumeAccessibility(remoteMode: Bool) -> String {
-        remoteMode ? "Local monitor volume" : "Local DAC volume"
+        remoteMode ? loc("Local monitor volume") : loc("Local DAC volume")
     }
 
     static func balanceAccessibility(remoteMode: Bool) -> String {
-        remoteMode ? "Local monitor balance" : "Local DAC balance"
+        remoteMode ? loc("Local monitor balance") : loc("Local DAC balance")
     }
 
     static func syncHelp(remoteMode: Bool) -> String {
         remoteMode
-            ? "Adds delay to Local DAC monitor output to align audio with external displays or AirPlay/LAN speakers."
-            : "Adds delay to Local DAC output to align audio with external displays or AirPlay/LAN speakers."
+            ? loc("Adds delay to Local DAC monitor output to align audio with external displays or AirPlay/LAN speakers.")
+            : loc("Adds delay to Local DAC output to align audio with external displays or AirPlay/LAN speakers.")
     }
 
     static func syncOffsetHelp(remoteMode: Bool) -> String {
         remoteMode
-            ? "Adjusts Local DAC monitor delay in 10 ms steps (0–2000 ms)."
-            : "Adjusts Local DAC delay in 10 ms steps (0–2000 ms)."
+            ? loc("Adjusts Local DAC monitor delay in 10 ms steps (0–2000 ms).")
+            : loc("Adjusts Local DAC delay in 10 ms steps (0–2000 ms).")
     }
 }
 
@@ -261,11 +261,11 @@ enum HTTPBodyFooter {
 
     static func caption(body: HTTPStreamBody, unknownLength: Bool) -> String {
         guard body.sendsWAVHeader else {
-            return "Raw PCM has no header — length is not advertised."
+            return loc("Raw PCM has no header — length is not advertised.")
         }
         return unknownLength
-            ? "Advertises an unlimited WAV length — enable if your renderer stops playing after ~2 GiB."
-            : "Standard WAV header (~2 GiB limit) for maximum renderer compatibility."
+            ? loc("Advertises an unlimited WAV length — enable if your renderer stops playing after ~2 GiB.")
+            : loc("Standard WAV header (~2 GiB limit) for maximum renderer compatibility.")
     }
 }
 
@@ -368,15 +368,15 @@ enum DisplayPaintRate: Int32, CaseIterable, Identifiable, Sendable {
 
     var pickerLabel: String {
         switch self {
-        case .auto: "Auto"
+        case .auto: loc("Auto")
         case .hz30: "30"
         case .hz60: "60"
         case .hz120: "120"
         }
     }
 
-    static let title = "VU and spectrum refresh"
-    static let help = "How often the VU meters and the spectrum draw. Auto follows this screen, up to 120. A rate faster than this screen is unavailable."
+    static let title = loc("VU and spectrum refresh")
+    static let help = loc("How often the VU meters and the spectrum draw. Auto follows this screen, up to 120. A rate faster than this screen is unavailable.")
 
     static func resolved(_ stored: Int?) -> DisplayPaintRate {
         guard let stored, let rate = DisplayPaintRate(rawValue: Int32(stored)) else { return .auto }
@@ -479,16 +479,16 @@ enum HopLaneID: String, Equatable, Sendable, CaseIterable, Identifiable {
 
     var hoverTitle: String {
         switch self {
-        case .musicContent: "File"
-        case .musicMix, .tapHandoff, .dspOut, .httpOutOut, .httpInOut: "Handoff"
-        case .tapIn: "Source In"
+        case .musicContent: loc("File")
+        case .musicMix, .tapHandoff, .dspOut, .httpOutOut, .httpInOut: loc("Handoff")
+        case .tapIn: loc("Source In")
         case .tapOut: CaptureChrome.GridVoteHop.hopTitle
-        case .dspIn: "DSP In"
-        case .dspProcess: "Process"
-        case .httpOutIn, .httpInIn: "In"
-        case .dacPacked: "Packed"
-        case .dacAUHAL: "AUHAL"
-        case .dacDevice: "Device"
+        case .dspIn: loc("DSP In")
+        case .dspProcess: loc("Process")
+        case .httpOutIn, .httpInIn: loc("In")
+        case .dacPacked: loc("Packed")
+        case .dacAUHAL: loc("AUHAL")
+        case .dacDevice: loc("Device")
         }
     }
 }

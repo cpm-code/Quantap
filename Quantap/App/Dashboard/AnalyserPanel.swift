@@ -60,7 +60,7 @@ struct AnalyserPanel: View {
                                     .fixedSize()
                                     .infoHover(
                                         SpectrumCopy.bitFloorSubtitleHelp,
-                                        title: "Bit floors"
+                                        title: loc("Bit floors")
                                     )
                                 legendStatus
                             }
@@ -96,7 +96,7 @@ struct AnalyserPanel: View {
                     metering: analyser.spectrumMode.metering
                 )
             },
-            hoverTitle: "Meters",
+            hoverTitle: loc("Meters"),
             hoverText: SpectrumCopy.metersHelp
         )
         .padding(.leading, SpectrumPlotPaint.plotLeadingInset)

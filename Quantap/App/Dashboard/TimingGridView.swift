@@ -204,7 +204,7 @@ private struct TimingGridLiveTable: View {
             Text(snapshot.counts)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .infoHover(TimingGridView.countersGlossary, title: "Health Counters")
+                .infoHover(TimingGridView.countersGlossary, title: loc("Health Counters"))
         }
     }
 

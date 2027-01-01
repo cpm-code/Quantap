@@ -1,6 +1,36 @@
 import AppKit
 import SwiftUI
 
+enum DSPISPHeadroomChrome {
+    struct Notice: Equatable, Sendable {
+        var text: String
+        var isWarning: Bool
+    }
+
+    static func notice(enabled: Bool, outputBits: Int, usesHTTPOut: Bool) -> Notice? {
+        guard enabled else { return nil }
+        if outputBits <= 16 {
+            if usesHTTPOut {
+                return Notice(
+                    text: loc("16-bit renderer output: −3 dB costs 0.5 bit SNR and is not volume-compensated."),
+                    isWarning: true
+                )
+            }
+            return Notice(
+                text: loc("16-bit output: −3 dB costs 0.5 bit SNR. Use 24-bit or 32-bit output for lossless headroom."),
+                isWarning: true
+            )
+        }
+        if usesHTTPOut {
+            return Notice(
+                text: loc("Renderer path: output is 3 dB quieter (no local DAC reboost)."),
+                isWarning: false
+            )
+        }
+        return nil
+    }
+}
+
 extension DSPSetupView {
     func interpolatorControls(live: DSPSetupLive) -> some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -18,10 +48,10 @@ extension DSPSetupView {
     }
 
     private func oversamplingControlGroup(live: DSPSetupLive) -> some View {
-        controlGroup("Oversampling") {
+        controlGroup(loc("Oversampling")) {
             controlGrid {
                 oversamplingLPicker
-                pickerColumn(title: "Filter length (taps)") {
+                pickerColumn(title: loc("Filter length (taps)")) {
                     Picker("", selection: .mainActor(
                         get: { session.dsp.upsampleFilterLength },
                         set: { session.dsp.setUpsampleFilterLength($0) }
@@ -32,7 +62,7 @@ extension DSPSetupView {
                     }
                 }
                 if live.kernel {
-                    pickerColumn(title: "Timing (kernel)", caption: session.dsp.dspPhase.explainerCaption) {
+                    pickerColumn(title: loc("Timing (kernel)"), caption: session.dsp.dspPhase.explainerCaption) {
                         Picker("", selection: .mainActor(
                             get: { session.dsp.dspPhase },
                             set: { session.dsp.setDSPPhase($0) }
@@ -52,18 +82,18 @@ extension DSPSetupView {
     }
 
     private func filterCutoffControlGroup(live: DSPSetupLive) -> some View {
-        controlGroup("Cutoff (passband)") {
+        controlGroup(loc("Cutoff (passband)")) {
             controlGrid {
                 if live.passband {
                     enumPickerColumn(
-                        title: "How high it goes (passband)",
+                        title: loc("How high it goes (passband)"),
                         cases: DSPPassband.allCases,
                         get: { session.dsp.dspPassband },
                         set: { session.dsp.setDSPPassband($0) },
                         label: \.explainerPickerLabel
                     )
-                    .infoHover(session.dsp.dspPassband.whatItIs, title: "Passband")
-                    controlColumn(title: "Leftover copies (imaging)") {
+                    .infoHover(session.dsp.dspPassband.whatItIs, title: loc("Passband"))
+                    controlColumn(title: loc("Leftover copies (imaging)")) {
                         Toggle(isOn: .mainActor(
                             get: { session.dsp.dspAllowImaging },
                             set: { session.dsp.setDSPAllowImaging($0) }
@@ -72,67 +102,70 @@ extension DSPSetupView {
                         }
                         .toggleStyle(.checkbox)
                         .controlSize(.regular)
-                        .infoHover("Lets a little of the first image through so the filter can be less steep.", title: "Imaging")
+                        .infoHover(
+                            loc("Lets a little of the first image through so the filter can be less steep."),
+                            title: loc("Imaging")
+                        )
                     }
                 }
                 if live.prototype {
                     enumPickerColumn(
-                        title: "Window (prototype)",
+                        title: loc("Window (prototype)"),
                         cases: DSPPrototype.allCases,
                         get: { session.dsp.dspPrototype },
                         set: { session.dsp.setDSPPrototype($0) },
                         label: \.explainerPickerLabel
                     )
-                    .infoHover(session.dsp.dspPrototype.whatItIs, title: "Window")
+                    .infoHover(session.dsp.dspPrototype.whatItIs, title: loc("Window"))
                 }
             }
         }
     }
 
     private func structureControlGroup(live: DSPSetupLive) -> some View {
-        controlGroup(live.split ? "Two paths (hybrid)" : "How it’s built (structure)") {
+        controlGroup(live.split ? loc("Two paths (hybrid)") : loc("How it’s built (structure)")) {
             controlGrid {
                 if live.split {
                     enumPickerColumn(
-                        title: "Split (hybrid)",
+                        title: loc("Split (hybrid)"),
                         cases: DSPHybridSplit.allCases,
                         get: { session.dsp.dspHybridSplit },
                         set: { session.dsp.setDSPHybridSplit($0) },
                         label: \.explainerPickerLabel
                     )
-                    .infoHover(session.dsp.dspHybridSplit.whatItIs, title: "Split")
+                    .infoHover(session.dsp.dspHybridSplit.whatItIs, title: loc("Split"))
                 }
                 if live.showStructure {
                     enumPickerColumn(
-                        title: live.split ? "How it’s built (structure)" : "Engine (structure)",
+                        title: live.split ? loc("How it’s built (structure)") : loc("Engine (structure)"),
                         cases: live.convolves,
                         get: { session.dsp.dspConvolve },
                         set: { session.dsp.setDSPConvolve($0) },
                         label: \.explainerPickerLabel
                     )
-                    .infoHover("How the interpolator is built. Choices follow Timing.", title: "Structure")
+                    .infoHover(loc("How the interpolator is built. Choices follow Timing."), title: loc("Structure"))
                 }
             }
         }
     }
 
     private var phaseMathControlGroup: some View {
-        controlGroup("In-between (phase math)") {
+        controlGroup(loc("In-between (phase math)")) {
             controlGrid {
                 enumPickerColumn(
-                    title: "Phase math",
+                    title: loc("Phase math"),
                     cases: DSPPhaseMath.allCases,
                     get: { session.dsp.dspPhaseMath },
                     set: { session.dsp.setDSPPhaseMath($0) },
                     label: \.explainerPickerLabel
                 )
-                .infoHover(session.dsp.dspPhaseMath.whatItIs, title: "Phase math")
+                .infoHover(session.dsp.dspPhaseMath.whatItIs, title: loc("Phase math"))
             }
         }
     }
 
     var outputControls: some View {
-        controlGrid(columns: 2) {
+        controlGrid(columns: 3) {
             let choices = session.dspOutPickerChoices
             controlColumn(title: DSPOutputDepth.cardLabel, titleMinHeight: 0) {
                 if choices.isEmpty {
@@ -152,14 +185,38 @@ extension DSPSetupView {
                 title: DSPOutputDepth.cardLabel
             )
             enumPickerColumn(
-                title: "True-peak ceiling",
+                title: loc("True-peak ceiling"),
                 titleMinHeight: 0,
                 cases: DSPLimitCeiling.allCases,
                 get: { session.dsp.dspLimitCeiling },
                 set: { session.setDSPLimitCeiling($0) },
                 label: \.pickerLabel
             )
-            .infoHover(session.dsp.dspLimitCeiling.whatItIs, title: "True-peak ceiling")
+            .infoHover(session.dsp.dspLimitCeiling.whatItIs, title: loc("True-peak ceiling"))
+            controlColumn(title: loc("ISP headroom"), titleMinHeight: 0) {
+                Toggle(isOn: .mainActor(
+                    get: { session.dsp.dspISPHeadroom },
+                    set: { session.setDSPISPHeadroom($0) }
+                )) {
+                    Text(loc("−3 dB trim"))
+                }
+                .toggleStyle(.checkbox)
+                .controlSize(.regular)
+                if let notice = DSPISPHeadroomChrome.notice(
+                    enabled: session.dsp.dspISPHeadroom,
+                    outputBits: session.liveDSPOutputBits,
+                    usesHTTPOut: session.usesHTTPOut
+                ) {
+                    Label(notice.text, systemImage: notice.isWarning ? "exclamationmark.triangle.fill" : "info.circle")
+                        .font(.caption2)
+                        .foregroundStyle(notice.isWarning ? .orange : .secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .infoHover(
+                loc("Applies a −3 dB pre-upsample trim so +1.5 to +3.0 dBTP inter-sample peaks pass untouched by the true-peak limiter."),
+                title: loc("ISP headroom")
+            )
         }
     }
 
@@ -185,11 +242,11 @@ extension DSPSetupView {
                 extraItems: { EmptyView() }
             )
         } label: {
-            Text(session.dsp.matchedDSPUserConfig?.name ?? "Presets")
+            Text(session.dsp.matchedDSPUserConfig?.name ?? loc("Presets"))
         }
         .buttonStyle(.bordered)
         .disabled(BitExactChrome.locksInteractiveSettings(session.diagnostics.bitExactDiagnosticActive))
-        .infoHover("MQT is the default. Built-in and custom presets.", title: "Presets")
+        .infoHover(loc("MQT is the default. Built-in and custom presets."), title: loc("Presets"))
     }
 
     func controlGroup(

@@ -13,6 +13,7 @@
 #include "HTTPIdleRearm.h"
 #include "LocalDACProgramTest.h"
 #include "NativeTestAssert.hpp"
+#include "NativeTestFileHelpers.hpp"
 #include "SourceToSinkInternal.hpp"
 #include "SourceToSinkInternalHAL.hpp"
 #include "SourceToSinkSessionPathTestSupport.hpp"
@@ -79,20 +80,7 @@ std::vector<uint8_t> makeDFF(uint32_t dsdRate, uint32_t bytesPerCh, uint8_t fill
 }
 
 std::string writeTempFile(const std::vector<uint8_t>& bytes, const char* ext) {
-    char tmpl[128]{};
-    std::snprintf(tmpl, sizeof(tmpl), "/tmp/quantap_dop_hal_XXXXXX");
-    const int fd = mkstemp(tmpl);
-    QUANTAP_NATIVE_EXPECT(fd >= 0);
-    close(fd);
-    std::string path = std::string(tmpl) + ext;
-    std::rename(tmpl, path.c_str());
-    std::FILE* f = std::fopen(path.c_str(), "wb");
-    QUANTAP_NATIVE_EXPECT(f != nullptr);
-    if (f != nullptr) {
-        std::fwrite(bytes.data(), 1, bytes.size(), f);
-        std::fclose(f);
-    }
-    return path;
+    return quantap::native_test::writeTempTestFile("quantap_dop_hal_", bytes, ext);
 }
 
 void renderDoPFrames(QuantapDACDeadline* deadline, UInt32 frames) {

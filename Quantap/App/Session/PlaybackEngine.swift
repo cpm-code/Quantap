@@ -212,6 +212,7 @@ final class PlaybackEngine {
         if wasLocalFiles {
             localFileSource.deactivate(in: self)
         }
+        session.music.clearConfirmedMusicBits()
         guard beginSyntheticTapHandler(left, right, sampleRate) else {
             if wasLocalFiles {
                 if !session.isPreview {
@@ -244,6 +245,8 @@ final class PlaybackEngine {
                 scheduleUpstreamSource(.localFiles, afterLeavingLocalFiles: false)
             }
             localFileSource.activate(in: self)
+        } else if targetKind == .appleMusic {
+            session.music.clearConfirmedMusicBits()
         }
         session.refreshSignalPathChrome()
     }
@@ -274,6 +277,7 @@ final class PlaybackEngine {
         session.telemetry.tapGridConfirm24 = 0
         session.telemetry.tapSilent = false
         session.telemetry.tapModified24 = false
+        session.music.clearConfirmedMusicBits()
 
         clearPublishedTrackMetadata()
     }
@@ -299,6 +303,9 @@ final class PlaybackEngine {
     func noteSourceStopped(_ kind: AudioSourceKind) {
         guard let session, activeSourceKind == kind else { return }
         session.music.setMusicPlaying(false)
+        if kind == .appleMusic {
+            session.music.clearConfirmedMusicBits()
+        }
         session.setIsStreaming(false)
         session.captureModel.signalPathDSPLiveAttached = false
         session.meterPump.stop()

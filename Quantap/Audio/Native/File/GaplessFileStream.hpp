@@ -9,6 +9,7 @@ namespace quantap::file {
 
 struct GaplessReadResult {
     uint64_t framesRead = 0;
+    uint64_t gaplessBoundaryOffset = 0;
     bool gaplessTransition = false;
     bool formatSwitchPending = false;
     bool reachedEOF = false;

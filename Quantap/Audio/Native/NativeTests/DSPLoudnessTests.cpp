@@ -1,7 +1,10 @@
 #include "DSPBlockInternal.hpp"
 #include "DSPBlockXInternal.h"
 #include "DSPLoudness.hpp"
+#include "DSPParameterPresentationBridge.h"
+#include "InterpolatorDSP.h"
 #include "NativeTestAssert.hpp"
+#include "UpsamplerDSP.h"
 
 #include <algorithm>
 #include <cmath>
@@ -235,16 +238,19 @@ void testDSP64BitGainAndBalanceUpperBitsIgnoredByLoudness() {
 }
 
 void testDSPBlockGainBalancePrimeLinearRampAndDCBlocker() {
-    // 1. quantap_dsp_run_set_loudness preserves upper bits (20..28 and 32..47).
+    // 1. quantap_dsp_run_set_loudness preserves upper bits (20..28, 32..47, and 48 ISP headroom).
     QuantapDSPRun run{};
     const uint64_t base = quantap_loudness_code_make(0, 0.0, 0);
-    const uint64_t balNeg50 = static_cast<uint64_t>(-50 + 128) & 0x1FFULL;
+    const uint64_t balNeg50 = static_cast<uint64_t>(-50 + 128) & quantapLoudnessCodeBalanceMask;
     const uint64_t gainMinus20dB = static_cast<uint64_t>(65535 - 10000); // 20 dB * 500 = 10000
-    const uint64_t packedRun = base | (balNeg50 << 20) | (gainMinus20dB << 32);
+    const uint64_t packedRun = base | (balNeg50 << quantapLoudnessCodeBalanceShift) |
+                               (gainMinus20dB << quantapLoudnessCodeSoftGainShift) |
+                               quantapLoudnessCodeISPHeadroomBit;
     quantap_dsp_run_set_loudness(&run, packedRun);
     const uint64_t stored = run.loudness.load(std::memory_order_acquire);
-    QUANTAP_NATIVE_EXPECT_EQ((stored >> 20) & 0x1FFULL, balNeg50);
-    QUANTAP_NATIVE_EXPECT_EQ((stored >> 32) & 0xFFFFULL, gainMinus20dB);
+    QUANTAP_NATIVE_EXPECT_EQ((stored >> quantapLoudnessCodeBalanceShift) & quantapLoudnessCodeBalanceMask, balNeg50);
+    QUANTAP_NATIVE_EXPECT_EQ((stored >> quantapLoudnessCodeSoftGainShift) & quantapLoudnessCodeSoftGainMask, gainMinus20dB);
+    QUANTAP_NATIVE_EXPECT_EQ(stored & quantapLoudnessCodeISPHeadroomBit, quantapLoudnessCodeISPHeadroomBit);
 
     // 2. QuantapDSPBlock priming, fixed-point dB, true silence, and full-range balance (-50..+50).
     QuantapDSPBlock blk;
@@ -259,7 +265,8 @@ void testDSPBlockGainBalancePrimeLinearRampAndDCBlocker() {
     // Reset clears outGainPrimed so next set snaps immediately (no 0 dBFS transient).
     dspBlockResetRT(&blk);
     QUANTAP_NATIVE_EXPECT_EQ(blk.outGainPrimed, 0);
-    quantap_dsp_block_set_loudness(&blk, packedRun);
+    quantap_dsp_block_set_loudness(&blk, stored);
+    QUANTAP_NATIVE_EXPECT_NEAR_EPS(blk.ispHeadroomTarget, 0.7079457843841379, 1e-9);
     QUANTAP_NATIVE_EXPECT_EQ(blk.outGainPrimed, 1);
     QUANTAP_NATIVE_EXPECT(std::abs(blk.outGainL - 0.1) < 1e-6);
     QUANTAP_NATIVE_EXPECT_EQ(blk.outGainR, 0.0);
@@ -326,6 +333,125 @@ void testDSPBlockPreOutGainPeaksPreserved() {
     QUANTAP_NATIVE_EXPECT(std::abs(blk.outR[0] + 0.01) < 1e-6);
 }
 
+void testISPHeadroomPassesInterSamplePeaksWithoutLimiting() {
+    constexpr int kBlockFrames = 256;
+    constexpr int kMult = 4;
+    constexpr double kSR = 44100.0;
+    constexpr int kTaps = 127;
+
+    auto runWithISP = [&](bool ispOn) -> float {
+        auto* upL = quantap_interpolator_create(kTaps, kBlockFrames, kMult);
+        auto* upR = quantap_interpolator_create(kTaps, kBlockFrames, kMult);
+        QUANTAP_NATIVE_EXPECT(upL != nullptr && upR != nullptr);
+        std::vector<double> kernel(static_cast<size_t>(kTaps), 0.0);
+        QUANTAP_NATIVE_EXPECT_EQ(
+            quantap_dsp_kernel_fill(kernel.data(), kTaps, kMult, quantapDSPPhaseLinear, 0, 0, 1, 0),
+            kTaps);
+        QUANTAP_NATIVE_EXPECT(quantap_interpolator_load_kernel(upL, kernel.data(), kTaps) != 0);
+        QUANTAP_NATIVE_EXPECT(quantap_interpolator_load_kernel(upR, kernel.data(), kTaps) != 0);
+        auto* limiter = quantap_dsp_true_peak_limiter_create();
+        auto* quantizer = quantap_dsp_quantizer_create(12345u);
+        auto* blk = quantap_dsp_block_create(
+            kBlockFrames, kMult, kSR, 24, /*truePeak*/ 1, /*ceilingDb*/ -0.1,
+            /*ditherMode*/ 0, upL, upR, quantizer, limiter, nullptr, nullptr);
+        QUANTAP_NATIVE_EXPECT(blk != nullptr);
+        const uint64_t code = quantap_loudness_code_make(0, 0.0, 0) | (ispOn ? (1ULL << 48) : 0ULL);
+        quantap_dsp_block_set_loudness(blk, code);
+
+        // +2.56 dBTP inter-sample peak pattern: 0.95 * [+1, +1, -1, -1] at fs/4 reconstructs to ~1.343.
+        std::vector<float> src(static_cast<size_t>(kBlockFrames * 2), 0.0f);
+        for (int i = 0; i < kBlockFrames; ++i) {
+            const float s = ((i & 2) == 0) ? 0.95f : -0.95f;
+            src[static_cast<size_t>(i * 2)] = s;
+            src[static_cast<size_t>(i * 2 + 1)] = s;
+        }
+        std::vector<uint8_t> packed(static_cast<size_t>(kBlockFrames * kMult * 6), 0);
+        float minGain = 1.0f;
+        for (int b = 0; b < 6; ++b) {
+            quantap_dsp_block_process(blk, src.data(), packed.data(), nullptr, 0, 0, nullptr, nullptr, nullptr);
+            minGain = std::min(minGain, quantap_dsp_block_limiter_gain(blk));
+        }
+        quantap_dsp_block_destroy(blk);
+        quantap_dsp_true_peak_limiter_state_destroy(limiter);
+        quantap_dsp_quantizer_state_destroy(quantizer);
+        quantap_interpolator_destroy(upL);
+        quantap_interpolator_destroy(upR);
+        return minGain;
+    };
+
+    const float gainWithoutISP = runWithISP(false);
+    const float gainWithISP = runWithISP(true);
+    QUANTAP_NATIVE_EXPECT(gainWithoutISP < 0.85f); // limiter engages on +2.56 dBTP ISP
+    QUANTAP_NATIVE_EXPECT(gainWithISP >= 0.9999f); // -3 dB pre-upsample trim keeps limiter completely untouched
+
+    // Live toggle ramps smoothly over 20 ms (882 frames at 44.1 kHz) and converges on/off.
+    {
+        auto* upL = quantap_interpolator_create(kTaps, kBlockFrames, kMult);
+        auto* upR = quantap_interpolator_create(kTaps, kBlockFrames, kMult);
+        std::vector<double> kernel(static_cast<size_t>(kTaps), 0.0);
+        quantap_dsp_kernel_fill(kernel.data(), kTaps, kMult, quantapDSPPhaseLinear, 0, 0, 1, 0);
+        quantap_interpolator_load_kernel(upL, kernel.data(), kTaps);
+        quantap_interpolator_load_kernel(upR, kernel.data(), kTaps);
+        auto* quantizer = quantap_dsp_quantizer_create(12345u);
+        auto* blk = quantap_dsp_block_create(
+            kBlockFrames, kMult, kSR, 24, 0, -0.1, 0, upL, upR, quantizer, nullptr, nullptr, nullptr);
+        QUANTAP_NATIVE_EXPECT(blk != nullptr);
+        quantap_dsp_block_set_loudness(blk, 0ULL);
+        QUANTAP_NATIVE_EXPECT_EQ(blk->ispHeadroomPrimed, 1);
+        QUANTAP_NATIVE_EXPECT_EQ(blk->ispHeadroomGain, 1.0);
+        quantap_dsp_block_set_loudness(blk, 1ULL << 48);
+        QUANTAP_NATIVE_EXPECT_EQ(blk->ispHeadroomRampLeft, 882);
+
+        std::vector<float> src(static_cast<size_t>(kBlockFrames * 2), 0.25f);
+        std::vector<uint8_t> packed(static_cast<size_t>(kBlockFrames * kMult * 6), 0);
+        for (int b = 0; b < 4; ++b) {
+            quantap_dsp_block_process(blk, src.data(), packed.data(), nullptr, 0, 0, nullptr, nullptr, nullptr);
+        }
+        QUANTAP_NATIVE_EXPECT_EQ(blk->ispHeadroomRampLeft, 0);
+        QUANTAP_NATIVE_EXPECT(std::abs(blk->ispHeadroomGain - 0.7079457843841379) < 1e-12);
+
+        quantap_dsp_block_set_loudness(blk, 0ULL);
+        QUANTAP_NATIVE_EXPECT_EQ(blk->ispHeadroomRampLeft, 882);
+        for (int b = 0; b < 4; ++b) {
+            quantap_dsp_block_process(blk, src.data(), packed.data(), nullptr, 0, 0, nullptr, nullptr, nullptr);
+        }
+        QUANTAP_NATIVE_EXPECT_EQ(blk->ispHeadroomRampLeft, 0);
+        QUANTAP_NATIVE_EXPECT_EQ(blk->ispHeadroomGain, 1.0);
+
+        quantap_dsp_block_destroy(blk);
+        quantap_dsp_quantizer_state_destroy(quantizer);
+        quantap_interpolator_destroy(upL);
+        quantap_interpolator_destroy(upR);
+    }
+
+    // 1x transparent path and ZOH hold must leave output bit-identical when bit 48 is set.
+    auto runPacked = [&](int mult, int zohHold, bool ispOn) -> std::vector<uint8_t> {
+        auto* upL = quantap_interpolator_create(kTaps, kBlockFrames, mult);
+        auto* upR = quantap_interpolator_create(kTaps, kBlockFrames, mult);
+        auto* quantizer = quantap_dsp_quantizer_create(12345u);
+        auto* blk = quantap_dsp_block_create(
+            kBlockFrames, mult, kSR, 24, 0, -0.1, 0, upL, upR, quantizer, nullptr, nullptr, nullptr);
+        QUANTAP_NATIVE_EXPECT(blk != nullptr);
+        blk->zohHold = zohHold;
+        quantap_dsp_block_set_loudness(blk, ispOn ? (1ULL << 48) : 0ULL);
+        std::vector<float> src(static_cast<size_t>(kBlockFrames * 2), 0.0f);
+        for (int i = 0; i < kBlockFrames; ++i) {
+            const float s = 0.5f * std::sin(2.0f * 3.14159265f * 1000.0f * static_cast<float>(i) / static_cast<float>(kSR));
+            src[static_cast<size_t>(i * 2)] = s;
+            src[static_cast<size_t>(i * 2 + 1)] = -s;
+        }
+        std::vector<uint8_t> packed(static_cast<size_t>(kBlockFrames * mult * 6), 0);
+        quantap_dsp_block_process(blk, src.data(), packed.data(), nullptr, 0, 0, nullptr, nullptr, nullptr);
+        quantap_dsp_block_destroy(blk);
+        quantap_dsp_quantizer_state_destroy(quantizer);
+        quantap_interpolator_destroy(upL);
+        quantap_interpolator_destroy(upR);
+        return packed;
+    };
+    QUANTAP_NATIVE_EXPECT(runPacked(1, 0, false) == runPacked(1, 0, true));
+    QUANTAP_NATIVE_EXPECT(runPacked(kMult, 1, false) == runPacked(kMult, 1, true));
+}
+
 } // namespace
 
 QUANTAP_NATIVE_TEST_VOID(DSPLoudnessTests) {
@@ -339,4 +465,5 @@ QUANTAP_NATIVE_TEST_VOID(DSPLoudnessTests) {
     testDSP64BitGainAndBalanceUpperBitsIgnoredByLoudness();
     testDSPBlockGainBalancePrimeLinearRampAndDCBlocker();
     testDSPBlockPreOutGainPeaksPreserved();
+    testISPHeadroomPassesInterSamplePeaksWithoutLimiting();
 }

@@ -226,8 +226,8 @@ struct DashboardPanel<Accessory: View, Toolbar: View, Content: View>: View {
                 )
             }
             .infoHover(
-                "Drag to move this card. Control-click for Move up / Move down.",
-                title: "Reorder"
+                loc("Drag to move this card. Control-click for Move up / Move down."),
+                title: loc("Reorder")
             )
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Reorder \(title)")

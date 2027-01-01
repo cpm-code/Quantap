@@ -8,9 +8,16 @@ struct DSPSetupView: View {
     @State var dspConfigName = ""
     @State var dspConfigSaveFailed = false
     @AppStorage("quantap.crossfeedLastPreset", store: AppSettingsStore.defaults) private var lastCrossfeedPreset: Int = 2
+    @AppStorage("quantap.binauralLastPreset", store: AppSettingsStore.defaults) private var lastBinauralPreset: Int = 1
+    @AppStorage("quantap.binauralLastReflections", store: AppSettingsStore.defaults) private var lastBinauralReflections: Bool = true
+    @AppStorage("quantap.headphoneStageMode", store: AppSettingsStore.defaults) private var headphoneStageMode: Int = 0
 
     private var resolvedLastCrossfeedPreset: Int32 {
         (1...3).contains(lastCrossfeedPreset) ? Int32(lastCrossfeedPreset) : 2
+    }
+
+    private var resolvedLastBinauralPreset: Int32 {
+        (1...3).contains(lastBinauralPreset) ? Int32(lastBinauralPreset) : 1
     }
 
     private var dsp: SessionDSPModel {
@@ -328,22 +335,39 @@ struct DSPSetupView: View {
         }
     }
 
-    func crossfeedToggle(preset: Int32, bassCentre: Bool) -> some View {
-        DashboardHeaderSwitch(
+    func crossfeedToggle(
+        preset: Int32,
+        bassCentre: Bool,
+        binauralPreset: Int32,
+        earlyReflections: Bool
+    ) -> some View {
+        let isOn = preset != 0 || binauralPreset != 0
+        return DashboardHeaderSwitch(
             isOn: .mainActor(
-                get: { preset != 0 },
+                get: { isOn },
                 set: { on in
                     if on {
-                        session.setDSPCrossfeed(preset: resolvedLastCrossfeedPreset, bassCentre: bassCentre)
+                        if headphoneStageMode == 1 {
+                            session.setDSPBinaural(preset: resolvedLastBinauralPreset, earlyReflections: lastBinauralReflections)
+                        } else {
+                            session.setDSPCrossfeed(preset: resolvedLastCrossfeedPreset, bassCentre: bassCentre)
+                        }
                     } else {
                         if preset != 0 {
+                            headphoneStageMode = 0
                             lastCrossfeedPreset = Int(preset)
                         }
+                        if binauralPreset != 0 {
+                            headphoneStageMode = 1
+                            lastBinauralPreset = Int(binauralPreset)
+                            lastBinauralReflections = earlyReflections
+                        }
                         session.setDSPCrossfeed(preset: 0, bassCentre: bassCentre)
+                        session.setDSPBinaural(preset: 0, earlyReflections: earlyReflections)
                     }
                 }
             ),
-            help: loc("For headphones. Blends a subtle delayed share of each channel into the other for a more natural front soundstage. Saved per output."),
+            help: loc("For headphones. Choose Meier crossfeed or diffuse-field-compensated HRTF speaker virtualization for a natural front soundstage. Saved per output."),
             title: loc("Crossfeed")
         )
         .disabled(!BitExactChrome.dspControlsLive(
@@ -352,16 +376,23 @@ struct DSPSetupView: View {
         ))
     }
 
-    func crossfeedHeaderSummary(preset: Int32, bassCentre: Bool) -> some View {
-        let label = DSPCrossfeedCode.presets.first { $0.code == preset }?.label ?? loc("Off")
-        let text: String = if !dsp.isUpsamplingEnabled {
-            loc("Off (DSP off)")
+    func crossfeedHeaderSummary(
+        preset: Int32,
+        bassCentre: Bool,
+        binauralPreset: Int32,
+        earlyReflections: Bool
+    ) -> some View {
+        let text: String
+        if !dsp.isUpsamplingEnabled {
+            text = loc("Off (DSP off)")
+        } else if binauralPreset != 0 {
+            let label = DSPBinauralCode.presets.first { $0.code == binauralPreset }?.label ?? loc("30° Studio")
+            text = earlyReflections ? loc("HRTF \(label) · Room") : loc("HRTF \(label)")
         } else if preset == 0 {
-            loc("Off")
-        } else if bassCentre {
-            loc("\(label) · Bass centre")
+            text = loc("Off")
         } else {
-            label
+            let label = DSPCrossfeedCode.presets.first { $0.code == preset }?.label ?? loc("Off")
+            text = bassCentre ? loc("\(label) · Bass centre") : label
         }
         return Text(text)
             .font(.caption)
@@ -374,45 +405,110 @@ struct DSPSetupView: View {
         let code = dsp.dspCrossfeed
         let preset = DSPCrossfeedCode.preset(code)
         let bassCentre = DSPCrossfeedCode.bassCentre(code)
+        let bCode = dsp.dspBinaural
+        let bPreset = DSPBinauralCode.preset(bCode)
+        let bRefl = DSPBinauralCode.earlyReflections(bCode)
+        let active = preset != 0 || bPreset != 0
+        let currentMode = bPreset != 0 ? 1 : (preset != 0 ? 0 : headphoneStageMode)
         return DashboardNestedSection.panel(
             .crossfeed,
             systemImage: DashboardSymbol.crossfeed,
             spacing: 8,
             defaultExpanded: false,
-            accessory: { crossfeedToggle(preset: preset, bassCentre: bassCentre) },
-            toolbar: { crossfeedHeaderSummary(preset: preset, bassCentre: bassCentre) }
+            accessory: { crossfeedToggle(preset: preset, bassCentre: bassCentre, binauralPreset: bPreset, earlyReflections: bRefl) },
+            toolbar: { crossfeedHeaderSummary(preset: preset, bassCentre: bassCentre, binauralPreset: bPreset, earlyReflections: bRefl) }
         ) {
             Group {
                 Picker("", selection: .mainActor(
-                    get: { preset != 0 ? preset : resolvedLastCrossfeedPreset },
-                    set: {
-                        lastCrossfeedPreset = Int($0)
-                        session.setDSPCrossfeed(preset: $0, bassCentre: bassCentre)
+                    get: { currentMode },
+                    set: { mode in
+                        headphoneStageMode = mode
+                        if active {
+                            if mode == 1 {
+                                session.setDSPBinaural(preset: resolvedLastBinauralPreset, earlyReflections: lastBinauralReflections)
+                            } else {
+                                session.setDSPCrossfeed(preset: resolvedLastCrossfeedPreset, bassCentre: bassCentre)
+                            }
+                        }
                     }
                 )) {
-                    ForEach(DSPCrossfeedCode.presets.filter { $0.code != 0 }, id: \.code) {
-                        Text($0.label).tag($0.code)
-                    }
+                    Text("Meier Crossfeed").tag(0)
+                    Text("HRTF Virtual Speakers").tag(1)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .disabled(preset == 0)
                 .infoHover(
-                    loc("Subtle: minimal fatigue relief (−9 dB, 220 µs).\nNatural: Meier-style ~30° studio monitors (−6.5 dB, 261 µs).\nSpeaker: stronger nearfield acoustic blend (−5 dB, 310 µs).\n2nd-order head-shadow filter; mono passes unchanged."),
-                    title: loc("Crossfeed presets")
+                    loc("Meier Crossfeed: classic head-shadow low-pass + ITD.\nHRTF Virtual Speakers: diffuse-field-compensated 30° stereo HRTF with pinna diffraction and optional subtle early reflections."),
+                    title: loc("Headphone stage model")
                 )
-                Toggle(isOn: .mainActor(
-                    get: { bassCentre },
-                    set: { session.setDSPCrossfeed(preset: preset, bassCentre: $0) }
-                )) {
-                    Text("Centre vintage bass").font(.caption)
+                if currentMode == 1 {
+                    Picker("", selection: .mainActor(
+                        get: { bPreset != 0 ? bPreset : resolvedLastBinauralPreset },
+                        set: {
+                            lastBinauralPreset = Int($0)
+                            session.setDSPBinaural(preset: $0, earlyReflections: bPreset != 0 ? bRefl : lastBinauralReflections)
+                        }
+                    )) {
+                        ForEach(DSPBinauralCode.presets.filter { $0.code != 0 }, id: \.code) {
+                            Text($0.label).tag($0.code)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .disabled(bPreset == 0)
+                    .infoHover(
+                        loc("30° Studio: nearfield monitor triangle (261 µs ITD, diffuse-field compensated).\n25° Intimate: narrower stage (219 µs ITD).\n40° Wide: wider studio soundstage (342 µs ITD)."),
+                        title: loc("HRTF speaker angle")
+                    )
+                    Toggle(isOn: .mainActor(
+                        get: { bPreset != 0 ? bRefl : lastBinauralReflections },
+                        set: {
+                            lastBinauralReflections = $0
+                            if bPreset != 0 {
+                                session.setDSPBinaural(preset: bPreset, earlyReflections: $0)
+                            }
+                        }
+                    )) {
+                        Text("Subtle early reflections").font(.caption)
+                    }
+                    .toggleStyle(.checkbox)
+                    .disabled(bPreset == 0)
+                    .infoHover(
+                        loc("Adds 6 air-damped nearfield control-room early reflections (3–14 ms, −19 to −22.5 dB) with diffuse-field energy normalization for out-of-head externalization without reverb wash."),
+                        title: loc("Subtle early reflections")
+                    )
+                } else {
+                    Picker("", selection: .mainActor(
+                        get: { preset != 0 ? preset : resolvedLastCrossfeedPreset },
+                        set: {
+                            lastCrossfeedPreset = Int($0)
+                            session.setDSPCrossfeed(preset: $0, bassCentre: bassCentre)
+                        }
+                    )) {
+                        ForEach(DSPCrossfeedCode.presets.filter { $0.code != 0 }, id: \.code) {
+                            Text($0.label).tag($0.code)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .disabled(preset == 0)
+                    .infoHover(
+                        loc("Subtle: minimal fatigue relief (−9 dB, 220 µs).\nNatural: Meier-style ~30° studio monitors (−6.5 dB, 261 µs).\nSpeaker: stronger nearfield acoustic blend (−5 dB, 310 µs).\n2nd-order head-shadow filter; mono passes unchanged."),
+                        title: loc("Crossfeed presets")
+                    )
+                    Toggle(isOn: .mainActor(
+                        get: { bassCentre },
+                        set: { session.setDSPCrossfeed(preset: preset, bassCentre: $0) }
+                    )) {
+                        Text("Centre vintage bass").font(.caption)
+                    }
+                    .toggleStyle(.checkbox)
+                    .disabled(preset == 0)
+                    .infoHover(
+                        loc("For hard-panned old stereo: moves deep bass toward the centre (about −11 dB of side at 20 Hz, −3 dB at 100 Hz, flat above 500 Hz). Mono-safe."),
+                        title: loc("Centre vintage bass")
+                    )
                 }
-                .toggleStyle(.checkbox)
-                .disabled(preset == 0)
-                .infoHover(
-                    loc("For hard-panned old stereo: moves deep bass toward the centre (about −11 dB of side at 20 Hz, −3 dB at 100 Hz, flat above 500 Hz). Mono-safe."),
-                    title: loc("Centre vintage bass")
-                )
             }
             .disabled(!BitExactChrome.dspControlsLive(
                 dspOn: dsp.isUpsamplingEnabled,

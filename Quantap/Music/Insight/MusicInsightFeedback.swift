@@ -241,12 +241,12 @@ enum MusicInsightFeedback {
         return (load().hiddenSections[key] ?? []).contains(section)
     }
 
-    static let wrongLabel = "Wrong"
-    static let rightLabel = "Looks right"
-    static let clearWrongLabel = "Clear Wrong feedback for this release"
-    static let wrongHelp = "Hide this for the current album and stop pulling replacements from the same source."
-    static let rightHelp = "Mark this as a solid match for this release."
-    static let clearWrongHelp = "Bring back artwork and sections you marked Wrong for this release only."
+    static let wrongLabel = loc("Wrong")
+    static let rightLabel = loc("Looks right")
+    static let clearWrongLabel = loc("Clear Wrong feedback for this release")
+    static let wrongHelp = loc("Hide this for the current album and stop pulling replacements from the same source.")
+    static let rightHelp = loc("Mark this as a solid match for this release.")
+    static let clearWrongHelp = loc("Bring back artwork and sections you marked Wrong for this release only.")
 
     enum SectionID {
         static let pressing = "pressing"

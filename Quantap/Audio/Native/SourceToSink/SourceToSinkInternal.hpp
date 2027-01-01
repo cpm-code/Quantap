@@ -128,6 +128,7 @@ struct HAL {
     QuantapToneEQ* dspCompareTone = nullptr;
     QuantapSourceToSinkLiveRun dspCompareBuilt{};
     int32_t dspCompareToneDelayA = 0;
+    int32_t dspCompareToneDelayB = 0;
     int32_t dspHoldDelay = -1;
     int32_t dspDryHoldDelay = -1;
     int32_t dspMixLTeardown = 0;

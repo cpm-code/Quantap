@@ -6,7 +6,8 @@
 #include <memory>
 
 static bool isStageCommand(uint32_t kind) {
-    return kind == kToneCommandLoad || kind == kToneCommandSetPending || kind == kToneCommandMoveRate;
+    return kind == kToneCommandLoad || kind == kToneCommandSetPending ||
+           kind == kToneCommandMoveRate || kind == kToneCommandSetScheduled;
 }
 
 // A newer stage command replaces the older one; a rate move or cold load it
@@ -35,6 +36,7 @@ static void mergeMail(ToneMailbox& m, const ToneCommand& c) {
     next.kind = kind;
     next.stage = c.stage;
     next.sampleRate = c.kind == kToneCommandMoveRate ? c.sampleRate : m.cmd.sampleRate;
+    next.boundaryByte = kind == kToneCommandSetScheduled ? c.boundaryByte : 0;
     auto replaced = std::unique_ptr<ToneStage>(m.cmd.stage);
     m.cmd = next;
 }

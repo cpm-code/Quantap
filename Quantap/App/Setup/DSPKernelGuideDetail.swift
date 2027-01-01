@@ -34,9 +34,9 @@ struct DSPKernelGuideDetail: View {
                             phase: session.dsp.dspPhase,
                             multiplier: session.dspSettings.soloClampMultiplier
                         )
-                            ? "Sets Timing (kernel) to this interpolator."
-                            : "Switch Engine (structure) to Polyphase FFT first. Halfband and Transient bandwidth ignore Timing (kernel).",
-                        title: "Use this kernel"
+                            ? loc("Sets Timing (kernel) to this interpolator.")
+                            : loc("Switch Engine (structure) to Polyphase FFT first. Halfband and Transient bandwidth ignore Timing (kernel)."),
+                        title: loc("Use this kernel")
                     )
                 } else if topic == .soloDelta {
                     Button(session.dsp.dspSoloDelta ? "Solo delta is on" : "Solo the delta") {
@@ -88,17 +88,17 @@ struct DSPKernelGuideDetail: View {
 
             if !page.delay.hasPrefix("N/A") {
                 Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 10) {
-                    fact("Delay", page.delay)
-                    fact("vs source", page.delayVsSource)
-                    fact("Pre-ring", page.preRing)
-                    fact("Post-ring", page.postRing)
+                    fact(loc("Delay"), page.delay)
+                    fact(loc("vs source"), page.delayVsSource)
+                    fact(loc("Pre-ring"), page.preRing)
+                    fact(loc("Post-ring"), page.postRing)
                     fact("|H(f)|", page.frequency)
                 }
             }
 
             HStack(alignment: .top, spacing: 16) {
-                guideColumn(title: "Use it when", body: page.when, tint: .green)
-                guideColumn(title: "Downside", body: page.down, tint: .orange)
+                guideColumn(title: loc("Use it when"), body: page.when, tint: .green)
+                guideColumn(title: loc("Downside"), body: page.down, tint: .orange)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -193,7 +193,7 @@ struct DSPKernelGuideView: View {
                         Text(item.title)
                         if item.isDefault {
                             DashboardCapsuleBadge(
-                                text: "Default",
+                                text: loc("Default"),
                                 color: .teal,
                                 weight: .semibold,
                                 verticalPadding: 1,
@@ -213,7 +213,7 @@ struct DSPKernelGuideView: View {
                             multiplier: session.dspSettings.soloClampMultiplier
                         ) {
                             DashboardCapsuleBadge(
-                                text: "Live",
+                                text: loc("Live"),
                                 color: .green,
                                 weight: .semibold,
                                 verticalPadding: 1,

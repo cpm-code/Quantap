@@ -146,34 +146,38 @@ struct DSPKernelGoldenTests {
         #expect(brick == DSPSincKernel.interpolatingSinc(length: 63, multiplier: 4, cutoff: 0.25))
     }
 
-    @Test func apodizingUnscaledCenterTapIsNinetyPercentOfBrickWall() {
+    @Test func apodizingCutoffIsMidpointBetweenTwentyKHzAndNyquist() {
         let n = 31
         let m = 2
         let center = (n - 1) / 2
+        let expectedFraction = (20.0 / 22.05 + 1.0) * 0.5
         let brick = DSPSincKernel.interpolatingSinc(length: n, multiplier: m, cutoff: 1.0 / Double(m))
         let apod = DSPSincKernel.interpolatingSinc(
             length: n,
             multiplier: m,
             cutoff: DSPSincKernel.apodizingNyquistFraction / Double(m)
         )
-        #expect(abs((DSPSincKernel.apodizingNyquistFraction) - 0.90) <= 1e-15)
+        #expect(abs((DSPSincKernel.apodizingNyquistFraction) - expectedFraction) <= 1e-15)
         #expect(abs(brick[center] - 1.0) <= 1e-15)
-        #expect(abs(apod[center] - 0.90) <= 1e-15)
-        #expect(abs((apod[center] / brick[center]) - 0.90) <= 1e-15)
+        #expect(abs(apod[center] - expectedFraction) <= 1e-15)
+        #expect(abs((apod[center] / brick[center]) - expectedFraction) <= 1e-15)
     }
 
-    @Test func apodizingAttenuatesNearOriginalNyquistMoreThanBrickWall() {
+    @Test func apodizingAttenuatesAtOriginalNyquistWhileStayingFlatAtTwentyKHz() {
         let n = 255
         let m = 2
         let linear = DSPSincKernel.make(length: n, multiplier: m)
         let apod = DSPSincKernel.makeApodizing(length: n, multiplier: m)
         let fftN = 2_048
         let fNyquist = 0.5 / Double(m)
-        let k = Int((0.95 * fNyquist) * Double(fftN))
-        let hLin = dftMag(linear, k: k, fftN: fftN)
-        let hApod = dftMag(apod, k: k, fftN: fftN)
-        #expect(hApod < hLin, "apodizing should be lower near original Nyquist")
-        #expect(hLin / hApod > 1.5)
+        let bin20k = Int(((20.0 / 22.05) * fNyquist) * Double(fftN))
+        let binNyquist = Int(fNyquist * Double(fftN))
+        let h20k = dftMag(apod, k: bin20k, fftN: fftN)
+        let hLinNyq = dftMag(linear, k: binNyquist, fftN: fftN)
+        let hApodNyq = dftMag(apod, k: binNyquist, fftN: fftN)
+        #expect(abs(h20k - Double(m)) / Double(m) < 0.05, "apodizing should stay flat through 20 kHz")
+        #expect(hApodNyq < hLinNyq, "apodizing should attenuate at original Nyquist")
+        #expect(hLinNyq / max(hApodNyq, 1e-12) > 10.0)
     }
 
     @Test func mainLobeHasNoSidelobesAndNoNegativeTaps() {

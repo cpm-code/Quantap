@@ -10,7 +10,7 @@ final class TapProbeLog: Sendable {
     let url: URL
     static let maxBytes: UInt64 = 4 * 1_024 * 1_024
     static var gridConfirmDenom: Int {
-        AudioFormatAnalyzer.confirmWindows
+        TapGridPolicy.confirmWindows
     }
 
     typealias DiagCallback = @Sendable (_ fileLine: String, _ uiLine: String) -> Void
@@ -113,7 +113,7 @@ final class TapProbeLog: Sendable {
             appendSamples(samples.array)
             emitOSLog(line, debug: false)
             if samples.count == 0 {
-                let why = AudioFormatAnalyzer.offGridWhy(probe: probe)
+                let why = TapGridPolicy.offGridWhy(probe: probe)
                 let diag = onDiagLine
                 diag?(
                     line,

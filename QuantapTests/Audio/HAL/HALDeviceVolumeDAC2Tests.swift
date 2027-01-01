@@ -80,7 +80,7 @@ extension HALDeviceVolumeTests {
         #expect(rows[9].1 == .bumped(6))
         #expect(UnitVolumeDACBump.caption(.off) == "Off")
         #expect(UnitVolumeDACBump.caption(.needsHardware) == "On · DAC volume is not in use")
-        #expect(UnitVolumeDACBump.caption(.peqNotLower) == "On · PEQ is not quieter than bypass")
+        #expect(UnitVolumeDACBump.caption(.peqNotLower) == "On · No headroom cut active")
         #expect(UnitVolumeDACBump.caption(.dacFull) == "On · DAC volume is already full")
         #expect(UnitVolumeDACBump.caption(.bumped(6)) == "On · DAC +6.0 dB")
         #expect(UnitVolumeDACBump.caption(
@@ -100,7 +100,7 @@ extension HALDeviceVolumeTests {
         #expect(!(UnitVolumeDACBump.capPinsDecibels(
             slider: .nan, lowersDb: 12, range: range, ceilingDb: 0
         )))
-        #expect(VolumeRowChrome.peqCapNote(pinsDecibels: true) == "PEQ headroom is active; raising the slider past this mark will not increase output level.")
+        #expect(VolumeRowChrome.peqCapNote(pinsDecibels: true) == "Headroom compensation is active; raising the slider past this mark will not increase output level.")
         #expect(VolumeRowChrome.peqCapNote(pinsDecibels: false) == "")
         #expect(UnitVolumeDACBump.capMarkPercent(lowersDb: 6, range: range, ceilingDb: -36, safetyPercent: 40) == 30)
         #expect(UnitVolumeDACBump.capMarkPercent(lowersDb: 0, range: range, ceilingDb: 0, safetyPercent: 100) == nil)
@@ -114,6 +114,49 @@ extension HALDeviceVolumeTests {
         #expect(VolumeRowChrome.decibelAccent(atPEQCap: false, decibels: "-12.0 dB") == nil)
         #expect(VolumeRowChrome.decibelAccent(atPEQCap: true, decibels: nil) == nil)
         #expect(VolumeRowChrome.decibelAccent(atPEQCap: true, decibels: "") == nil)
+        #expect(VolumeRowChrome.decibelAccent(atPEQCap: false, decibels: "-24.0 dB", boost: "(+3.0 dB)") == "(+3.0 dB)")
+        #expect(VolumeRowChrome.decibelAccent(atPEQCap: true, decibels: "+0.0 dB", boost: "(+1.5 dB)") == "+0.0 dB (+1.5 dB)")
+        #expect(VolumeRowChrome.decibelAccent(atPEQCap: true, decibels: "+0.0 dB", boost: nil) == "+0.0 dB")
+        #expect(VolumeRowChrome.decibelAccent(atPEQCap: false, decibels: "-27.0 dB", boost: nil) == nil)
+        #expect(VolumeRowChrome.boostNote(decibels: 3.0) == "Headroom compensation is adding +3.0 dB to match bypass loudness.")
+        #expect(VolumeRowChrome.boostNote(decibels: 0) == "")
+        #expect(VolumeRowChrome.boostNote(decibels: nil) == "")
+        let capNote = VolumeRowChrome.peqCapNote(pinsDecibels: true)
+        #expect(
+            VolumeRowChrome.volumeNote(capNote: capNote, boostDecibels: 1.5)
+                == "Headroom compensation is adding +1.5 dB at the ceiling; raising the slider past this mark will not increase output level."
+        )
+        #expect(VolumeRowChrome.volumeNote(capNote: capNote, boostDecibels: nil) == capNote)
+        #expect(VolumeRowChrome.volumeNote(capNote: capNote, boostDecibels: 0) == capNote)
+        #expect(
+            VolumeRowChrome.volumeNote(capNote: "", boostDecibels: 3.0)
+                == "Headroom compensation is adding +3.0 dB to match bypass loudness."
+        )
+        #expect(VolumeRowChrome.volumeNote(capNote: "", boostDecibels: nil) == "")
+        #expect(VolumeRowChrome.volumeNote(capNote: "", boostDecibels: 0) == "")
+        let both = DACVolumeBoostBreakdown(eqDb: 4.0, ispDb: 3.0)
+        let ispOnly = DACVolumeBoostBreakdown(eqDb: 0.0, ispDb: 3.0)
+        let eqOnly = DACVolumeBoostBreakdown(eqDb: 4.0, ispDb: 0.0)
+        #expect(
+            VolumeRowChrome.volumeNote(capNote: "", boostDecibels: 7.0, breakdown: both)
+                == "Headroom compensation is adding +7.0 dB (EQ +4.0 dB, ISP +3.0 dB) to match bypass loudness."
+        )
+        #expect(
+            VolumeRowChrome.volumeNote(capNote: "", boostDecibels: 3.0, breakdown: ispOnly)
+                == "Headroom compensation is adding +3.0 dB (ISP +3.0 dB) to match bypass loudness."
+        )
+        #expect(
+            VolumeRowChrome.volumeNote(capNote: "", boostDecibels: 4.0, breakdown: eqOnly)
+                == "Headroom compensation is adding +4.0 dB (EQ +4.0 dB) to match bypass loudness."
+        )
+        #expect(
+            VolumeRowChrome.volumeNote(capNote: capNote, boostDecibels: 1.5, breakdown: both)
+                == "Headroom compensation is adding +1.5 dB at the ceiling (EQ +4.0 dB, ISP +3.0 dB requested); raising the slider past this mark will not increase output level."
+        )
+        #expect(
+            VolumeRowChrome.volumeNote(capNote: capNote, boostDecibels: nil, breakdown: both)
+                == "Headroom compensation is active (EQ +4.0 dB, ISP +3.0 dB); raising the slider past this mark will not increase output level."
+        )
         #expect(VolumeRowChrome.rowHelp(base: "Volume", note: "note") == "Volume note")
         #expect(VolumeRowChrome.rowHelp(base: "Volume", note: "") == "Volume")
         for row in rows {
@@ -206,6 +249,63 @@ extension HALDeviceVolumeTests {
 
     func unitVolumePeak(_ curve: DSPToneCurve) -> Double {
         DSPParametricEQ.peakMagnitude(curve, sampleRate: StreamFormat.dvdRate, minHz: DSPToneBand.minHz, maxHz: 20_000).db
+    }
+
+    @Test @MainActor func dacVolumeRowShowsBoostSuffixAndAccent() {
+        let session = StreamSession(preview: .idle)
+        session.dsp.setIsUpsamplingEnabled(true)
+        session.dsp.setUpsampleMultiplier(2)
+        session.dsp.dspISPHeadroom = true
+        session.volume.unitVolumeDACBumpEnabled = true
+        session.volume.outputMuted = false
+        session.volume.outputVolumeSafetyPercent = 100
+
+        session.volume.outputVolume = 0.5
+        session.volume.hardwareVolumeDecibels = -27.0
+        #expect(session.volume.dacVolumeBoostBreakdown == DACVolumeBoostBreakdown(eqDb: 0, ispDb: 3.0))
+        #expect(session.volume.dacVolumeBoostText == "(+3.0 dB)")
+        #expect(session.volume.dacVolumeRow.hasSuffix("(+3.0 dB)"))
+        let belowCapAccent = VolumeRowChrome.decibelAccent(
+            atPEQCap: !session.volume.volumePEQCapChrome.note.isEmpty,
+            decibels: session.volume.dacVolumeDecibelText,
+            boost: session.volume.dacVolumeBoostText
+        )
+        #expect(belowCapAccent == "(+3.0 dB)")
+        #expect(belowCapAccent.map { session.volume.dacVolumeRow.hasSuffix($0) } == true)
+
+        session.volume.outputVolume = 1.0
+        session.volume.hardwareVolumeDecibels = -0.01
+        #expect(session.volume.dacVolumeDecibelText == "+0.0 dB")
+        session.volume.hardwareVolumeDecibels = 0.0
+        let atCapAccent = VolumeRowChrome.decibelAccent(
+            atPEQCap: !session.volume.volumePEQCapChrome.note.isEmpty,
+            decibels: session.volume.dacVolumeDecibelText,
+            boost: session.volume.dacVolumeBoostText
+        )
+        #expect(atCapAccent != nil)
+        #expect(atCapAccent.map { session.volume.dacVolumeRow.hasSuffix($0) } == true)
+
+        session.volume.outputMuted = true
+        #expect(session.volume.dacVolumeRow == "Mute")
+        #expect(session.volume.dacVolumeBoostText == nil)
+    }
+
+    @Test func ispHeadroomNoticeFlags16BitAndRendererPaths() {
+        #expect(DSPISPHeadroomChrome.notice(enabled: false, outputBits: 16, usesHTTPOut: true) == nil)
+        #expect(DSPISPHeadroomChrome.notice(enabled: true, outputBits: 24, usesHTTPOut: false) == nil)
+        #expect(DSPISPHeadroomChrome.notice(enabled: true, outputBits: 32, usesHTTPOut: false) == nil)
+
+        let dac16 = DSPISPHeadroomChrome.notice(enabled: true, outputBits: 16, usesHTTPOut: false)
+        #expect(dac16?.isWarning == true)
+        #expect(dac16?.text == "16-bit output: −3 dB costs 0.5 bit SNR. Use 24-bit or 32-bit output for lossless headroom.")
+
+        let renderer16 = DSPISPHeadroomChrome.notice(enabled: true, outputBits: 16, usesHTTPOut: true)
+        #expect(renderer16?.isWarning == true)
+        #expect(renderer16?.text == "16-bit renderer output: −3 dB costs 0.5 bit SNR and is not volume-compensated.")
+
+        let renderer24 = DSPISPHeadroomChrome.notice(enabled: true, outputBits: 24, usesHTTPOut: true)
+        #expect(renderer24?.isWarning == false)
+        #expect(renderer24?.text == "Renderer path: output is 3 dB quieter (no local DAC reboost).")
     }
 
     @Test func speakerInTheNameIsNotBuiltin() {

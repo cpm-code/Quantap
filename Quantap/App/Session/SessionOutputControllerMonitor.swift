@@ -193,7 +193,7 @@ extension SessionOutputController {
                   session.matchesAsyncEpoch(epoch),
                   session.playbackEngine.usesTapCapture else { return }
             let music = session.music.lastMusicFormat
-            session.inputFormat = music
+            session.inputFormat = session.musicSourceDisplayFormat(music)
             let wanted = session.analyser.pipeFormat(for: music)
             session.format = wanted
             if session.isStreaming || session.captureModel.tapIOStartArmed, let actual = session.tapIOFormat, actual.matches(wanted) {

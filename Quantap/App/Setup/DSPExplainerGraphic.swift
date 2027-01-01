@@ -19,7 +19,7 @@ struct DSPExplainerGraphic: View {
                 drawHearingPlot(context: &context, size: size, plot: plot)
             }
             .frame(height: 120)
-            .infoHover(plot.help ?? "", title: "Kernel")
+            .infoHover(plot.help ?? "", title: loc("Kernel"))
 
             Text(plot.caption)
                 .font(.caption)

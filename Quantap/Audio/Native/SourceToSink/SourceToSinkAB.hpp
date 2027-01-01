@@ -2,6 +2,7 @@
 
 #include "SourceToSinkInternal.hpp"
 #include "DSPABBridge.h"
+#include "DSPBinaural.h"
 #include "DSPCrossfeed.h"
 #include "DSPLoudness.h"
 
@@ -15,6 +16,10 @@ inline bool abCompareToneBypass(const QuantapSourceToSinkLiveRun& live) {
     return live.abKind == quantapDSPABKindPEQOff || live.abToneBypass != 0;
 }
 
+inline bool abUsesCustomCompareTone(const QuantapSourceToSinkLiveRun& live) {
+    return abCompareToneBypass(live) || live.abKind == quantapDSPABKindPEQCurve || live.compareToneGen != 0;
+}
+
 inline bool abHoldNeedsCompareBlock(const QuantapSourceToSinkLiveRun& live) {
     if (live.abHoldArmed == 0 && live.abOutput != quantapDSPABOutputHold) {
         return false;
@@ -26,13 +31,16 @@ inline bool abHoldNeedsCompareBlock(const QuantapSourceToSinkLiveRun& live) {
     const int xfB = live.compareCrossfeedOverride > 0
                         ? quantap_crossfeed_code_preset(live.compareCrossfeedOverride - 1)
                         : xfA;
+    const int bnA = quantap_binaural_code_preset(live.binauralCode);
+    const int bnB = live.compareCrossfeedOverride > 0 ? 0 : bnA;
     const bool loudnessOn = quantap_loudness_code_enabled(live.loudnessCode) != 0;
     if (abCompareToneBypass(live)) {
-        return loudnessOn || xfB != 0;
+        return loudnessOn || xfB != 0 || bnB != 0;
     }
     return live.compareCrossfeedOverride > 0 &&
-           quantap_crossfeed_code_clamp(live.compareCrossfeedOverride - 1) !=
-               quantap_crossfeed_code_clamp(live.crossfeedCode);
+           (bnA != 0 ||
+            quantap_crossfeed_code_clamp(live.compareCrossfeedOverride - 1) !=
+                quantap_crossfeed_code_clamp(live.crossfeedCode));
 }
 
 inline bool abWantsCompare(const QuantapSourceToSinkLiveRun& live) {
@@ -45,6 +53,22 @@ inline bool abSameCompare(const QuantapSourceToSinkLiveRun& a, const QuantapSour
            abHoldNeedsCompareBlock(a) == abHoldNeedsCompareBlock(b) &&
            a.compareToneGen == b.compareToneGen &&
            std::memcmp(&a.compare, &b.compare, sizeof(a.compare)) == 0;
+}
+
+/// True when `built` and `want` differ only in the flat-bypass ReplayGain on/off flag on the same compare lane.
+inline bool abIsFlatBypassPreGainTransition(
+    const QuantapSourceToSinkLiveRun& built, const QuantapSourceToSinkLiveRun& want) {
+    if (abCompareToneBypass(built) == abCompareToneBypass(want) ||
+        !abUsesCustomCompareTone(built) || !abUsesCustomCompareTone(want) ||
+        abHoldNeedsCompareBlock(built) != abHoldNeedsCompareBlock(want)) {
+        return false;
+    }
+    const bool builtCustomInterp = built.abKind == quantapDSPABKindDSP;
+    const bool wantCustomInterp = want.abKind == quantapDSPABKindDSP;
+    if (builtCustomInterp != wantCustomInterp) {
+        return false;
+    }
+    return !builtCustomInterp || std::memcmp(&built.compare, &want.compare, sizeof(built.compare)) == 0;
 }
 
 /// B runs at A's L and block so lane frames line up.
@@ -80,6 +104,7 @@ inline ABAlign abAlign(
 void halApplyAB(Slot* slot);
 void halDropCompare(Slot* slot);
 QuantapToneEQ* halCompareTone(double hz, bool bypass, bool useCustomCompareTone);
+bool halCompareToneIsFlatCustomAtRate(const QuantapToneEQ* eq, double hz);
 void halDetachCompareTone(QuantapToneEQ*& eq);
 
 } // namespace sourcesink

@@ -1,7 +1,6 @@
 import Foundation
 import os
 import OSLog
-@testable import Quantap
 
 extension AudioFormatAnalyzer {
     func collectWorstMisses(

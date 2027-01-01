@@ -163,7 +163,11 @@ final class LocalFileAudioSource: AudioSource {
         let attached = session.dsp.isUpsamplingEnabled && dspLive && dspChrome.dspOn != 0 && isActivePlayback
         session.setIfChanged(\.captureModel.signalPathDSPLiveAttached, attached)
         if attached, dspChrome.multiplier > 0 {
+            let prev = session.dsp.upsampleMultiplier
             session.dsp.setUpsampleMultiplier(Int(dspChrome.multiplier))
+            if (prev > 1) != (session.dsp.upsampleMultiplier > 1) {
+                session.volume.syncUnitVolumeDACBump()
+            }
         }
         session.analyser.syncMeterPump(
             displayLive: isActivePlayback,

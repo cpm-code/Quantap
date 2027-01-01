@@ -273,6 +273,24 @@ struct SettingsManagerTests {
         #expect(defaults.object(forKey: DoPStore.defaultsKey) == nil)
     }
 
+    @Test func forgetLocalDACClearsSavedBinauralCode() throws {
+        let (defaults, suite) = try Self.freshDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        defaults.set(2, forKey: "quantap.binauralCode.ka3")
+        defaults.set(1, forKey: "quantap.binauralCode.ua2")
+
+        let result = SettingsManager.apply(.forgetLocalDAC, uid: "ka3", defaults: defaults)
+        #expect(result.didMutate)
+        #expect(result.removedKeys.contains("quantap.binauralCode.ka3"))
+        #expect(defaults.object(forKey: "quantap.binauralCode.ka3") == nil)
+        #expect(defaults.integer(forKey: "quantap.binauralCode.ua2") == 1)
+
+        let all = SettingsManager.apply(.forgetAllLocalDACs, defaults: defaults)
+        #expect(all.didMutate)
+        #expect(defaults.object(forKey: "quantap.binauralCode.ua2") == nil)
+    }
+
     @Test func forgetAllLocalDACsClearsDoPMap() throws {
         let (defaults, suite) = try Self.freshDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }

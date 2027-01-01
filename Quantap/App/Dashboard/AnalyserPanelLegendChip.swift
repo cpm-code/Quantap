@@ -147,7 +147,7 @@ extension AnalyserPanel {
                         warning: { false },
                         text: {
                             let title = session.spectrumStore.snapshotChrome().deltaTitle
-                            return title.isEmpty ? "Δ · Source − Source" : title
+                            return title.isEmpty ? loc("Δ · Source − Source") : title
                         },
                         hoverTitle: "Δ",
                         hoverText: SpectrumCopy.deltaHelp

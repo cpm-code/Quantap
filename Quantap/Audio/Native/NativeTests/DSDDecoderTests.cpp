@@ -1,4 +1,5 @@
 #include "NativeTestAssert.hpp"
+#include "NativeTestFileHelpers.hpp"
 
 #include "File/AudioDecoder.hpp"
 #include "File/DSDDecimator.hpp"
@@ -74,20 +75,7 @@ std::vector<uint8_t> makeWAV24Stereo(uint32_t sampleRate, uint32_t frames) {
 }
 
 std::string writeTempBytes(const std::vector<uint8_t>& bytes, const char* ext) {
-    char tmpl[128]{};
-    std::snprintf(tmpl, sizeof(tmpl), "/tmp/quantap_dsd_XXXXXX");
-    const int fd = mkstemp(tmpl);
-    QUANTAP_NATIVE_EXPECT(fd >= 0);
-    close(fd);
-    std::string path = std::string(tmpl) + ext;
-    std::rename(tmpl, path.c_str());
-    std::FILE* f = std::fopen(path.c_str(), "wb");
-    QUANTAP_NATIVE_EXPECT(f != nullptr);
-    if (f != nullptr) {
-        std::fwrite(bytes.data(), 1, bytes.size(), f);
-        std::fclose(f);
-    }
-    return path;
+    return quantap::native_test::writeTempTestFile("quantap_dsd_", bytes, ext);
 }
 
 std::vector<uint8_t> makeID3v2Title(const char* title) {
@@ -263,30 +251,7 @@ void testDSDCorruptRejected() {
     std::remove(path.c_str());
 }
 
-std::vector<uint8_t> generateSDM2Sine(uint32_t dsdRate, double freqHz, double amp, size_t numBytes, bool msbFirst) {
-    constexpr double kPi = 3.14159265358979323846;
-    std::vector<uint8_t> out(numBytes, 0);
-    double int1 = 0.0;
-    double int2 = 0.0;
-    double prev = -1.0;
-    size_t sampleIdx = 0;
-    for (size_t b = 0; b < numBytes; ++b) {
-        uint8_t byte = 0;
-        for (uint32_t bit = 0; bit < 8u; ++bit) {
-            const double t = static_cast<double>(sampleIdx++) / static_cast<double>(dsdRate);
-            const double x = amp * std::sin(2.0 * kPi * freqHz * t);
-            int1 += 0.5 * (x - prev);
-            int2 += 0.5 * (int1 - prev);
-            const bool one = int2 >= 0.0;
-            prev = one ? 1.0 : -1.0;
-            if (one) {
-                byte |= static_cast<uint8_t>(1u << (msbFirst ? (7u - bit) : bit));
-            }
-        }
-        out[b] = byte;
-    }
-    return out;
-}
+using quantap::native_test::generateSDM2Sine;
 
 void verifySineReconstruction(const std::vector<int32_t>& pcm, uint32_t channels, uint32_t pcmRate, double freqHz, double expectedAmp) {
     constexpr double kPi = 3.14159265358979323846;

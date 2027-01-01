@@ -268,25 +268,6 @@ enum HopWidth: Int32, CaseIterable, Sendable {
     var bridgeCode: Int32 {
         rawValue
     }
-
-    static func physical(_ asbd: AudioStreamBasicDescription) -> HopWidth {
-        physical(asbd, softwareVolume: false)
-    }
-
-    static func physical(_ asbd: AudioStreamBasicDescription, softwareVolume: Bool) -> HopWidth {
-        let code = quantap_hop_width_physical(
-            asbd.mFormatFlags & kAudioFormatFlagIsFloat != 0 ? 1 : 0,
-            asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved != 0 ? 1 : 0,
-            Int32(asbd.mChannelsPerFrame), Int32(asbd.mBytesPerFrame),
-            Int32(asbd.mBitsPerChannel), softwareVolume ? 1 : 0
-        )
-        if code >= 0 { return fromNative(code) ?? .unknown }
-        let device = HALDeviceVolume.integerPCMBitDepth(asbd)
-            ?? DACIntegerFill.layout(from: asbd).map(\.bits)
-            ?? 0
-        guard device >= 16 else { return .unknown }
-        return USBPhysicalMatrix.deviceHop(device)
-    }
 }
 
 struct StageHandoff: Equatable, Sendable {

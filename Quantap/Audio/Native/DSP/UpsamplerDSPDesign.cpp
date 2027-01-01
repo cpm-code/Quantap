@@ -152,11 +152,27 @@ extern "C" void quantap_dsp_make_passband_linear_phase(double* taps, long count,
     });
 }
 
+static double kaiserBetaForTapCount(long count) {
+    if (count >= 524288) {
+        return 18.0;
+    }
+    if (count >= 262144) {
+        return 17.0;
+    }
+    if (count >= 65536) {
+        return 16.0;
+    }
+    if (count >= 16384) {
+        return 12.0;
+    }
+    return 10.0;
+}
+
 extern "C" void quantap_dsp_make_kaiser_sinc(double* taps, long count, long multiplier, double cutoff) {
     if (!taps || count < 3 || multiplier < 1 || !(cutoff > 0) || !std::isfinite(cutoff)) {
         return;
     }
-    constexpr double beta = 10.0;
+    const double beta = kaiserBetaForTapCount(count);
     const double invI0 = 1.0 / quantap_src_bessel_i0(beta);
     const double gain = static_cast<double>(multiplier);
     const long half = count / 2;

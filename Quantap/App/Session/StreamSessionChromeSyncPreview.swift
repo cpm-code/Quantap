@@ -112,9 +112,9 @@ extension StreamSession {
         captureModel.tapDescription = "Source"
         captureModel.tapLooksInteger = false
         captureModel.tapPayloadKind = .int24
-        telemetry.tapGridConfirm = AudioFormatAnalyzer.confirmWindows
+        telemetry.tapGridConfirm = TapGridPolicy.confirmWindows
         telemetry.tapGridConfirm16 = 0
-        telemetry.tapGridConfirm24 = AudioFormatAnalyzer.confirmWindows
+        telemetry.tapGridConfirm24 = TapGridPolicy.confirmWindows
         telemetry.tapSlidingGridOn = true
         telemetry.tapNoData = false
         telemetry.tapIoprocBudget = 4
@@ -198,6 +198,7 @@ extension StreamSession {
 
     private func seedPreviewIdleState() {
         music.musicRateOrigin = .remembered
+        music.clearConfirmedMusicBits()
         music.track = nil
         music.setMusicPlaying(false)
         setIsStreaming(false)
@@ -234,6 +235,7 @@ extension StreamSession {
         var chrome = QuantapSourceToSinkSourceChrome()
         if !output.copySourceToSinkSourceChrome(&chrome) {
             telemetry.resetSourceSlidingTelemetry()
+            music.clearConfirmedMusicBits()
             return nil
         }
         telemetry.applySourceSlidingTelemetry(chrome)
@@ -265,7 +267,8 @@ extension StreamSession {
             let fmt = StreamFormat(sampleRate: chrome.lockedHz, bitDepth: Int(chrome.bits), channels: 2)
             setIfChanged(\.tapIOFormat, fmt)
             if playbackEngine.usesHostPackedPipe {
-                setIfChanged(\.inputFormat, fmt)
+                let musicFmt = musicSourceDisplayFormat(fmt, confirmBits: chrome.confirmBits)
+                setIfChanged(\.inputFormat, musicFmt)
                 setIfChanged(\.music.lastMusicFormat, fmt)
             }
         } else if chrome.rate >= StreamFormat.minRate {
@@ -336,6 +339,7 @@ extension StreamSession {
             setIfChanged(\.devices.dacPhysicalSampleRate, chrome.egressHz)
         }
         if adoptsMultiplier {
+            let prev = dsp.upsampleMultiplier
             if dsp.upsampleMultiplierMode.isAuto {
                 dsp.setUpsampleMultiplier(Int(chrome.multiplier))
             } else if let factor = dsp.upsampleMultiplierMode.factor,
@@ -347,6 +351,9 @@ extension StreamSession {
                     "modeWire=\(dsp.upsampleMultiplierMode.rawValue) chromeL=\(chrome.multiplier) "
                         + "sessionL=\(dsp.upsampleMultiplier)"
                 )
+            }
+            if (prev > 1) != (dsp.upsampleMultiplier > 1) {
+                volume.syncUnitVolumeDACBump()
             }
         }
         setIfChanged(\.telemetry.tapSilent, chrome.silent != 0)

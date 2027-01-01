@@ -20,7 +20,16 @@ constexpr int kMaxBands = 256;
 constexpr int kMaxNodes = 512;
 constexpr double kMinTrim = -36.0;
 constexpr double kMaxTrim = 6.0;
+constexpr double kMinTilt = -6.0;
+constexpr double kMaxTilt = 6.0;
+constexpr double kMinShelf = -12.0;
+constexpr double kMaxShelf = 12.0;
 constexpr double kEps = 0.05;
+constexpr double kTiltPivotHz = 1000.0;
+constexpr double kTiltQ = 0.5;
+constexpr double kBassShelfHz = 105.0;
+constexpr double kTrebleShelfHz = 5000.0;
+constexpr double kShelfQ = 0.7071067811865476;
 
 QuantapDSPToneBand gridBand(int32_t kind, double hz, double q) {
     QuantapDSPToneBand b{};
@@ -73,6 +82,26 @@ double quantap_dsp_tone_curve_clamp_trim_db(double db) {
     if (!std::isfinite(db)) return 0.0;
     if (db < kMinTrim) return kMinTrim;
     if (db > kMaxTrim) return kMaxTrim;
+    return db;
+}
+
+double quantap_dsp_tone_curve_min_tilt_db(void) { return kMinTilt; }
+double quantap_dsp_tone_curve_max_tilt_db(void) { return kMaxTilt; }
+
+double quantap_dsp_tone_curve_clamp_tilt_db(double db) {
+    if (!std::isfinite(db)) return 0.0;
+    if (db < kMinTilt) return kMinTilt;
+    if (db > kMaxTilt) return kMaxTilt;
+    return db;
+}
+
+double quantap_dsp_tone_curve_min_shelf_db(void) { return kMinShelf; }
+double quantap_dsp_tone_curve_max_shelf_db(void) { return kMaxShelf; }
+
+double quantap_dsp_tone_curve_clamp_shelf_db(double db) {
+    if (!std::isfinite(db)) return 0.0;
+    if (db < kMinShelf) return kMinShelf;
+    if (db > kMaxShelf) return kMaxShelf;
     return db;
 }
 
@@ -359,6 +388,9 @@ OwnedToneSpec copyToneSpec(const QuantapToneSpec& spec) {
             out.irRight.assign(spec.irRight, spec.irRight + n);
         }
     }
+    out.tiltDb = quantap_dsp_tone_curve_clamp_tilt_db(spec.tiltDb);
+    out.bassDb = quantap_dsp_tone_curve_clamp_shelf_db(spec.bassDb);
+    out.trebleDb = quantap_dsp_tone_curve_clamp_shelf_db(spec.trebleDb);
     return out;
 }
 
@@ -375,6 +407,9 @@ OwnedToneSpec applyPreGainToSpec(const OwnedToneSpec& base, double preGainDb) {
         adjusted.irSampleRate = 0.0;
         adjusted.irLeft.clear();
         adjusted.irRight.clear();
+        adjusted.tiltDb = 0.0;
+        adjusted.bassDb = 0.0;
+        adjusted.trebleDb = 0.0;
         adjusted.trimDb = quantap_dsp_tone_curve_clamp_trim_db(preGainDb);
     } else {
         adjusted.trimDb = quantap_dsp_tone_curve_clamp_trim_db(adjusted.trimDb + preGainDb);
@@ -385,6 +420,7 @@ OwnedToneSpec applyPreGainToSpec(const OwnedToneSpec& base, double preGainDb) {
 bool sameToneSpec(const OwnedToneSpec& a, const OwnedToneSpec& b) {
     if (a.on != b.on || a.linearPhase != b.linearPhase || a.hasConvolution != b.hasConvolution ||
         a.trimDb != b.trimDb || a.irSampleRate != b.irSampleRate ||
+        a.tiltDb != b.tiltDb || a.bassDb != b.bassDb || a.trebleDb != b.trebleDb ||
         a.bands.size() != b.bands.size() || a.nodes.size() != b.nodes.size() ||
         a.irLeft.size() != b.irLeft.size() || a.irRight.size() != b.irRight.size()) {
         return false;
@@ -417,6 +453,49 @@ struct BuiltToneDesign {
     bool usesConvolution = false;
     bool usesGraphic = false;
 };
+
+void appendVoicingSections(
+    double tiltDb,
+    double bassDb,
+    double trebleDb,
+    double sr,
+    std::vector<QuantapToneSOSCoeff>& sections) {
+    const double tilt = quantap_dsp_tone_curve_clamp_tilt_db(tiltDb);
+    const double bass = quantap_dsp_tone_curve_clamp_shelf_db(bassDb);
+    const double treble = quantap_dsp_tone_curve_clamp_shelf_db(trebleDb);
+    QuantapToneSOSCoeff sos{};
+    // Cookbook (topology = 0) gives an exact 0 dB tilt pivot at 1 kHz and overshoot-free Butterworth shelves.
+    if (std::fabs(tilt) >= kEps) {
+        if (quantap_tone_sos_make(quantapDSPToneLowShelf, 0, 1, kTiltPivotHz, -0.5 * tilt, kTiltQ, sr, &sos) != 0) {
+            sections.push_back(sos);
+        }
+        if (quantap_tone_sos_make(quantapDSPToneHighShelf, 0, 1, kTiltPivotHz, 0.5 * tilt, kTiltQ, sr, &sos) != 0) {
+            sections.push_back(sos);
+        }
+    }
+    if (std::fabs(bass) >= kEps) {
+        if (quantap_tone_sos_make(quantapDSPToneLowShelf, 0, 1, kBassShelfHz, bass, kShelfQ, sr, &sos) != 0) {
+            sections.push_back(sos);
+        }
+    }
+    if (std::fabs(treble) >= kEps) {
+        if (quantap_tone_sos_make(quantapDSPToneHighShelf, 0, 1, kTrebleShelfHz, treble, kShelfQ, sr, &sos) != 0) {
+            sections.push_back(sos);
+        }
+    }
+}
+
+void packSections(const std::vector<QuantapToneSOSCoeff>& sections, std::vector<double>& outSOS) {
+    outSOS.clear();
+    outSOS.reserve(sections.size() * 5);
+    for (const auto& s : sections) {
+        outSOS.push_back(s.b0);
+        outSOS.push_back(s.b1);
+        outSOS.push_back(s.b2);
+        outSOS.push_back(s.a1);
+        outSOS.push_back(s.a2);
+    }
+}
 
 BuiltToneDesign buildToneDesign(const OwnedToneSpec& spec, double sampleRate, bool synthesizeFIR) {
     BuiltToneDesign built{};
@@ -457,15 +536,20 @@ BuiltToneDesign buildToneDesign(const OwnedToneSpec& spec, double sampleRate, bo
         built.nodeHz.push_back(node.hz);
         built.nodeDb.push_back(node.db);
     }
-    const bool isShaping = quantap_dsp_tone_curve_is_shaping(
-                               outPaint.on,
-                               outPaint.trimDb,
-                               built.usesConvolution ? 1 : 0,
-                               built.usesGraphic ? 1 : 0,
-                               built.nodeDb.empty() ? nullptr : built.nodeDb.data(),
-                               static_cast<int>(built.nodeDb.size()),
-                               outBands.empty() ? nullptr : outBands.data(),
-                               static_cast<int>(outBands.size())) != 0;
+    const double tiltDb = quantap_dsp_tone_curve_clamp_tilt_db(spec.tiltDb);
+    const double bassDb = quantap_dsp_tone_curve_clamp_shelf_db(spec.bassDb);
+    const double trebleDb = quantap_dsp_tone_curve_clamp_shelf_db(spec.trebleDb);
+    const bool hasVoicing = std::fabs(tiltDb) >= kEps || std::fabs(bassDb) >= kEps || std::fabs(trebleDb) >= kEps;
+    const bool baseShaping = quantap_dsp_tone_curve_is_shaping(
+                                 outPaint.on,
+                                 outPaint.trimDb,
+                                 built.usesConvolution ? 1 : 0,
+                                 built.usesGraphic ? 1 : 0,
+                                 built.nodeDb.empty() ? nullptr : built.nodeDb.data(),
+                                 static_cast<int>(built.nodeDb.size()),
+                                 outBands.empty() ? nullptr : outBands.data(),
+                                 static_cast<int>(outBands.size())) != 0;
+    const bool isShaping = baseShaping || (outPaint.on != 0 && hasVoicing);
 
     SynthesizedToneBlob& out = built.synthesized;
     out.trimGain = trimGain;
@@ -484,6 +568,12 @@ BuiltToneDesign buildToneDesign(const OwnedToneSpec& spec, double sampleRate, bo
             if (out.irR.size() != out.ir.size()) {
                 out.ir.clear();
                 out.irR.clear();
+            }
+        }
+        if (hasVoicing) {
+            appendVoicingSections(tiltDb, bassDb, trebleDb, sr, built.sections);
+            if (synthesizeFIR && !built.sections.empty()) {
+                packSections(built.sections, out.sos);
             }
         }
     } else if (built.usesGraphic) {
@@ -505,6 +595,12 @@ BuiltToneDesign buildToneDesign(const OwnedToneSpec& spec, double sampleRate, bo
             linearPEQActive = linear && !out.ir.empty();
         } else {
             linearPEQActive = linear;
+        }
+        if (hasVoicing) {
+            appendVoicingSections(tiltDb, bassDb, trebleDb, sr, built.sections);
+            if (synthesizeFIR && !built.sections.empty()) {
+                packSections(built.sections, out.sos);
+            }
         }
     } else {
         bool droppedBand = false;
@@ -536,17 +632,12 @@ BuiltToneDesign buildToneDesign(const OwnedToneSpec& spec, double sampleRate, bo
         }
         if (droppedBand) {
             built.sections.clear();
+        } else if (hasVoicing) {
+            appendVoicingSections(tiltDb, bassDb, trebleDb, sr, built.sections);
         }
         if (synthesizeFIR) {
             const int sectionCount = static_cast<int>(built.sections.size());
-            out.sos.reserve(built.sections.size() * 5);
-            for (const auto& s : built.sections) {
-                out.sos.push_back(s.b0);
-                out.sos.push_back(s.b1);
-                out.sos.push_back(s.b2);
-                out.sos.push_back(s.a1);
-                out.sos.push_back(s.a2);
-            }
+            packSections(built.sections, out.sos);
             if (spec.linearPhase != 0 && !out.sos.empty()) {
                 const int totalTaps = quantap_tone_graphic_tap_count_for_rate(-std::fabs(sr));
                 std::vector<double> ir(static_cast<size_t>(std::max(totalTaps, 0)), 0.0);
@@ -555,6 +646,7 @@ BuiltToneDesign buildToneDesign(const OwnedToneSpec& spec, double sampleRate, bo
                     ir.resize(static_cast<size_t>(std::max(totalTaps - 1, 0)));
                     if (hasAnyNonZero(ir)) {
                         out.ir = std::move(ir);
+                        out.sos.clear();
                         linearPEQActive = true;
                     }
                 }

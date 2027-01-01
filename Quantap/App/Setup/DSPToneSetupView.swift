@@ -157,7 +157,9 @@ struct DSPToneSetupView: View {
                     abBypass: (session.dspAB.abEffectiveListenIsB && session.dspAB.dspABPEQSlot == .bypass)
                         || session.dspAB.dspToneABBypass,
                     ghostCurve: session.dsp.lastOPRAGhostCurve
-                        ?? (matchedTone?.sourceKind == "opra" ? matchedTone?.curve : nil),
+                        ?? ((matchedTone?.sourceKind == "opra" || matchedTone?.sourceKind == "autoeq" || session.dsp.dspTone.hasVoicing)
+                            ? matchedTone?.curve
+                            : nil),
                     spectrumStore: session.spectrumStore,
                     showLiveSpectrum: liveSpectrumActive,
                     liveSpectrumOpacity: liveSpectrumOpacity,
@@ -175,6 +177,7 @@ struct DSPToneSetupView: View {
                 .opacity(live ? 1 : 0.45)
                 if live {
                     trimRow
+                    voicingRow
                     dacBumpRow
                     TonePeakCaptionView(session: session)
                     if session.dsp.dspTone.usesConvolution {
@@ -410,6 +413,11 @@ struct DSPToneSetupView: View {
                 Text(filterLabel)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                if session.dsp.dspTone.hasVoicing {
+                    Text("· Voicing")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             } else {
                 Text("Live \(session.dsp.dspTone.shortBadge)")
                     .font(.caption)
@@ -440,7 +448,7 @@ struct DSPToneSetupView: View {
                 }
                 .buttonStyle(.borderless)
                 .font(.caption2)
-                .disabled(session.dsp.dspTone.usesGraphicEQ || session.dsp.dspTone.usesConvolution || !session.dsp.dspTone.isShaping)
+                .disabled(!session.dsp.dspTone.isShaping)
                 .infoHover(loc("Sets Trim to offset the highest EQ boost so the peak stays at 0 dB."), title: loc("Trim to −peak"))
                 Text(session.dsp.dspTone.trimCaption)
                     .font(.caption.monospacedDigit())
@@ -455,6 +463,81 @@ struct DSPToneSetupView: View {
             )
             .controlSize(.small)
             .infoHover(loc("Preamp gain applied before the EQ bands. Lower it to prevent clipping when boosting, or raise it after cuts."), title: loc("Trim"))
+        }
+    }
+
+    var voicingRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Voicing")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if session.dsp.dspTone.hasVoicing {
+                    Button("Reset voicing") {
+                        session.resetToneVoicing()
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption2)
+                    .infoHover(
+                        loc("Zeroes Tilt, Bass, and Treble without modifying the underlying EQ preset."),
+                        title: loc("Reset voicing")
+                    )
+                }
+            }
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 4) {
+                voicingSliderRow(
+                    label: loc("Tilt"),
+                    value: session.dsp.dspTone.tiltDb,
+                    range: DSPToneCurve.minTiltDb...DSPToneCurve.maxTiltDb,
+                    step: 0.25,
+                    help: loc("Non-destructive 64-bit spectral tilt around 1 kHz layered on top of the active EQ curve (+ brighter, − warmer)."),
+                    onChange: { session.setToneTilt($0) }
+                )
+                voicingSliderRow(
+                    label: loc("Bass"),
+                    value: session.dsp.dspTone.bassDb,
+                    range: DSPToneCurve.minShelfDb...DSPToneCurve.maxShelfDb,
+                    step: 0.25,
+                    help: loc("Non-destructive 64-bit 105 Hz low shelf layered on top of the active EQ curve to match ear-pad seal and sub-bass preference."),
+                    onChange: { session.setToneBass($0) }
+                )
+                voicingSliderRow(
+                    label: loc("Treble"),
+                    value: session.dsp.dspTone.trebleDb,
+                    range: DSPToneCurve.minShelfDb...DSPToneCurve.maxShelfDb,
+                    step: 0.25,
+                    help: loc("Non-destructive 64-bit 5 kHz high shelf layered on top of the active EQ curve to fine-tune 3–10 kHz ear-canal brightness."),
+                    onChange: { session.setToneTreble($0) }
+                )
+            }
+        }
+    }
+
+    private func voicingSliderRow(
+        label: String,
+        value: Double,
+        range: ClosedRange<Double>,
+        step: Double,
+        help: String,
+        onChange: @escaping @MainActor @Sendable (Double) -> Void
+    ) -> some View {
+        GridRow {
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .frame(width: 44, alignment: .leading)
+            Slider(
+                value: Binding(get: { value }, set: onChange),
+                in: range,
+                step: step
+            )
+            .controlSize(.small)
+            .infoHover(help, title: label)
+            Text(DSPToneCurve.trimCaption(value))
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 52, alignment: .trailing)
         }
     }
 

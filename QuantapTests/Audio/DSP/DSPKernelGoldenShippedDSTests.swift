@@ -135,14 +135,14 @@ extension DSPKernelGoldenTests {
         #expect(abs((DSPPassband.steep.nyquistFraction) - 0.99) <= 1e-15)
         #expect(abs((DSPPassband.sox.nyquistFraction) - 0.95) <= 1e-15)
         #expect(abs((DSPPassband.relaxed.nyquistFraction) - 0.90) <= 1e-15)
-        #expect(abs((DSPSincKernel.apodizingNyquistFraction) - 0.90) <= 1e-15)
+        #expect(abs((DSPSincKernel.apodizingNyquistFraction) - ((20.0 / 22.05 + 1.0) * 0.5)) <= 1e-15)
     }
 
-    @Test func relaxedPassbandMatchesNamedApodizing() {
+    @Test func namedApodizingMatchesPhaseApodizingAndIgnoresPassband() {
         let n = 31
         let m = 2
         let a = DSPSincKernel.makeApodizing(length: n, multiplier: m)
-        let b = DSPSincKernel.make(length: n, multiplier: m, passband: .relaxed)
+        let b = DSPSincKernel.make(length: n, multiplier: m, phase: .apodizing, passband: .brickWall, allowImaging: true, prototype: .remez)
         #expect(a.count == b.count)
         for i in a.indices {
             #expect(abs(a[i] - b[i]) <= 1e-15, "tap \(i)")

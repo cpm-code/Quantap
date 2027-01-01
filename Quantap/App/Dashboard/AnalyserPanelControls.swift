@@ -86,24 +86,24 @@ extension AnalyserPanel {
     }
 
     var displayGroup: some View {
-        DashboardControlGroup(title: "Display", spacing: 6, fillHeight: true) {
+        DashboardControlGroup(title: loc("Display"), spacing: 6, fillHeight: true) {
             pickerColumns {
-                spectrumModePicker("Window", \.window)
-                spectrumModePicker("Smooth", \.smoothing)
+                spectrumModePicker(loc("Window"), \.window)
+                spectrumModePicker(loc("Smooth"), \.smoothing)
             } trailing: {
-                spectrumModePicker("Slope", \.slope)
-                spectrumModePicker("Avg", \.averaging)
+                spectrumModePicker(loc("Slope"), \.slope)
+                spectrumModePicker(loc("Avg"), \.averaging)
             }
         }
     }
 
     var scaleGroup: some View {
-        DashboardControlGroup(title: "Scale", spacing: 6, fillHeight: true) {
+        DashboardControlGroup(title: loc("Scale"), spacing: 6, fillHeight: true) {
             pickerColumns {
-                spectrumModePicker("Meter", \.metering)
-                spectrumModePicker("Zoom", \.zoom, help: SpectrumCopy.zoomHelp)
+                spectrumModePicker(loc("Meter"), \.metering)
+                spectrumModePicker(loc("Zoom"), \.zoom, help: SpectrumCopy.zoomHelp)
             } trailing: {
-                spectrumModePicker("Floor", \.plotFloor, disabled: session.analyser.spectrumMode.metering != .dbfs)
+                spectrumModePicker(loc("Floor"), \.plotFloor, disabled: session.analyser.spectrumMode.metering != .dbfs)
             }
         }
     }
@@ -123,7 +123,7 @@ extension AnalyserPanel {
     }
 
     var plotGroup: some View {
-        DashboardControlGroup(title: "Plot", spacing: 6, fillHeight: true) {
+        DashboardControlGroup(title: loc("Plot"), spacing: 6, fillHeight: true) {
             plotTools
             usageReadout
         }
@@ -176,12 +176,12 @@ extension AnalyserPanel {
                 }
                 .toggleStyle(.button)
                 .accessibilityLabel("Hold")
-                .infoHover(SpectrumCopy.holdHelp, title: "Hold")
+                .infoHover(SpectrumCopy.holdHelp, title: loc("Hold"))
                 Button { session.analyser.resetSpectrumStatistics() } label: {
                     toolIcon(SpectrumCopy.resetSymbol)
                 }
                 .accessibilityLabel("Reset")
-                .infoHover(SpectrumCopy.resetHelp, title: "Reset")
+                .infoHover(SpectrumCopy.resetHelp, title: loc("Reset"))
                 Menu {
                     Button("Save CSV…") { session.analyser.exportSpectrumCSV() }
                     Button("Save PNG…") { exportPNG() }
@@ -191,7 +191,7 @@ extension AnalyserPanel {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .accessibilityLabel("Export")
-                .infoHover(SpectrumCopy.exportHelp, title: "Export")
+                .infoHover(SpectrumCopy.exportHelp, title: loc("Export"))
             }
             .buttonStyle(.bordered)
             .disabled(!session.analyser.spectrumEnable.runsFFT)

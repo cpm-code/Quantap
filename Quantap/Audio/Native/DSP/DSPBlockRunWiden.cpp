@@ -289,19 +289,26 @@ double quantap_tone_design_magnitude_db(
     const QuantapToneSOSCoeff* sections,
     int nSections) {
     if (bypass != 0) return 0.0;
+    double sosMag = 1.0;
+    if (sections != nullptr && nSections > 0) {
+        for (int i = 0; i < nSections; i++) {
+            sosMag *= quantap_tone_sos_coeff_magnitude(&sections[i], frequency, sampleRate);
+        }
+    }
     if (usesConvolution != 0) {
-        return quantap_tone_fir_magnitude_db(ir, nTaps, frequency, sampleRate, trimGain);
+        double db = quantap_tone_fir_magnitude_db(ir, nTaps, frequency, sampleRate, trimGain);
+        if (sections != nullptr && nSections > 0) {
+            if (sosMag < 1e-12) return -120.0;
+            db += quantap::linToDb(sosMag);
+        }
+        return db;
     }
     if (usesGraphic != 0) {
         const double db = quantap_tone_interp_db(graphicHz, graphicDb, graphicNodes, frequency);
-        if (trimGain <= 0.0) return -120.0;
-        return db + quantap::linToDb(trimGain);
+        if (trimGain <= 0.0 || sosMag < 1e-12) return -120.0;
+        return db + quantap::linToDb(trimGain * sosMag);
     }
-    double mag = trimGain;
-    for (int i = 0; i < nSections; i++) {
-        if (sections == nullptr) break;
-        mag *= quantap_tone_sos_coeff_magnitude(&sections[i], frequency, sampleRate);
-    }
+    const double mag = trimGain * sosMag;
     if (mag < 1e-12) return -120.0;
     return quantap::linToDb(mag);
 }

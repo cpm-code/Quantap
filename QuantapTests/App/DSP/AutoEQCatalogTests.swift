@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 @testable import Quantap
 import Testing
 
@@ -264,6 +265,43 @@ struct AutoEQCatalogTests {
         #expect(opraStore.search(query: "warm reference").count == 1)
         #expect(opraStore.search(query: "prod_hd650").count == 1)
         #expect(opraStore.search(query: "nonexistent").isEmpty)
+    }
+
+    @Test @MainActor func catalogStoreObservationTracksCoreMutations() async {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("catalog-obs-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let autoEQStore = AutoEQCatalogStore(directory: tmp.appendingPathComponent("autoeq")) { _ in
+            Data("- [HD 650](./oratory1990/over-ear/HD%20650) by oratory1990\n".utf8)
+        }
+        var autoEQSnapshotChanged = false
+        var autoEQRefreshingChanged = false
+        withObservationTracking {
+            _ = autoEQStore.snapshot
+        } onChange: {
+            MainActor.assumeIsolated { autoEQSnapshotChanged = true }
+        }
+        withObservationTracking {
+            _ = autoEQStore.isRefreshing
+        } onChange: {
+            MainActor.assumeIsolated { autoEQRefreshingChanged = true }
+        }
+        await autoEQStore.refresh()
+        #expect(autoEQSnapshotChanged)
+        #expect(autoEQRefreshingChanged)
+
+        let opraStore = OPRACatalogStore(directory: tmp.appendingPathComponent("opra")) { _ in
+            throw CatalogFetchError.httpStatus(503)
+        }
+        var opraErrorChanged = false
+        withObservationTracking {
+            _ = opraStore.lastError
+        } onChange: {
+            MainActor.assumeIsolated { opraErrorChanged = true }
+        }
+        await opraStore.refresh()
+        #expect(opraErrorChanged)
+        #expect(opraStore.lastError?.contains("503") == true)
     }
 }
 

@@ -5,6 +5,25 @@ struct VolumePEQCapChrome: Equatable, Sendable {
     var markPercent: Int?
 }
 
+struct DACVolumeBoostBreakdown: Equatable, Sendable {
+    var eqDb: Double
+    var ispDb: Double
+
+    var detailText: String {
+        let eps = UnitVolumeDACBump.epsilonDb
+        var parts: [String] = []
+        if eqDb > eps {
+            let eq = String(format: "%+.1f dB", eqDb)
+            parts.append(loc("EQ \(eq)"))
+        }
+        if ispDb > eps {
+            let isp = String(format: "%+.1f dB", ispDb)
+            parts.append(loc("ISP \(isp)"))
+        }
+        return parts.joined(separator: ", ")
+    }
+}
+
 enum VolumeRowChrome {
     enum SpeakerSymbol: String, CaseIterable, Equatable, Sendable {
         case muted = "speaker.slash.fill"
@@ -65,7 +84,7 @@ enum VolumeRowChrome {
     }
 
     static func peqCapNote(pinsDecibels: Bool) -> String {
-        pinsDecibels ? "PEQ headroom is active; raising the slider past this mark will not increase output level." : ""
+        pinsDecibels ? loc("Headroom compensation is active; raising the slider past this mark will not increase output level.") : ""
     }
 
     static func markFraction(markPercent: Int?, capPercent: Int) -> Double? {
@@ -73,9 +92,50 @@ enum VolumeRowChrome {
         return Double(markPercent) / Double(capPercent)
     }
 
-    static func decibelAccent(atPEQCap: Bool, decibels: String?) -> String? {
-        guard atPEQCap, let decibels, !decibels.isEmpty else { return nil }
-        return decibels
+    static func boostNote(decibels: Double?, breakdown: DACVolumeBoostBreakdown? = nil) -> String {
+        guard let decibels, decibels > 0 else { return "" }
+        let boost = String(format: "%+.1f dB", decibels)
+        let detail = breakdown?.detailText ?? ""
+        if !detail.isEmpty {
+            return loc("Headroom compensation is adding \(boost) (\(detail)) to match bypass loudness.")
+        }
+        return loc("Headroom compensation is adding \(boost) to match bypass loudness.")
+    }
+
+    static func volumeNote(
+        capNote: String,
+        boostDecibels: Double?,
+        breakdown: DACVolumeBoostBreakdown? = nil
+    ) -> String {
+        let detail = breakdown?.detailText ?? ""
+        if !capNote.isEmpty {
+            if let boostDecibels, boostDecibels > 0 {
+                let boost = String(format: "%+.1f dB", boostDecibels)
+                if !detail.isEmpty {
+                    return loc("Headroom compensation is adding \(boost) at the ceiling (\(detail) requested); raising the slider past this mark will not increase output level.")
+                }
+                return loc("Headroom compensation is adding \(boost) at the ceiling; raising the slider past this mark will not increase output level.")
+            }
+            if !detail.isEmpty {
+                return loc("Headroom compensation is active (\(detail)); raising the slider past this mark will not increase output level.")
+            }
+            return capNote
+        }
+        return boostNote(decibels: boostDecibels, breakdown: breakdown)
+    }
+
+    static func decibelAccent(atPEQCap: Bool, decibels: String?, boost: String? = nil) -> String? {
+        let cleanDecibels = decibels.flatMap { $0.isEmpty ? nil : $0 }
+        let cleanBoost = boost.flatMap { $0.isEmpty ? nil : $0 }
+        if atPEQCap {
+            switch (cleanDecibels, cleanBoost) {
+            case (let db?, let b?): return "\(db) \(b)"
+            case (let db?, nil): return db
+            case (nil, let b?): return b
+            case (nil, nil): return nil
+            }
+        }
+        return cleanBoost
     }
 
     static func rowHelp(base: String, note: String) -> String {
@@ -121,7 +181,7 @@ struct LocalDACVolumeView: View {
                 Text(volumeCaption(shown))
                     .font(.caption.monospaced())
                     .frame(width: menuBar ? 84 : 92, alignment: .trailing)
-                    .infoHover(peq.note, title: "Volume")
+                    .infoHover(peq.note, title: loc("Volume"))
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel(LocalMonitorChrome.volumeAccessibility(remoteMode: session.outputSinkFacts.remoteMode))
@@ -144,7 +204,7 @@ struct LocalDACVolumeView: View {
             BitExactChrome.locksInteractiveSettings(session.diagnostics.bitExactDiagnosticActive)
                 ? BitExactChrome.lockHelp
                 : volumeHelp,
-            title: "Volume"
+            title: loc("Volume")
         )
         .onAppear { draft = sliderPosition }
         .onChange(of: session.volume.outputVolume) { _, _ in
@@ -174,7 +234,7 @@ struct LocalDACVolumeView: View {
                 volumeModePicker
                 volumeCapPicker(draft: $draft)
                 if session.volume.isDoPSoftwareVolumeLocked {
-                    DashboardCapsuleBadge(text: "Fixed (DoP)", color: .blue, fillOpacity: 0.18)
+                    DashboardCapsuleBadge(text: loc("Fixed (DoP)"), color: .blue, fillOpacity: 0.18)
                 }
                 Text(session.volume.outputVolumePathCaption)
                     .font(.caption2)
@@ -186,7 +246,7 @@ struct LocalDACVolumeView: View {
                             session.volume.outputVolumeModeHelp,
                             deviceName: session.devices.monitorOutputName
                         ),
-                        title: "Volume"
+                        title: loc("Volume")
                     )
             }
         }
@@ -325,14 +385,16 @@ struct LocalDACVolumeView: View {
 
     private var volumeHelp: String {
         let cap = session.volume.outputVolumeSafetyPercent
-        let whereStopped = menuBar ? "Menu stops" : "Stops"
         let step = session.volume.usesHardwareVolume ? session.volume.hardwareVolumeStep : HALDeviceVolume.defaultDecibelResolution
         let db = String(format: "%.1f", step)
         let modeHelp = VolumeRowChrome.presentedModeHelp(
             session.volume.outputVolumeModeHelp,
             deviceName: session.devices.monitorOutputName
         )
-        return "\(modeHelp) \(whereStopped) at \(cap)%. The cap does not change the audio. Up/down arrows adjust by \(db) dB (⇧ for 1 dB)."
+        if menuBar {
+            return loc("\(modeHelp) Menu stops at \(cap)%. The cap does not change the audio. Up/down arrows adjust by \(db) dB (⇧ for 1 dB).")
+        }
+        return loc("\(modeHelp) Stops at \(cap)%. The cap does not change the audio. Up/down arrows adjust by \(db) dB (⇧ for 1 dB).")
     }
 
     private func applyDraft(_ value: Double) {
@@ -352,19 +414,19 @@ struct LocalDACVolumeView: View {
     private func nudgeHelp(down: Bool) -> String {
         let step = session.volume.usesHardwareVolume ? session.volume.hardwareVolumeStep : HALDeviceVolume.defaultDecibelResolution
         let db = String(format: "%.1f", step)
-        if down { return "Quieter (↓ \(db) dB · ⇧↓ 1 dB)" }
+        if down { return loc("Quieter (↓ \(db) dB · ⇧↓ 1 dB)") }
         if louderBlocked {
-            return "At \(session.volume.outputVolumeSafetyPercent)%."
+            return loc("At \(session.volume.outputVolumeSafetyPercent)%.")
         }
-        return "Louder (↑ \(db) dB · ⇧↑ 1 dB)"
+        return loc("Louder (↑ \(db) dB · ⇧↑ 1 dB)")
     }
 
     private func volumeCaption(_ shown: Double) -> String {
         if session.volume.isDoPSoftwareVolumeLocked {
-            return "Fixed (DoP)"
+            return loc("Fixed (DoP)")
         }
         if session.volume.outputMuted || HALDeviceVolume.chipMuted(scalar: shown / 100, muted: false) {
-            return "Mute"
+            return loc("Mute")
         }
         if let db = session.volume.hardwareVolumeDecibels {
             return String(format: "%d%% %+.1f dB", Int(shown.rounded()), db)
@@ -396,11 +458,11 @@ struct RemoteRendererVolumeView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .infoHover(session.volume.remoteRendererVolumeHelp, title: "Volume")
+                    .infoHover(session.volume.remoteRendererVolumeHelp, title: loc("Volume"))
             }
             HStack(spacing: 8) {
                 muteButton(shown: shown)
-                nudgeButton(delta: -1, systemImage: "minus", disabled: !loaded || shown <= 0, help: "Quieter")
+                nudgeButton(delta: -1, systemImage: "minus", disabled: !loaded || shown <= 0, help: loc("Quieter"))
                 Slider(
                     value: Binding(
                         get: { isEditing ? draft : Double(session.volume.remoteRendererVolumePercent) },
@@ -418,8 +480,13 @@ struct RemoteRendererVolumeView: View {
                     applyDraft(draft)
                 }
                 .disabled(!loaded)
-                .infoHover(session.volume.remoteRendererVolumeHelp, title: "Volume")
-                nudgeButton(delta: 1, systemImage: "plus", disabled: !loaded || shown >= 100, help: shown >= 100 ? "At 100%." : "Louder")
+                .infoHover(session.volume.remoteRendererVolumeHelp, title: loc("Volume"))
+                nudgeButton(
+                    delta: 1,
+                    systemImage: "plus",
+                    disabled: !loaded || shown >= 100,
+                    help: shown >= 100 ? loc("At 100%.") : loc("Louder")
+                )
                 Text(volumeCaption(shown))
                     .font(.caption.monospaced())
                     .frame(width: menuBar ? 84 : 92, alignment: .trailing)

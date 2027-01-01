@@ -52,6 +52,9 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
     var graphicNodes: [DSPToneGraphicNode]
     var convolution: DSPToneConvolution?
     var linearPhase: Bool
+    var tiltDb: Double
+    var bassDb: Double
+    var trebleDb: Double
 
     static var defaultSlotCount: Int {
         Int(quantap_dsp_tone_curve_default_slot_count())
@@ -75,6 +78,34 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
 
     static func clampTrimDb(_ db: Double) -> Double {
         quantap_dsp_tone_curve_clamp_trim_db(db)
+    }
+
+    static var minTiltDb: Double {
+        quantap_dsp_tone_curve_min_tilt_db()
+    }
+
+    static var maxTiltDb: Double {
+        quantap_dsp_tone_curve_max_tilt_db()
+    }
+
+    static func clampTiltDb(_ db: Double) -> Double {
+        quantap_dsp_tone_curve_clamp_tilt_db(db)
+    }
+
+    static var minShelfDb: Double {
+        quantap_dsp_tone_curve_min_shelf_db()
+    }
+
+    static var maxShelfDb: Double {
+        quantap_dsp_tone_curve_max_shelf_db()
+    }
+
+    static func clampShelfDb(_ db: Double) -> Double {
+        quantap_dsp_tone_curve_clamp_shelf_db(db)
+    }
+
+    var hasVoicing: Bool {
+        abs(tiltDb) >= 0.05 || abs(bassDb) >= 0.05 || abs(trebleDb) >= 0.05
     }
 
     static let `default` = DSPToneCurve(on: false, trimDb: 0, bands: defaultGrid, graphicNodes: [], convolution: nil)
@@ -131,6 +162,7 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
     }
 
     var isShaping: Bool {
+        if on, hasVoicing { return true }
         let dbs = graphicNodes.map(\.db)
         return dbs.withUnsafeBufferPointer { graphic in
             bands.withUnsafeBufferPointer { band in
@@ -156,7 +188,7 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
         Self.trimCaption(trimDb)
     }
 
-    func matchesShape(of other: DSPToneCurve) -> Bool {
+    func matchesBaseShape(of other: DSPToneCurve) -> Bool {
         on == other.on
             && trimDb == other.trimDb
             && bands == other.bands
@@ -164,8 +196,15 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
             && convolution == other.convolution
     }
 
+    func matchesShape(of other: DSPToneCurve) -> Bool {
+        matchesBaseShape(of: other)
+            && tiltDb == other.tiltDb
+            && bassDb == other.bassDb
+            && trebleDb == other.trebleDb
+    }
+
     enum CodingKeys: String, CodingKey {
-        case on, trimDb, bands, graphicNodes, convolution, linearPhase
+        case on, trimDb, bands, graphicNodes, convolution, linearPhase, tiltDb, bassDb, trebleDb
     }
 
     init(
@@ -174,7 +213,10 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
         bands: [DSPToneBand],
         graphicNodes: [DSPToneGraphicNode] = [],
         convolution: DSPToneConvolution? = nil,
-        linearPhase: Bool = true
+        linearPhase: Bool = true,
+        tiltDb: Double = 0,
+        bassDb: Double = 0,
+        trebleDb: Double = 0
     ) {
         self.on = on
         self.trimDb = trimDb
@@ -182,6 +224,9 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
         self.graphicNodes = graphicNodes
         self.convolution = convolution
         self.linearPhase = linearPhase
+        self.tiltDb = tiltDb
+        self.bassDb = bassDb
+        self.trebleDb = trebleDb
     }
 
     init(from decoder: Decoder) throws {
@@ -192,6 +237,9 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
         graphicNodes = try c.decodeIfPresent([DSPToneGraphicNode].self, forKey: .graphicNodes) ?? []
         convolution = try c.decodeIfPresent(DSPToneConvolution.self, forKey: .convolution)
         linearPhase = try c.decodeIfPresent(Bool.self, forKey: .linearPhase) ?? true
+        tiltDb = try c.decodeIfPresent(Double.self, forKey: .tiltDb) ?? 0
+        bassDb = try c.decodeIfPresent(Double.self, forKey: .bassDb) ?? 0
+        trebleDb = try c.decodeIfPresent(Double.self, forKey: .trebleDb) ?? 0
     }
 
     func encode(to encoder: Encoder) throws {
@@ -202,6 +250,9 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
         if !graphicNodes.isEmpty { try c.encode(graphicNodes, forKey: .graphicNodes) }
         if let convolution { try c.encode(convolution, forKey: .convolution) }
         try c.encode(linearPhase, forKey: .linearPhase)
+        if abs(tiltDb) >= 0.05 { try c.encode(tiltDb, forKey: .tiltDb) }
+        if abs(bassDb) >= 0.05 { try c.encode(bassDb, forKey: .bassDb) }
+        if abs(trebleDb) >= 0.05 { try c.encode(trebleDb, forKey: .trebleDb) }
     }
 
     private var paint: QuantapDSPToneCurvePresentation {
@@ -234,6 +285,9 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
         }
         var copy = self
         copy.trimDb = outPaint.trimDb
+        copy.tiltDb = Self.clampTiltDb(tiltDb)
+        copy.bassDb = Self.clampShelfDb(bassDb)
+        copy.trebleDb = Self.clampShelfDb(trebleDb)
         copy.bands = Array(outBands.prefix(Int(outPaint.bandCount)))
         if outPaint.hasConvolution != 0 {
             copy.graphicNodes = []
@@ -361,7 +415,10 @@ struct DSPToneCurve: Equatable, Codable, Hashable, Sendable {
                             irSampleRate: irSampleRate,
                             irLeft: leftBuf.baseAddress,
                             irRight: irRight.count == irLeft.count && !irRight.isEmpty ? rightBuf.baseAddress : nil,
-                            irTapCount: Int32(clamping: irLeft.count)
+                            irTapCount: Int32(clamping: irLeft.count),
+                            tiltDb: tiltDb,
+                            bassDb: bassDb,
+                            trebleDb: trebleDb
                         )
                         return withUnsafePointer(to: &spec, body)
                     }

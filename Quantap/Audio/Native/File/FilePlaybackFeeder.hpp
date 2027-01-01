@@ -42,6 +42,8 @@ struct FileFeederTarget {
     std::function<void(void* ingressRing)> onIngressWrite;
     /// Optional callback invoked after writing to egressRing.
     std::function<void(void* egressRing, const void* data, int length, int bpf, int ceiling)> onEgressWrite;
+    /// Optional callback invoked on the feeder thread before writing a chunk that crosses a gapless boundary into ingressRing.
+    std::function<void(uint64_t ingressBoundaryByte)> onGaplessIngressBoundary;
     /// Optional callbacks invoked on track-boundary state transitions (off-RT feeder thread).
     std::function<void()> onGaplessTransition;
     std::function<void()> onFormatSwitchPending;

@@ -14,7 +14,7 @@ void quantap_dsp_make_passband_linear_phase(double* _Nonnull taps, long count, l
 /// Real-cepstrum lifter: alpha 0 = min-phase, 0.5 = intermediate, 1 = zero-phase.
 void quantap_dsp_make_liftered_phase(double* _Nonnull taps, long count, double alpha);
 #endif
-/// Kaiser beta=10 interpolating sinc (cutoff 1/L = original Nyquist).
+/// Kaiser interpolating sinc (beta scales 10..18 on long kernels; cutoff 1/L = original Nyquist).
 void quantap_dsp_make_kaiser_sinc(double* _Nonnull taps, long count, long multiplier, double cutoff);
 void quantap_dsp_make_hann_sinc(double* _Nonnull taps, long count, long multiplier, double cutoff);
 double quantap_dsp_gaussian_sigma_per_multiplier(void);

@@ -474,6 +474,9 @@ extension StreamSession {
             setUpsamplingEnabled(profile.dspEnabled)
         }
         setDSPCrossfeed(profile.crossfeedCode)
+        if profile.extendedSettings?["dsp.binaural.code"] == nil {
+            setDSPBinaural(0)
+        }
         setDSPLoudness(enabled: profile.loudnessEnabled)
         ProfileSettingsRegistry.applyExtended(profile.extendedSettings, to: self)
     }

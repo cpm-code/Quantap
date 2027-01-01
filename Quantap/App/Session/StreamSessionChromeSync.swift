@@ -306,6 +306,7 @@ extension StreamSession {
         let previousUnknownLength = http.wavUnknownLength
         dsp.always24BitPipe = false
         dsp.always32BitPipe = false
+        dsp.dspISPHeadroom = false
         gridHunt.resetListeningDefaults()
         output.refreshTapEgressLead()
         dsp.dspOutputBits = .follow
@@ -368,6 +369,7 @@ extension StreamSession {
         }
         // Last-format hunt/remembered is not a rate origin; Source shows File, DB, or Discovered.
         music.musicRateOrigin = .remembered
+        music.clearConfirmedMusicBits()
         http.streamBody = lan.httpStreamBody
         http.wavUnknownLength = lan.httpWAVUnknownLength
         LANAddress.preferredBSDName = nil

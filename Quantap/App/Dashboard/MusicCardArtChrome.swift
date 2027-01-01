@@ -6,7 +6,7 @@ enum MusicCardArtChrome {
     static let detailSpacing: CGFloat = 10
     static let headerReserve: CGFloat = 18
     static let cornerRadius: CGFloat = 10
-    static let siblingCardHeight: CGFloat = 286
+    static let siblingCardHeight: CGFloat = 312
     static let hugHopRowWeight: CGFloat = 0
     static let flexibleHopRowWeight: CGFloat = 1
 
@@ -317,8 +317,8 @@ struct MusicCardCover: View {
                 bitExactCardFace(presentation: presentation)
                     .accessibilityLabel("Quantap bit-exact test")
                     .infoHover(
-                        presentation?.hoverBody ?? "Injecting bit-exact test signal into the audio path.",
-                        title: presentation?.hoverTitle ?? "Bit-Exact Test"
+                        presentation?.hoverBody ?? loc("Injecting bit-exact test signal into the audio path."),
+                        title: presentation?.hoverTitle ?? loc("Bit-Exact Test")
                     )
             } else {
                 Button {

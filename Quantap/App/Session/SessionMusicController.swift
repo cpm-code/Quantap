@@ -18,6 +18,13 @@ final class SessionMusicController {
     private(set) var isMusicAppRunning = false
     private(set) var musicAppIcon: NSImage?
     var musicRateOrigin: MusicRateOrigin = .remembered
+    /// Last sliding-grid confirmation of Apple Music depth (16 or 24). 0 until the first confirmation.
+    var lastConfirmedMusicBits = 0
+
+    func clearConfirmedMusicBits() {
+        lastConfirmedMusicBits = 0
+    }
+
     var lastMusicFormat: StreamFormat = .fallback {
         didSet {
             if let session {

@@ -165,10 +165,12 @@ void quantap_dsp_run_set_solo(QuantapDSPRun* run, int solo) {
 void quantap_dsp_run_set_crossfeed(QuantapDSPRun* run, int code) {
     if (run != nullptr) run->crossfeed.store(quantap_crossfeed_code_clamp(code), std::memory_order_release);
 }
+void quantap_dsp_run_set_binaural(QuantapDSPRun* run, int code) {
+    if (run != nullptr) run->binaural.store(quantap_binaural_code_clamp(code), std::memory_order_release);
+}
 void quantap_dsp_run_set_loudness(QuantapDSPRun* run, uint64_t code) {
     if (run == nullptr) return;
-    const uint64_t clamped = quantap_loudness_code_clamp(code & 0x7FFFFULL) | (code & 0xFFFF1FF00000ULL);
-    run->loudness.store(clamped, std::memory_order_release);
+    run->loudness.store(quantapLoudnessCodeClampPacked(code), std::memory_order_release);
 }
 void quantap_dsp_run_set_dither(QuantapDSPRun* run, int mode) {
     if (run != nullptr) run->dither.store(mode, std::memory_order_release);
@@ -340,6 +342,12 @@ void dspRunNoteDisplay(QuantapDSPRun* run, const QuantapDSPChrome& src) QUANTAP_
     run->lastOutGainL.store(src.outGainL, std::memory_order_relaxed);
     run->lastOutGainR.store(src.outGainR, std::memory_order_relaxed);
     run->lastOutGainActive.store(src.outGainActive, std::memory_order_relaxed);
+    run->lastLimitTruePeakIn.store(src.limitTruePeakIn, std::memory_order_relaxed);
+    run->lastLimitOversampling.store(src.limitOversampling, std::memory_order_relaxed);
+    run->lastLimitDetectionRate.store(src.limitDetectionRate, std::memory_order_relaxed);
+    run->lastLoudnessActive.store(src.loudnessActive, std::memory_order_relaxed);
+    run->lastPEQDelaySamples.store(src.peqDelaySamples, std::memory_order_relaxed);
+    run->lastLimitDelaySamples.store(src.limitDelaySamples, std::memory_order_relaxed);
     run->lastTapRate.store(src.tapRate, std::memory_order_relaxed);
     run->lastPipeRate.store(src.pipeRate, std::memory_order_relaxed);
     run->lastWidenNs.store(src.widenNs, std::memory_order_relaxed);
@@ -375,6 +383,12 @@ void quantap_dsp_run_copy_display(const QuantapDSPRun* run, QuantapDSPChrome* ch
     chrome->outGainL = run->lastOutGainL.load(std::memory_order_relaxed);
     chrome->outGainR = run->lastOutGainR.load(std::memory_order_relaxed);
     chrome->outGainActive = run->lastOutGainActive.load(std::memory_order_relaxed);
+    chrome->limitTruePeakIn = run->lastLimitTruePeakIn.load(std::memory_order_relaxed);
+    chrome->limitOversampling = run->lastLimitOversampling.load(std::memory_order_relaxed);
+    chrome->limitDetectionRate = run->lastLimitDetectionRate.load(std::memory_order_relaxed);
+    chrome->loudnessActive = run->lastLoudnessActive.load(std::memory_order_relaxed);
+    chrome->peqDelaySamples = run->lastPEQDelaySamples.load(std::memory_order_relaxed);
+    chrome->limitDelaySamples = run->lastLimitDelaySamples.load(std::memory_order_relaxed);
     chrome->tapRate = run->lastTapRate.load(std::memory_order_relaxed);
     chrome->pipeRate = run->lastPipeRate.load(std::memory_order_relaxed);
     chrome->widenNs = run->lastWidenNs.load(std::memory_order_relaxed);

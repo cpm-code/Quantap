@@ -5,10 +5,10 @@ enum SetupWindowChrome {
         switch section {
         case .firstListen: FirstRunChecklist.title
         case .liveChain: LiveChainHealthChecklist.title
-        case .settingsOverview: "Settings"
-        case .logging: "Logging"
-        case .liveValues: "Live"
-        case .clearActions: "Reset & Forget"
+        case .settingsOverview: loc("Settings")
+        case .logging: loc("Logging")
+        case .liveValues: loc("Live")
+        case .clearActions: loc("Reset & Forget")
         }
     }
 
@@ -29,16 +29,16 @@ enum SetupWindowChrome {
 enum SetupLiveOverview {
     static func rows(_ facts: SetupLiveFacts) -> [(String, String)] {
         [
-            ("Music", facts.musicLabel),
-            ("Source", facts.tapLabel),
-            ("Pipe", facts.pipeLabel),
-            ("DSP", facts.dspLabel),
-            ("Volume", facts.volumeLabel),
-            ("Output", facts.outputModeLabel),
-            ("Destination", facts.destinationLabel),
-            ("Loopback", facts.loopbackLabel),
-            ("Search order", facts.huntOrderLabel),
-            ("Streaming", facts.streaming ? "On" : "Off"),
+            (loc("Music"), facts.musicLabel),
+            (loc("Source"), facts.tapLabel),
+            (loc("Pipe"), facts.pipeLabel),
+            (loc("DSP"), facts.dspLabel),
+            (loc("Volume"), facts.volumeLabel),
+            (loc("Output"), facts.outputModeLabel),
+            (loc("Destination"), facts.destinationLabel),
+            (loc("Loopback"), facts.loopbackLabel),
+            (loc("Search order"), facts.huntOrderLabel),
+            (loc("Streaming"), facts.streaming ? loc("On") : loc("Off")),
         ]
     }
 }
@@ -57,52 +57,52 @@ struct SetupLiveFacts: Equatable, Sendable {
 }
 
 enum SetupSettingsOverview {
-    static let neverClearTitle = "Never cleared here"
+    static let neverClearTitle = loc("Never cleared here")
     static let neverClearCaption =
-        "Capture device IDs, network renderer IDs, macOS permissions, and saved diagnostic logs."
+        loc("Capture device IDs, network renderer IDs, macOS permissions, and saved diagnostic logs.")
 }
 
 enum SetupAudioEngineChrome {
     static func workgroupTitle(showsDAC: Bool) -> String {
-        showsDAC ? "Join DAC audio workgroup" : "Join output audio workgroup"
+        showsDAC ? loc("Join DAC audio workgroup") : loc("Join output audio workgroup")
     }
 
     static func workgroupHelp(showsDAC: Bool) -> String {
         if showsDAC {
-            return "Joins DSP worker threads to the Local DAC's CoreAudio workgroup so macOS keeps performance cores active even when Quantap is offscreen."
+            return loc("Joins DSP worker threads to the Local DAC's CoreAudio workgroup so macOS keeps performance cores active even when Quantap is offscreen.")
         }
-        return "The Local DAC is not in the path. This join stays idle until a Local DAC or monitor is armed."
+        return loc("The Local DAC is not in the path. This join stays idle until a Local DAC or monitor is armed.")
     }
 }
 
 enum SetupClearChrome {
-    static let useHistoryTitle = "Use track sample-rate history"
+    static let useHistoryTitle = loc("Use track sample-rate history")
     static let useHistoryHelp =
-        "Remember each track's confirmed sample rate so future plays lock faster. When off, sample-rate detection always starts at 44.1 kHz. Off by default."
-    static let useHistoryLiveLabel = "Track-rate history"
+        loc("Remember each track's confirmed sample rate so future plays lock faster. When off, sample-rate detection always starts at 44.1 kHz. Off by default.")
+    static let useHistoryLiveLabel = loc("Track-rate history")
     static let useHistoryDefault = TrackRateRace.historyEnabledDefault
-    static let useAlbumBadgeTitle = "Hint hunt from album-page badges"
+    static let useAlbumBadgeTitle = loc("Hint hunt from album-page badges")
     static let useAlbumBadgeHelp =
-        "When on, a public album-page Lossless or Hi-Res Lossless badge starts the grid hunt from those rates. The badge is a hint only. If those rates do not lock, or the lookup fails, the full hunt still runs. Default on."
+        loc("When on, a public album-page Lossless or Hi-Res Lossless badge starts the grid hunt from those rates. The badge is a hint only. If those rates do not lock, or the lookup fails, the full hunt still runs. Default on.")
     static let useAlbumBadgeDefault = AlbumBadgeLookup.enabledDefault
-    static let huntOrderTitle = "Sample-rate search order"
+    static let huntOrderTitle = loc("Sample-rate search order")
     static let huntOrderHelp =
-        "Order in which Quantap tries sample rates when a track's rate is unknown. Default: 44.1 → 48 → 88.2 → 96 → 176.4 → 192 kHz."
-    static let huntOrderCustomTitle = "Custom search order"
+        loc("Order in which Quantap tries sample rates when a track's rate is unknown. Default: 44.1 → 48 → 88.2 → 96 → 176.4 → 192 kHz.")
+    static let huntOrderCustomTitle = loc("Custom search order")
     static let huntOrderCustomHelp =
-        "Reorder the six sample rates with the arrows. Applies on the next track or rate change."
-    static let huntOrderResetTitle = "Reset to default order"
+        loc("Reorder the six sample rates with the arrows. Applies on the next track or rate change.")
+    static let huntOrderResetTitle = loc("Reset to default order")
     static let huntOrderResetHelp =
-        "Restore the default order: 44.1 → 48 → 88.2 → 96 → 176.4 → 192 kHz."
-    static let srcClearOutTitle = "Rate-lock timing"
+        loc("Restore the default order: 44.1 → 48 → 88.2 → 96 → 176.4 → 192 kHz.")
+    static let srcClearOutTitle = loc("Rate-lock timing")
     static let srcClearOutHelp =
-        "Timing thresholds per sample-rate family (in 2048-frame audio blocks): silence wait before trying the next rate, clean blocks required to lock, tolerance for brief glitches, and track-change wait when audio never goes silent. Changes apply immediately."
+        loc("Timing thresholds per sample-rate family (in 2048-frame audio blocks): silence wait before trying the next rate, clean blocks required to lock, tolerance for brief glitches, and track-change wait when audio never goes silent. Changes apply immediately.")
 
     static func title(for action: SetupClearAction) -> String {
         switch action {
-        case .resetListeningDefaults: "Reset to defaults"
-        case .forgetThisDAC: "Forget this DAC"
-        case .forgetAllDACs: "Forget all DACs"
+        case .resetListeningDefaults: loc("Reset to defaults")
+        case .forgetThisDAC: loc("Forget this DAC")
+        case .forgetAllDACs: loc("Forget all DACs")
         case .clearTrackSampleRateHistory:
             SettingsManager.title(for: .clearTrackSampleRateHistory)
         case .clearCurrentTrackSampleRate:
@@ -113,11 +113,11 @@ enum SetupClearChrome {
     static func help(for action: SetupClearAction) -> String {
         switch action {
         case .resetListeningDefaults:
-            "Resets DSP, bit-depth, volume, and interface settings to defaults. Keeps audio permissions and capture setup intact."
+            loc("Resets DSP, bit-depth, volume, and interface settings to defaults. Keeps audio permissions and capture setup intact.")
         case .forgetThisDAC:
-            "Forgets saved format and volume settings for the selected Local DAC."
+            loc("Forgets saved format and volume settings for the selected Local DAC.")
         case .forgetAllDACs:
-            "Forgets saved format and volume settings for all Local DACs."
+            loc("Forgets saved format and volume settings for all Local DACs.")
         case .clearTrackSampleRateHistory:
             SettingsManager.help(for: .clearTrackSampleRateHistory)
         case .clearCurrentTrackSampleRate:
@@ -196,7 +196,7 @@ struct SetupChecklistView<P: SetupChecklistPolicy>: View {
                         title: P.title(for: step, facts: facts)
                     )
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel("\(P.title(for: step, facts: facts)), \(stepState.accessibilityLabel)")
+                    .accessibilityLabel(loc("\(P.title(for: step, facts: facts)), \(stepState.accessibilityLabel)"))
                 }
             }
         }
@@ -212,7 +212,7 @@ struct SetupChecklistView<P: SetupChecklistPolicy>: View {
 }
 
 enum FirstRunChecklist {
-    static let title = "First Listen"
+    static let title = loc("First Listen")
 
     static func state(for step: FirstRunStep, facts: FirstRunFacts) -> FirstRunStepState {
         if facts.isPreview || facts.isStreaming { return .done }
@@ -255,12 +255,12 @@ enum FirstRunChecklist {
 
     static func title(for step: FirstRunStep) -> String {
         switch step {
-        case .loopbackDriver: "Install a 2-channel loopback driver"
-        case .systemDefaultLoopback: "Set System Default output to that loopback"
-        case .microphone: "Allow Microphone once"
-        case .musicOpen: "Open Apple Music"
-        case .systemAudioAllow: "Allow System Audio Recording once (Start)"
-        case .outputArmed: "Arm a Local DAC"
+        case .loopbackDriver: loc("Install a 2-channel loopback driver")
+        case .systemDefaultLoopback: loc("Set System Default output to that loopback")
+        case .microphone: loc("Allow Microphone once")
+        case .musicOpen: loc("Open Apple Music")
+        case .systemAudioAllow: loc("Allow System Audio Recording once (Start)")
+        case .outputArmed: loc("Arm a Local DAC")
         }
     }
 
@@ -290,27 +290,27 @@ enum FirstRunChecklist {
     static func help(for step: FirstRunStep, state: FirstRunStepState, facts: FirstRunFacts) -> String {
         switch (step, state) {
         case (.loopbackDriver, _):
-            "Apple Music needs a 2-channel virtual loopback device (such as BlackHole 2ch) as System Default; built-in speakers lock to 48 kHz."
+            loc("Apple Music needs a 2-channel virtual loopback device (such as BlackHole 2ch) as System Default; built-in speakers lock to 48 kHz.")
         case (.systemDefaultLoopback, _):
-            "System Settings → Sound → Output must be the loopback. Quantap restores the previous Default on quit."
+            loc("System Settings → Sound → Output must be the loopback. Quantap restores the previous Default on quit.")
         case (.microphone, .blocked):
             facts.usesLocalDAC
-                ? "System Settings → Privacy & Security → Microphone → Quantap. Denying this blocks direct Local DAC output."
-                : "System Settings → Privacy & Security → Microphone → Quantap."
+                ? loc("System Settings → Privacy & Security → Microphone → Quantap. Denying this blocks direct Local DAC output.")
+                : loc("System Settings → Privacy & Security → Microphone → Quantap.")
         case (.microphone, .waiting):
             facts.usesLocalDAC
-                ? "macOS asks for Microphone access the first time you select a Local DAC. Click Allow once."
-                : "macOS may ask for Microphone access. Click Allow once."
+                ? loc("macOS asks for Microphone access the first time you select a Local DAC. Click Allow once.")
+                : loc("macOS may ask for Microphone access. Click Allow once.")
         case (.microphone, _):
             facts.usesLocalDAC
-                ? "Direct Local DAC output requires Microphone permission. Allow it once when prompted."
-                : "Allow Microphone permission once when prompted."
+                ? loc("Direct Local DAC output requires Microphone permission. Allow it once when prompted.")
+                : loc("Allow Microphone permission once when prompted.")
         case (.musicOpen, _):
-            "Open Apple Music so Quantap can detect active playback and track sample rate."
+            loc("Open Apple Music so Quantap can detect active playback and track sample rate.")
         case (.systemAudioAllow, .waiting):
-            "macOS prompts for System Audio Recording on the first Start. Click Allow once."
+            loc("macOS prompts for System Audio Recording on the first Start. Click Allow once.")
         case (.systemAudioAllow, _):
-            "Enable Quantap in System Settings → Privacy & Security → Screen & System Audio Recording → System Audio Recording Only."
+            loc("Enable Quantap in System Settings → Privacy & Security → Screen & System Audio Recording → System Audio Recording Only.")
         case (.outputArmed, _):
             outputArmedHelp(facts)
         }
@@ -319,7 +319,7 @@ enum FirstRunChecklist {
     static func summaryLine(_ facts: FirstRunFacts) -> String? {
         guard shows(facts), let next = nextIncomplete(facts) else { return nil }
         let done = FirstRunStep.allCases.filter { state(for: $0, facts: facts) == .done }.count
-        return "\(done)/\(FirstRunStep.allCases.count) — next: \(title(for: next, facts: facts))"
+        return loc("\(done)/\(FirstRunStep.allCases.count) — next: \(title(for: next, facts: facts))")
     }
 
     static func listenHover(_ facts: FirstRunFacts, streaming: Bool) -> String? {
@@ -331,23 +331,23 @@ enum FirstRunChecklist {
     static func outputArmedTitle(_ facts: FirstRunFacts) -> String {
         if facts.remoteMode {
             return facts.usesLocalDAC
-                ? "Pick a remote renderer and arm the Local DAC monitor"
-                : "Pick a remote renderer"
+                ? loc("Pick a remote renderer and arm the Local DAC monitor")
+                : loc("Pick a remote renderer")
         }
-        if facts.usesLocalRenderer { return "Arm the Local renderer" }
-        return "Arm a Local DAC"
+        if facts.usesLocalRenderer { return loc("Arm the Local renderer") }
+        return loc("Arm a Local DAC")
     }
 
     static func outputArmedHelp(_ facts: FirstRunFacts) -> String {
         if facts.remoteMode {
             return facts.usesLocalDAC
-                ? "Pick a remote renderer and arm the Local DAC monitor so Start can begin streaming."
-                : "Pick a remote renderer so Start can begin streaming."
+                ? loc("Pick a remote renderer and arm the Local DAC monitor so Start can begin streaming.")
+                : loc("Pick a remote renderer so Start can begin streaming.")
         }
         if facts.usesLocalRenderer {
-            return "Arm the Local renderer so Start can begin streaming."
+            return loc("Arm the Local renderer so Start can begin streaming.")
         }
-        return "Pick a Local DAC so Start can begin streaming."
+        return loc("Pick a Local DAC so Start can begin streaming.")
     }
 }
 
@@ -365,12 +365,12 @@ enum SetupSettingsTab: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .checklist: "Checklist"
-        case .general: "General"
-        case .profiles: "Profiles"
-        case .capture: "Capture"
-        case .logging: "Logging"
-        case .reset: "Reset"
+        case .checklist: loc("Checklist")
+        case .general: loc("General")
+        case .profiles: loc("Profiles")
+        case .capture: loc("Capture")
+        case .logging: loc("Logging")
+        case .reset: loc("Reset")
         }
     }
 
@@ -396,6 +396,13 @@ enum BitPerfectChecklist {
     enum Group: String, CaseIterable, Sendable {
         case music = "Apple Music"
         case route = "Audio Route"
+
+        var title: String {
+            switch self {
+            case .music: loc("Apple Music")
+            case .route: loc("Audio Route")
+            }
+        }
     }
 
     struct Item: Identifiable, Equatable, Sendable {
@@ -431,16 +438,16 @@ enum BitPerfectChecklist {
 
     private static func losslessItem(from snapshot: MusicPlaybackSnapshot?) -> Item {
         if snapshot?.losslessEnabled == false {
-            return Item(id: "lossless", group: .music, title: "Lossless audio", detail: "Off", status: .warn, hint: "Turn on Lossless in Music → Settings → Playback.")
+            return Item(id: "lossless", group: .music, title: loc("Lossless audio"), detail: loc("Off"), status: .warn, hint: loc("Turn on Lossless in Music → Settings → Playback."))
         }
         if snapshot?.streamQuality == .highQuality {
-            return Item(id: "lossless", group: .music, title: "Lossless audio", detail: "High Quality AAC", status: .warn, hint: "Set Streaming quality to Lossless or Hi-Res Lossless.")
+            return Item(id: "lossless", group: .music, title: loc("Lossless audio"), detail: loc("High Quality AAC"), status: .warn, hint: loc("Set Streaming quality to Lossless or Hi-Res Lossless."))
         }
         if snapshot?.losslessEnabled == true {
-            let q = snapshot?.streamQuality == .hiResLossless ? "Hi-Res Lossless" : "Lossless"
-            return Item(id: "lossless", group: .music, title: "Lossless audio", detail: q, status: .pass, hint: nil)
+            let q = snapshot?.streamQuality == .hiResLossless ? loc("Hi-Res Lossless") : loc("Lossless")
+            return Item(id: "lossless", group: .music, title: loc("Lossless audio"), detail: q, status: .pass, hint: nil)
         }
-        return Item(id: "lossless", group: .music, title: "Lossless audio", detail: "Unknown", status: .unverified, hint: "Open Music → Settings → Playback to confirm Lossless is on.")
+        return Item(id: "lossless", group: .music, title: loc("Lossless audio"), detail: loc("Unknown"), status: .unverified, hint: loc("Open Music → Settings → Playback to confirm Lossless is on."))
     }
 
     private static func offFlagItem(
@@ -452,60 +459,60 @@ enum BitPerfectChecklist {
     ) -> Item {
         if let flag {
             return flag
-                ? Item(id: id, group: .music, title: title, detail: "On", status: .warn, hint: warnHint)
-                : Item(id: id, group: .music, title: title, detail: "Off", status: .pass, hint: nil)
+                ? Item(id: id, group: .music, title: title, detail: loc("On"), status: .warn, hint: warnHint)
+                : Item(id: id, group: .music, title: title, detail: loc("Off"), status: .pass, hint: nil)
         }
-        return Item(id: id, group: .music, title: title, detail: "Unknown", status: .unverified, hint: unverifiedHint)
+        return Item(id: id, group: .music, title: title, detail: loc("Unknown"), status: .unverified, hint: unverifiedHint)
     }
 
     private static func musicPlaybackItems(from snapshot: MusicPlaybackSnapshot?) -> [Item] {
         let atmosItem = switch snapshot?.atmos {
         case .off:
-            Item(id: "atmos", group: .music, title: "Dolby Atmos", detail: "Off", status: .pass, hint: nil)
+            Item(id: "atmos", group: .music, title: loc("Dolby Atmos"), detail: loc("Off"), status: .pass, hint: nil)
         case let mode?:
-            Item(id: "atmos", group: .music, title: "Dolby Atmos", detail: mode.label, status: .warn, hint: "Set Dolby Atmos to Off in Music → Settings → Playback.")
+            Item(id: "atmos", group: .music, title: loc("Dolby Atmos"), detail: mode.label, status: .warn, hint: loc("Set Dolby Atmos to Off in Music → Settings → Playback."))
         case nil:
-            Item(id: "atmos", group: .music, title: "Dolby Atmos", detail: "Unknown", status: .unverified, hint: "Open Music → Settings → Playback to confirm Dolby Atmos is Off.")
+            Item(id: "atmos", group: .music, title: loc("Dolby Atmos"), detail: loc("Unknown"), status: .unverified, hint: loc("Open Music → Settings → Playback to confirm Dolby Atmos is Off."))
         }
         let eqItem = switch snapshot?.eqEnabled {
         case false:
-            Item(id: "eq", group: .music, title: "Equalizer (EQ)", detail: "Off", status: .pass, hint: nil)
+            Item(id: "eq", group: .music, title: loc("Equalizer (EQ)"), detail: loc("Off"), status: .pass, hint: nil)
         case true:
-            Item(id: "eq", group: .music, title: "Equalizer (EQ)", detail: "On", status: .warn, hint: "Turn off EQ in Music → Window → Equalizer (quit and reopen Music if it still shows On).")
+            Item(id: "eq", group: .music, title: loc("Equalizer (EQ)"), detail: loc("On"), status: .warn, hint: loc("Turn off EQ in Music → Window → Equalizer (quit and reopen Music if it still shows On)."))
         case nil:
-            Item(id: "eq", group: .music, title: "Equalizer (EQ)", detail: "Unverified", status: .unverified, hint: "Allow Automation (System Settings → Privacy & Security → Automation → Quantap → Music) or confirm EQ is off in Music → Window → Equalizer.")
+            Item(id: "eq", group: .music, title: loc("Equalizer (EQ)"), detail: loc("Unverified"), status: .unverified, hint: loc("Allow Automation (System Settings → Privacy & Security → Automation → Quantap → Music) or confirm EQ is off in Music → Window → Equalizer."))
         }
         let volumeItem = switch snapshot?.soundVolume {
         case 100:
-            Item(id: "volume", group: .music, title: "Apple Music volume", detail: "100%", status: .pass, hint: nil)
+            Item(id: "volume", group: .music, title: loc("Apple Music volume"), detail: "100%", status: .pass, hint: nil)
         case let vol?:
-            Item(id: "volume", group: .music, title: "Apple Music volume", detail: "\(vol)%", status: .warn, hint: "Set Apple Music volume to 100% (Quantap sets this automatically on Start when isolated).")
+            Item(id: "volume", group: .music, title: loc("Apple Music volume"), detail: "\(vol)%", status: .warn, hint: loc("Set Apple Music volume to 100% (Quantap sets this automatically on Start when isolated)."))
         case nil:
-            Item(id: "volume", group: .music, title: "Apple Music volume", detail: "Unverified", status: .unverified, hint: "Allow Automation (System Settings → Privacy & Security → Automation → Quantap → Music) or confirm Apple Music's slider is at 100%.")
+            Item(id: "volume", group: .music, title: loc("Apple Music volume"), detail: loc("Unverified"), status: .unverified, hint: loc("Allow Automation (System Settings → Privacy & Security → Automation → Quantap → Music) or confirm Apple Music's slider is at 100%."))
         }
         return [
             losslessItem(from: snapshot),
             atmosItem,
             offFlagItem(
                 id: "soundCheck",
-                title: "Sound Check",
+                title: loc("Sound Check"),
                 flag: snapshot?.soundCheck,
-                warnHint: "Turn off Sound Check in Music → Settings → Playback.",
-                unverifiedHint: "Open Music → Settings → Playback to confirm Sound Check is Off."
+                warnHint: loc("Turn off Sound Check in Music → Settings → Playback."),
+                unverifiedHint: loc("Open Music → Settings → Playback to confirm Sound Check is Off.")
             ),
             offFlagItem(
                 id: "soundEnhancer",
-                title: "Sound Enhancer",
+                title: loc("Sound Enhancer"),
                 flag: snapshot?.soundEnhancer,
-                warnHint: "Turn off Sound Enhancer in Music → Settings → Playback.",
-                unverifiedHint: "Open Music → Settings → Playback to confirm Sound Enhancer is Off."
+                warnHint: loc("Turn off Sound Enhancer in Music → Settings → Playback."),
+                unverifiedHint: loc("Open Music → Settings → Playback to confirm Sound Enhancer is Off.")
             ),
             offFlagItem(
                 id: "transitions",
-                title: "Song Transitions",
+                title: loc("Song Transitions"),
                 flag: snapshot?.transitions,
-                warnHint: "Turn off Crossfade / AutoMix in Music → Settings → Playback.",
-                unverifiedHint: "Open Music → Settings → Playback to confirm Song Transitions are Off."
+                warnHint: loc("Turn off Crossfade / AutoMix in Music → Settings → Playback."),
+                unverifiedHint: loc("Open Music → Settings → Playback to confirm Song Transitions are Off.")
             ),
             eqItem,
             volumeItem,
@@ -519,17 +526,17 @@ enum BitPerfectChecklist {
     ) -> [Item] {
         let loopback = OutputSinkChrome.named(loopbackName)
         let loopbackItem = if let loopback {
-            Item(id: "loopback", group: .route, title: "Mix loopback", detail: loopback, status: .pass, hint: nil)
+            Item(id: "loopback", group: .route, title: loc("Mix loopback"), detail: loopback, status: .pass, hint: nil)
         } else {
-            Item(id: "loopback", group: .route, title: "Mix loopback", detail: "None", status: .warn, hint: "Install and select BlackHole 2ch as the Mix device.")
+            Item(id: "loopback", group: .route, title: loc("Mix loopback"), detail: loc("None"), status: .warn, hint: loc("Install and select BlackHole 2ch as the Mix device."))
         }
         let output = OutputSinkChrome.named(outputName)
         let outputItem = if outputMatchesLoopback {
-            Item(id: "output", group: .route, title: "Output", detail: "Same as loopback", status: .warn, hint: "Pick a different output from the loopback device.")
+            Item(id: "output", group: .route, title: loc("Output"), detail: loc("Same as loopback"), status: .warn, hint: loc("Pick a different output from the loopback device."))
         } else if let output {
-            Item(id: "output", group: .route, title: "Output", detail: output, status: .pass, hint: nil)
+            Item(id: "output", group: .route, title: loc("Output"), detail: output, status: .pass, hint: nil)
         } else {
-            Item(id: "output", group: .route, title: "Output", detail: "None", status: .warn, hint: "Arm the output Quantap should play to.")
+            Item(id: "output", group: .route, title: loc("Output"), detail: loc("None"), status: .warn, hint: loc("Arm the output Quantap should play to."))
         }
         return [loopbackItem, outputItem]
     }
@@ -538,32 +545,33 @@ enum BitPerfectChecklist {
         let warnCount = items.filter { $0.status == .warn }.count
         let unverifiedCount = items.filter { $0.status == .unverified }.count
         if warnCount > 0 {
-            let plural = warnCount == 1 ? "" : "s"
-            let verb = warnCount == 1 ? "needs" : "need"
+            let title = warnCount == 1
+                ? loc("1 setting needs attention")
+                : loc("\(warnCount) settings need attention")
             return Summary(
                 items: items,
                 status: .warn,
-                title: "\(warnCount) setting\(plural) \(verb) attention",
-                subtitle: "Fix the highlighted items for bit-perfect playback."
+                title: title,
+                subtitle: loc("Fix the highlighted items for bit-perfect playback.")
             )
         }
         if unverifiedCount > 0 {
             let needsAutomation = items.contains { ($0.id == "eq" || $0.id == "volume") && $0.status == .unverified }
             let subtitle = needsAutomation
-                ? "Allow Automation (System Settings → Privacy & Security → Automation → Quantap → Music) or verify unverified items manually."
-                : "Open Music → Settings → Playback to verify the remaining items manually."
+                ? loc("Allow Automation (System Settings → Privacy & Security → Automation → Quantap → Music) or verify unverified items manually.")
+                : loc("Open Music → Settings → Playback to verify the remaining items manually.")
             return Summary(
                 items: items,
                 status: .unverified,
-                title: "All readable settings clear (\(unverifiedCount) unverified)",
+                title: loc("All readable settings clear (\(unverifiedCount) unverified)"),
                 subtitle: subtitle
             )
         }
         return Summary(
             items: items,
             status: .pass,
-            title: "All good — ready for bit-perfect playback",
-            subtitle: "Apple Music and audio routing are clear for bit-perfect Source capture."
+            title: loc("All good — ready for bit-perfect playback"),
+            subtitle: loc("Apple Music and audio routing are clear for bit-perfect Source capture.")
         )
     }
 }

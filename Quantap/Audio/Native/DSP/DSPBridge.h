@@ -10,6 +10,7 @@
 #include "DSPToneEQ.h"
 #include "DSPBlock.h"
 #include "DSPCrossfeed.h"
+#include "DSPBinaural.h"
 #include "DSPLoudness.h"
 #include "DSPPolicyBridge.h"
 #include "DSPPersistedSettingsBridge.h"

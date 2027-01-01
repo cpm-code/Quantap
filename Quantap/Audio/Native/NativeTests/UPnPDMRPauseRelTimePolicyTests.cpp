@@ -2,84 +2,24 @@
 #include "NativeTestAssert.hpp"
 #include "UPnPControlBridge.h"
 #include "UPnPDMRRendererInternal.hpp"
+#include "UPnPLoopbackTestHelpers.hpp"
 
-#include <arpa/inet.h>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <netinet/in.h>
-#include <poll.h>
 #include <string>
 #include <sys/socket.h>
-#include <sys/time.h>
 #include <thread>
 #include <unistd.h>
 #include <vector>
 
 namespace {
 
-std::string soapPost(const char* action, const std::string& body) {
-    return std::string("POST /AVTransport/control HTTP/1.1\r\nHost: 127.0.0.1\r\nSOAPACTION: \"") + action +
-           "\"\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
-}
-
-std::string httpExchange(uint16_t port, const std::string& rawRequest) {
-    const int fd = socket(AF_INET, SOCK_STREAM, 0);
-    QUANTAP_NATIVE_EXPECT(fd >= 0);
-    if (fd < 0) {
-        return {};
-    }
-    timeval tv{2, 0};
-    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(port);
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    const int rc = connect(fd, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr));
-    QUANTAP_NATIVE_EXPECT_EQ(rc, 0);
-    if (rc != 0) {
-        close(fd);
-        return {};
-    }
-    size_t sent = 0;
-    while (sent < rawRequest.size()) {
-        const ssize_t n = send(fd, rawRequest.data() + sent, rawRequest.size() - sent, 0);
-        if (n <= 0) {
-            break;
-        }
-        sent += static_cast<size_t>(n);
-    }
-    QUANTAP_NATIVE_EXPECT_EQ(sent, rawRequest.size());
-    std::string response;
-    char buf[4096];
-    for (;;) {
-        const ssize_t n = recv(fd, buf, sizeof(buf), 0);
-        if (n <= 0) {
-            break;
-        }
-        response.append(buf, static_cast<size_t>(n));
-    }
-    close(fd);
-    return response;
-}
-
-std::string extractSOAPAction(const char* headerPairs) {
-    const char* raw = quantap_http_header_pairs_find(headerPairs, "soapaction");
-    if (raw == nullptr) {
-        return {};
-    }
-    std::string s(raw);
-    if (const size_t hash = s.rfind('#'); hash != std::string::npos) {
-        s = s.substr(hash + 1);
-    }
-    if (!s.empty() && s.back() == '"') {
-        s.pop_back();
-    }
-    return s;
-}
+using quantap::native_test::extractSOAPAction;
+using quantap::native_test::httpExchange;
+using quantap::native_test::soapPost;
 
 void appendU16(std::vector<uint8_t>* out, uint16_t value) {
     out->push_back(static_cast<uint8_t>(value));
@@ -114,32 +54,18 @@ std::vector<uint8_t> wav48kStereo16OneSecond() {
 }
 
 void testDMRPauseResumeKeepsPullAndReportsRelTime() {
-    const int listenFd = socket(AF_INET, SOCK_STREAM, 0);
-    QUANTAP_NATIVE_EXPECT(listenFd >= 0);
-    if (listenFd < 0) {
+    auto listener = quantap::native_test::bindLoopbackTCPListener(2);
+    if (listener.fd < 0) {
         return;
     }
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    addr.sin_port = 0;
-    QUANTAP_NATIVE_EXPECT(bind(listenFd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
-    QUANTAP_NATIVE_EXPECT(listen(listenFd, 2) == 0);
-    socklen_t addrLen = sizeof(addr);
-    QUANTAP_NATIVE_EXPECT(getsockname(listenFd, reinterpret_cast<sockaddr*>(&addr), &addrLen) == 0);
-    int32_t streamPort = static_cast<int32_t>(ntohs(addr.sin_port));
+    const int listenFd = listener.fd;
+    int32_t streamPort = static_cast<int32_t>(listener.port);
     std::atomic<int> stopPeer{0};
     std::atomic<int> accepts{0};
     std::thread peer([listenFd, &stopPeer, &accepts]() {
         const std::vector<uint8_t> wav = wav48kStereo16OneSecond();
         while (stopPeer.load(std::memory_order_acquire) == 0) {
-            pollfd wait{};
-            wait.fd = listenFd;
-            wait.events = POLLIN;
-            if (poll(&wait, 1, 100) <= 0) {
-                continue;
-            }
-            const int client = accept(listenFd, nullptr, nullptr);
+            const int client = quantap::native_test::acceptWithPoll(listenFd, 100);
             if (client < 0) {
                 continue;
             }
@@ -259,39 +185,25 @@ void testDMRPauseResumeKeepsPullAndReportsRelTime() {
     dispatch_sync_f(q, nullptr, [](void*) {});
     dispatch_release(q);
     peer.join();
-    close(listenFd);
+    listener.reset();
 }
 
 } // namespace
 
 void testDMRPauseHoldsLaterPCMUntilPlay() {
-    const int listenFd = socket(AF_INET, SOCK_STREAM, 0);
-    QUANTAP_NATIVE_EXPECT(listenFd >= 0);
-    if (listenFd < 0) {
+    auto listener = quantap::native_test::bindLoopbackTCPListener(2);
+    if (listener.fd < 0) {
         return;
     }
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    addr.sin_port = 0;
-    QUANTAP_NATIVE_EXPECT(bind(listenFd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
-    QUANTAP_NATIVE_EXPECT(listen(listenFd, 2) == 0);
-    socklen_t addrLen = sizeof(addr);
-    QUANTAP_NATIVE_EXPECT(getsockname(listenFd, reinterpret_cast<sockaddr*>(&addr), &addrLen) == 0);
-    int32_t streamPort = static_cast<int32_t>(ntohs(addr.sin_port));
+    const int listenFd = listener.fd;
+    int32_t streamPort = static_cast<int32_t>(listener.port);
     std::atomic<int> stopPeer{0};
     std::atomic<int> sendSecond{0};
     std::atomic<int> accepts{0};
     std::thread peer([listenFd, &stopPeer, &sendSecond, &accepts]() {
         const std::vector<uint8_t> wav = wav48kStereo16OneSecond();
         while (stopPeer.load(std::memory_order_acquire) == 0) {
-            pollfd wait{};
-            wait.fd = listenFd;
-            wait.events = POLLIN;
-            if (poll(&wait, 1, 100) <= 0) {
-                continue;
-            }
-            const int client = accept(listenFd, nullptr, nullptr);
+            const int client = quantap::native_test::acceptWithPoll(listenFd, 100);
             if (client < 0) {
                 continue;
             }
@@ -433,33 +345,19 @@ void testDMRPauseHoldsLaterPCMUntilPlay() {
     dispatch_sync_f(q, nullptr, [](void*) {});
     dispatch_release(q);
     peer.join();
-    close(listenFd);
+    listener.reset();
 }
 
 void testDMRLPCMContentTypeRateOverridesHint() {
-    const int listenFd = socket(AF_INET, SOCK_STREAM, 0);
-    QUANTAP_NATIVE_EXPECT(listenFd >= 0);
-    if (listenFd < 0) {
+    auto listener = quantap::native_test::bindLoopbackTCPListener(1);
+    if (listener.fd < 0) {
         return;
     }
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    addr.sin_port = 0;
-    QUANTAP_NATIVE_EXPECT(bind(listenFd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
-    QUANTAP_NATIVE_EXPECT(listen(listenFd, 1) == 0);
-    socklen_t addrLen = sizeof(addr);
-    QUANTAP_NATIVE_EXPECT(getsockname(listenFd, reinterpret_cast<sockaddr*>(&addr), &addrLen) == 0);
-    int32_t streamPort = static_cast<int32_t>(ntohs(addr.sin_port));
+    const int listenFd = listener.fd;
+    int32_t streamPort = static_cast<int32_t>(listener.port);
     std::atomic<int> stopPeer{0};
     std::thread peer([listenFd, &stopPeer]() {
-        pollfd wait{};
-        wait.fd = listenFd;
-        wait.events = POLLIN;
-        if (poll(&wait, 1, 2000) <= 0) {
-            return;
-        }
-        const int client = accept(listenFd, nullptr, nullptr);
+        const int client = quantap::native_test::acceptWithPoll(listenFd, 2000);
         if (client < 0) {
             return;
         }
@@ -556,32 +454,18 @@ void testDMRLPCMContentTypeRateOverridesHint() {
     dispatch_sync_f(q, nullptr, [](void*) {});
     dispatch_release(q);
     peer.join();
-    close(listenFd);
+    listener.reset();
 }
 
 void testDMRChunkedTerminatorStopsCleanly() {
-    const int listenFd = socket(AF_INET, SOCK_STREAM, 0);
-    QUANTAP_NATIVE_EXPECT(listenFd >= 0);
-    if (listenFd < 0) {
+    auto listener = quantap::native_test::bindLoopbackTCPListener(1);
+    if (listener.fd < 0) {
         return;
     }
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    addr.sin_port = 0;
-    QUANTAP_NATIVE_EXPECT(bind(listenFd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
-    QUANTAP_NATIVE_EXPECT(listen(listenFd, 1) == 0);
-    socklen_t addrLen = sizeof(addr);
-    QUANTAP_NATIVE_EXPECT(getsockname(listenFd, reinterpret_cast<sockaddr*>(&addr), &addrLen) == 0);
-    int32_t streamPort = static_cast<int32_t>(ntohs(addr.sin_port));
+    const int listenFd = listener.fd;
+    int32_t streamPort = static_cast<int32_t>(listener.port);
     std::thread peer([listenFd]() {
-        pollfd wait{};
-        wait.fd = listenFd;
-        wait.events = POLLIN;
-        if (poll(&wait, 1, 2000) <= 0) {
-            return;
-        }
-        const int client = accept(listenFd, nullptr, nullptr);
+        const int client = quantap::native_test::acceptWithPoll(listenFd, 2000);
         if (client < 0) {
             return;
         }
@@ -682,7 +566,7 @@ void testDMRChunkedTerminatorStopsCleanly() {
     dispatch_sync_f(q, nullptr, [](void*) {});
     dispatch_release(q);
     peer.join();
-    close(listenFd);
+    listener.reset();
 }
 
 QUANTAP_NATIVE_TEST_VOID(UPnPDMRPauseRelTimePolicyTests) {

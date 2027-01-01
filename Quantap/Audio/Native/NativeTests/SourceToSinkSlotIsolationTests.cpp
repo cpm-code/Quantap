@@ -5,9 +5,14 @@
 #include "DACDeadlineInternal.hpp"
 #include "FilePlaybackBridge.h"
 #include "HTTPIdleRearm.h"
+#include "HTTPWireBridge.h"
+#include "LockFreePCMRingBuffer.h"
 #include "LoopOwned.hpp"
 #include "NativeTestAssert.hpp"
+#include "PCMFanoutRT.h"
+#include "SessionExecutionPlayPath.h"
 #include "SourceToSink.h"
+#include "SourceToSinkHTTPFeed.hpp"
 #include "SourceToSinkInternal.hpp"
 
 #include <atomic>
@@ -372,6 +377,122 @@ void testRestoreGainUsesUnityWhenDSPOwnsSoftwareVolumeAndRejectDoPPreservesMusic
     AudioDecoderRegistry::resetToDefaults();
 }
 
+void testPlayPathPublishClearAndArmHTTPFeedOrdering() {
+    quantap_source_to_sink_test_clear_slots();
+    quantap_play_path_clear();
+
+    QuantapControl* ctrl = quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
+    Slot* slot = claim(ctrl);
+    QUANTAP_NATIVE_EXPECT(slot != nullptr);
+
+    QuantapPCMRing* egressRing = quantap_pcm_ring_storage_create(4096);
+    QuantapPCMRing* packA = quantap_pcm_ring_storage_create(4096);
+    QuantapPCMRing* httpA = quantap_pcm_ring_storage_create(4096);
+    QuantapFanout* fanA = quantap_fanout_create(packA, httpA);
+    QuantapPCMRing* packB = quantap_pcm_ring_storage_create(4096);
+    QuantapPCMRing* httpB = quantap_pcm_ring_storage_create(4096);
+    QuantapFanout* fanB = quantap_fanout_create(packB, httpB);
+    QUANTAP_NATIVE_EXPECT(egressRing != nullptr && packA != nullptr && httpA != nullptr && fanA != nullptr);
+    QUANTAP_NATIVE_EXPECT(packB != nullptr && httpB != nullptr && fanB != nullptr);
+
+    slot->hal.egressRing = egressRing;
+    slot->facts.confirmBits = 24;
+    slot->hal.dspRingBpf = 8;
+    slotLoopState(slot).parkHz = 44100.0;
+    slot->settings.endpointBits = 24;
+    publishSourceChromeSnapshot(slot);
+
+    void* egress = quantap_pcm_ring_storage_raw(egressRing);
+    QUANTAP_NATIVE_EXPECT(egress != nullptr);
+
+    int ownerA = 1;
+    int ownerB = 2;
+    QuantapSessionExecutionPlayBindings bindA{};
+    bindA.hostSession = &ownerA;
+    bindA.fanout = fanA;
+    bindA.packRing = packA;
+    bindA.httpRing = httpA;
+
+    QuantapSessionExecutionPlayBindings bindB{};
+    bindB.hostSession = &ownerB;
+    bindB.fanout = fanB;
+    bindB.packRing = packB;
+    bindB.httpRing = httpB;
+
+    const uint8_t payload[64] = {0x5A};
+
+    // Stack order: publish A -> publish B -> clear owner B restores A -> clear owner A disarms.
+    quantap_play_path_publish(&bindA);
+    quantap_pcm_ring_storage_wipe(packA);
+    quantap_pcm_ring_storage_wipe(packB);
+    quantap_source_to_sink_http_feed_from_ring(egress, payload, sizeof(payload), 8, 4096);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_pcm_ring_storage_available(packA), sizeof(payload));
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_pcm_ring_storage_available(packB), 0u);
+
+    quantap_play_path_publish(&bindB);
+    quantap_pcm_ring_storage_wipe(packA);
+    quantap_pcm_ring_storage_wipe(packB);
+    quantap_source_to_sink_http_feed_from_ring(egress, payload, sizeof(payload), 8, 4096);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_pcm_ring_storage_available(packA), 0u);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_pcm_ring_storage_available(packB), sizeof(payload));
+
+    quantap_play_path_clear_owner(&ownerB);
+    quantap_pcm_ring_storage_wipe(packA);
+    quantap_pcm_ring_storage_wipe(packB);
+    quantap_source_to_sink_http_feed_from_ring(egress, payload, sizeof(payload), 8, 4096);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_pcm_ring_storage_available(packA), sizeof(payload));
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_pcm_ring_storage_available(packB), 0u);
+
+    quantap_play_path_clear_owner(&ownerA);
+    quantap_pcm_ring_storage_wipe(packA);
+    quantap_pcm_ring_storage_wipe(packB);
+    quantap_source_to_sink_http_feed_from_ring(egress, payload, sizeof(payload), 8, 4096);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_pcm_ring_storage_available(packA), 0u);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_pcm_ring_storage_available(packB), 0u);
+
+    // Concurrent arm calls must never re-arm a stale path after clear or owner removal.
+    std::atomic<bool> stopArming{false};
+    std::thread armer([&] {
+        while (!stopArming.load(std::memory_order_relaxed)) {
+            quantap_source_to_sink_arm_http_feed();
+        }
+    });
+
+    for (int i = 0; i < 200; ++i) {
+        quantap_play_path_publish(&bindA);
+        quantap_play_path_clear();
+        quantap_pcm_ring_storage_wipe(packA);
+        quantap_source_to_sink_http_feed_from_ring(egress, payload, sizeof(payload), 8, 4096);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_pcm_ring_storage_available(packA), 0u);
+
+        quantap_play_path_publish(&bindA);
+        quantap_play_path_publish(&bindB);
+        quantap_play_path_clear_owner(&ownerB);
+        quantap_pcm_ring_storage_wipe(packA);
+        quantap_pcm_ring_storage_wipe(packB);
+        quantap_source_to_sink_http_feed_from_ring(egress, payload, sizeof(payload), 8, 4096);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_pcm_ring_storage_available(packB), 0u);
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_pcm_ring_storage_available(packA), sizeof(payload));
+        quantap_play_path_clear();
+    }
+
+    stopArming.store(true, std::memory_order_relaxed);
+    armer.join();
+    quantap_play_path_clear();
+    quantap_http_packed_pipe_note(0.0, 0, 0, 0);
+    slot->hal.egressRing = nullptr;
+    quantap_fanout_destroy(fanB);
+    quantap_pcm_ring_storage_destroy(httpB);
+    quantap_pcm_ring_storage_destroy(packB);
+    quantap_fanout_destroy(fanA);
+    quantap_pcm_ring_storage_destroy(httpA);
+    quantap_pcm_ring_storage_destroy(packA);
+    quantap_pcm_ring_storage_destroy(egressRing);
+    unbindSlot(ctrl);
+    quantap_control_destroy(ctrl);
+    quantap_source_to_sink_test_clear_slots();
+}
+
 } // namespace
 
 QUANTAP_NATIVE_TEST_VOID(SourceToSinkSlotIsolationTests) {
@@ -380,4 +501,5 @@ QUANTAP_NATIVE_TEST_VOID(SourceToSinkSlotIsolationTests) {
     testSourceVariantResetsMusicTransientState();
     testStagedDSPIsolationAcrossSlotsAndTeardown();
     testRestoreGainUsesUnityWhenDSPOwnsSoftwareVolumeAndRejectDoPPreservesMusicTap();
+    testPlayPathPublishClearAndArmHTTPFeedOrdering();
 }

@@ -1,6 +1,7 @@
 import AudioToolbox
 import CoreAudio
 import Foundation
+@testable import Quantap
 
 enum DACIntegerFill {
     static func floatClient(rate: Double, channels: UInt32 = 2) -> AudioStreamBasicDescription {
@@ -173,16 +174,24 @@ enum DACIntegerFill {
     }
 }
 
-enum DACControlSnapshotBridge {
-    static func read(_ loop: OpaquePointer?) -> QuantapDACControlSnapshot {
-        guard let loop else { return QuantapDACControlSnapshot() }
-        var snap = QuantapDACControlSnapshot()
-        quantap_control_dac_snapshot(loop, &snap)
-        return snap
+extension HopWidth {
+    static func physical(_ asbd: AudioStreamBasicDescription) -> HopWidth {
+        physical(asbd, softwareVolume: false)
     }
 
-    static func ticketDone(_ ticket: UInt64, loop: OpaquePointer?) -> Bool {
-        read(loop).doneTicket >= ticket
+    static func physical(_ asbd: AudioStreamBasicDescription, softwareVolume: Bool) -> HopWidth {
+        let code = quantap_hop_width_physical(
+            asbd.mFormatFlags & kAudioFormatFlagIsFloat != 0 ? 1 : 0,
+            asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved != 0 ? 1 : 0,
+            Int32(asbd.mChannelsPerFrame), Int32(asbd.mBytesPerFrame),
+            Int32(asbd.mBitsPerChannel), softwareVolume ? 1 : 0
+        )
+        if code >= 0 { return fromNative(code) ?? .unknown }
+        let device = HALDeviceVolume.integerPCMBitDepth(asbd)
+            ?? DACIntegerFill.layout(from: asbd).map(\.bits)
+            ?? 0
+        guard device >= 16 else { return .unknown }
+        return USBPhysicalMatrix.deviceHop(device)
     }
 }
 
@@ -193,7 +202,56 @@ struct DeadlineTransportSnapshot: Equatable {
     var containerBytes: Int32
 }
 
+extension LocalDACClock {
+    private static func roundHz(_ rate: Double) -> Int {
+        Int(rate + (rate >= 0 ? 0.5 : -0.5))
+    }
+
+    private static func offRate(_ a: Double, _ b: Double) -> Bool {
+        a >= 1 && b >= 1 && !rateMatches(a, b)
+    }
+
+    static func dacFormatText(_ a: AudioStreamBasicDescription?) -> String {
+        guard let a, a.mSampleRate > 0 else { return "-" }
+        let encoding = (a.mFormatFlags & kAudioFormatFlagIsFloat != 0) ? "float" : "int"
+        return "\(roundHz(a.mSampleRate))/\(a.mBitsPerChannel)b/\(a.mBytesPerFrame)B/\(a.mChannelsPerFrame)ch/\(encoding)"
+    }
+
+    static func dacFormatMismatches(
+        nominal: Double?,
+        physical: AudioStreamBasicDescription?,
+        client: AudioStreamBasicDescription?,
+        xport: DeadlineTransportSnapshot?,
+        ring: StreamFormat?,
+        ringFormat: StreamFormat
+    ) -> [String] {
+        guard let xport else { return ["xport"] }
+        var out: [String] = []
+        let xr = xport.sampleRate
+        if let nominal, offRate(nominal, xr) { out.append("nominalR") }
+        if let physical, offRate(physical.mSampleRate, xr) { out.append("physR") }
+        if let client, client.mSampleRate > 0 {
+            if offRate(client.mSampleRate, xr) { out.append("clientR") }
+            let clientIsFloat = (client.mFormatFlags & kAudioFormatFlagIsFloat) != 0
+            if clientIsFloat != (xport.clientIsFloat != 0) { out.append("clientFloat") }
+            let ch = client.mChannelsPerFrame
+            let clientBytesPerSample = ch > 0 ? Int32(client.mBytesPerFrame / ch) : 0
+            if clientBytesPerSample > 0, clientBytesPerSample != xport.containerBytes {
+                out.append("clientBps")
+            }
+        }
+        if let ring {
+            if offRate(ring.sampleRate, xr) { out.append("ringR") }
+            if Int32(ring.bytesPerFrame) != xport.bytesPerFrame { out.append("ringBpf") }
+        }
+        if offRate(ringFormat.sampleRate, xr) { out.append("ringFmtR") }
+        if Int32(ringFormat.bytesPerFrame) != xport.bytesPerFrame { out.append("ringFmtBpf") }
+        return out
+    }
+}
+
 typealias DACDeviceGrid = QuantapDACDeviceGrid
+typealias HPTPDFDither = QuantapHPTPDFDither
 
 extension QuantapDACDeviceGrid {
     static func == (lhs: QuantapDACDeviceGrid, rhs: QuantapDACDeviceGrid) -> Bool {
@@ -217,5 +275,57 @@ extension QuantapDACDeviceGrid {
         var shift: Int32 = 0
         quantap_dac_device_grid(Int32(layout.containerBytes), Int32(layout.bits), layout.alignedHigh ? 1 : 0, &bits, &shift)
         return DACDeviceGrid(bits: Int(bits), placementShift: Int(shift))
+    }
+}
+
+extension QuantapHPTPDFDither: @retroactive Equatable {
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.state == rhs.state && lhs.prevL == rhs.prevL && lhs.prevR == rhs.prevR
+    }
+
+    init(seed: UInt32 = 0x5EED_A11D) {
+        self.init()
+        state = seed
+        prevL = 0
+        prevR = 0
+    }
+
+    mutating func withLiveDitherState<R>(
+        _ body: (
+            UnsafeMutablePointer<UInt32>,
+            UnsafeMutablePointer<Double>,
+            UnsafeMutablePointer<Double>
+        ) throws -> R
+    ) rethrows -> R {
+        try withUnsafeMutablePointer(to: &state) { s in
+            try withUnsafeMutablePointer(to: &prevL) { l in
+                try withUnsafeMutablePointer(to: &prevR) { r in
+                    try body(s, l, r)
+                }
+            }
+        }
+    }
+
+    mutating func gridWord(_ x: Double, block: Int32, pipeBytes: Int32, channel: Int32) -> Int32 {
+        quantap_grid_word(x, block, pipeBytes, &state, &prevL, &prevR, channel)
+    }
+
+    mutating func fillIntegerSlice(
+        abl: UnsafeMutablePointer<AudioBufferList>,
+        packed: UnsafePointer<UInt8>,
+        frames: Int32,
+        gotFrames: Int32,
+        pipeBytesPerSample: Int32,
+        containerBytes: Int32,
+        bits: Int32,
+        alignedHigh: Int32,
+        gain: Float,
+        gainEnd: Float
+    ) -> QuantapDACFillPeaks {
+        quantap_dac_fill_integer(
+            abl, packed, frames, gotFrames, pipeBytesPerSample,
+            containerBytes, bits, alignedHigh, gain, gainEnd,
+            &state, &prevL, &prevR
+        )
     }
 }

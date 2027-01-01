@@ -1,4 +1,5 @@
 #include "NativeTestAssert.hpp"
+#include "NativeTestFileHelpers.hpp"
 
 #include "File/AudioDecoder.hpp"
 #include "File/DSDDecimator.hpp"
@@ -14,29 +15,7 @@ using namespace quantap::file;
 
 constexpr double kPi = 3.14159265358979323846;
 
-std::vector<uint8_t> generateSDM2Sine(uint32_t dsdRate, double freqHz, double amp, size_t numBytes) {
-    std::vector<uint8_t> out(numBytes, 0);
-    double int1 = 0.0;
-    double int2 = 0.0;
-    double prev = -1.0;
-    size_t sampleIdx = 0;
-    for (size_t b = 0; b < numBytes; ++b) {
-        uint8_t byte = 0;
-        for (uint32_t bit = 0; bit < 8u; ++bit) {
-            const double t = static_cast<double>(sampleIdx++) / static_cast<double>(dsdRate);
-            const double x = amp * std::sin(2.0 * kPi * freqHz * t);
-            int1 += 0.5 * (x - prev);
-            int2 += 0.5 * (int1 - prev);
-            const bool one = int2 >= 0.0;
-            prev = one ? 1.0 : -1.0;
-            if (one) {
-                byte |= static_cast<uint8_t>(1u << (7u - bit));
-            }
-        }
-        out[b] = byte;
-    }
-    return out;
-}
+using quantap::native_test::generateSDM2Sine;
 
 void testBesselI0AndUnityDCGain() {
     QUANTAP_NATIVE_EXPECT(std::abs(besselI0(0.0) - 1.0) < 1e-15);

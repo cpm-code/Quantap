@@ -38,6 +38,14 @@ extension LocalLibraryController {
                 setCurrentCoverData(queue[nextIdx].metadata?.coverData)
                 updateNowPlayingChrome(for: queue[nextIdx])
                 loadCoverArtAsync(for: nextIdx, path: queue[nextIdx].url.path)
+                // C++ already promoted this track's pre-gain at the boundary.
+                // Update the stored gain only. syncReplayGain would push the tone now
+                // and drop a boundary change that has not reached the DSP yet.
+                session?.adoptPromotedReplayGain(
+                    tags: queue[nextIdx].metadata?.replayGain,
+                    adjacentSameAlbum: isTrackInAlbumSequence(at: nextIdx),
+                    isDecimatedDSD: queue[nextIdx].info?.isDSD == true && !isDoPActive
+                )
                 syncPreArmedNext()
                 persistQueueState()
             }

@@ -72,7 +72,7 @@ extension StreamSession {
         let pipe = Self.dspOffAdoptedPipe(analyser.pipeFormat(for: music), mixHz: mix, bits: bits)
         format = pipe
         lan.setDLNAFormat(pipe)
-        inputFormat = music
+        inputFormat = musicSourceDisplayFormat(music)
     }
 
     static func dspOffAdoptedPipe(_ pipe: StreamFormat, mixHz: Double, bits: Int) -> StreamFormat {
@@ -154,6 +154,7 @@ extension StreamSession {
         dsp.dspLimitCeiling = settings.limitCeiling
         if push {
             postSourceToSinkControlSettingsIfOwned()
+            volume.syncUnitVolumeDACBump()
         }
     }
 
@@ -189,6 +190,9 @@ extension StreamSession {
         dsp.dspCrossfeed = quantap_crossfeed_code_clamp(code)
         persistLocalDACEndpointPrefs(LocalDACEndpointRecord(crossfeedCode: Int(dsp.dspCrossfeed)))
         applyCrossfeedCodeLive(dsp.dspCrossfeed)
+        if dsp.dspCrossfeed != 0, dsp.dspBinaural != 0 {
+            setDSPBinaural(0)
+        }
     }
 
     private func applyCrossfeedCodeLive(_ code: Int32) {
@@ -199,33 +203,74 @@ extension StreamSession {
         setDSPCrossfeed(DSPCrossfeedCode.make(preset: preset, bassCentre: bassCentre))
     }
 
-    func currentLoudnessCode(dspEnabledOverride: Bool? = nil, dopActiveOverride: Bool? = nil) -> UInt64 {
-        guard showsDAC else {
-            return quantap_loudness_code_make(0, 0.0, 0)
+    /// Live binaural / HRTF speaker virtualization writer (no graph rebuild), saved per output.
+    func setDSPBinaural(_ code: Int32) {
+        dsp.dspBinaural = quantap_binaural_code_clamp(code)
+        if !isPreview, usesLocalDACEndpointPrefs {
+            let uid = devices.monitorUID(for: devices.selectedMonitorID)
+            if !uid.isEmpty {
+                AppSettingsStore.defaults.set(Int(dsp.dspBinaural), forKey: "quantap.binauralCode.\(uid)")
+            }
         }
+        applyBinauralCodeLive(dsp.dspBinaural)
+        if dsp.dspBinaural != 0, dsp.dspCrossfeed != 0 {
+            setDSPCrossfeed(0)
+        }
+    }
+
+    private func applyBinauralCodeLive(_ code: Int32) {
+        quantap_source_to_sink_set_binaural(code)
+    }
+
+    func setDSPBinaural(preset: Int32, earlyReflections: Bool) {
+        setDSPBinaural(DSPBinauralCode.make(preset: preset, earlyReflections: earlyReflections))
+    }
+
+    func currentLoudnessCode(dspEnabledOverride: Bool? = nil, dopActiveOverride: Bool? = nil) -> UInt64 {
         let dspOn = dspEnabledOverride ?? dsp.isUpsamplingEnabled
         let dopActive = dopActiveOverride ?? localLibrary.isDoPActive
+        let ispBit: UInt64 = (dspOn && !dopActive && dsp.dspISPHeadroom) ? quantapLoudnessCodeISPHeadroomBit : 0
+        guard showsDAC else {
+            return quantap_loudness_code_make(0, 0.0, 0) | ispBit
+        }
         let currentDb = Double(volume.analogVolumeDecibels())
         let attenDb = max(0.0, dsp.dspLoudnessRefDb - currentDb)
         let strengthPct = Int32((dsp.dspLoudnessStrength * 100.0).rounded())
-        var code = quantap_loudness_code_make(dsp.dspLoudnessEnabled ? 1 : 0, attenDb, strengthPct)
+        var code = quantap_loudness_code_make(dsp.dspLoudnessEnabled ? 1 : 0, attenDb, strengthPct) | ispBit
         if dspOn, !dopActive, !usesHTTPOut {
             if !volume.hardwareExtras.hasStereoPan, volume.outputBalance != 0 {
-                let balEncoded = UInt64(min(max(volume.outputBalance, -50), 50) + 128) & 0x1FF
-                code |= (balEncoded << 20)
+                let balEncoded = UInt64(min(max(volume.outputBalance, -50), 50) + 128) & quantapLoudnessCodeBalanceMask
+                code |= (balEncoded << quantapLoudnessCodeBalanceShift)
             }
             if !volume.usesHardwareVolume {
                 let gain = Double(volume.localDACHoldGain)
                 if volume.outputMuted || !(gain > 0.0) {
-                    code |= (UInt64(1) << 32)
+                    code |= (UInt64(1) << quantapLoudnessCodeSoftGainShift)
                 } else {
                     let gainAttenDb = max(0.0, -20.0 * log10(min(gain, 1.0)))
                     let gainEncoded = UInt64(max(2, min(65_535, 65_535 - Int((gainAttenDb * 500.0).rounded()))))
-                    code |= (gainEncoded << 32)
+                    code |= (gainEncoded << quantapLoudnessCodeSoftGainShift)
                 }
             }
         }
         return code
+    }
+
+    func setDSPISPHeadroom(_ enabled: Bool) {
+        guard dsp.dspISPHeadroom != enabled else {
+            applyLoudnessCodeLive(force: true)
+            return
+        }
+        dsp.dspISPHeadroom = enabled
+        if !isPreview {
+            AppSettingsStore.defaults.set(enabled, forKey: StreamSession.dspISPHeadroomKey)
+        }
+        applyLoudnessCodeLive(force: true)
+        volume.applyOutputVolume(allowClientRestart: false, alignHoldDelay: true)
+        if dspAB.abArmed {
+            postSourceToSinkControlSettingsIfOwned()
+        }
+        log(.format, enabled ? "DSP ISP headroom: −3 dB pre-upsample" : "DSP ISP headroom: off")
     }
 
     func setDSPLoudness(enabled: Bool? = nil, refDb: Double? = nil, strength: Double? = nil) {
@@ -314,7 +359,7 @@ extension StreamSession {
         guard playbackEngine.usesHostPackedPipe else { return }
         let showsWaiting = dspRememberedChainShowsWaiting()
         let music = analyser.tapClockFormat()
-        inputFormat = music
+        inputFormat = musicSourceDisplayFormat(music)
         computeAndApplyDSPMultiplier(for: music, reconfigure: false)
         let core = analyser.pipeFormat(for: music)
         format = core
@@ -333,7 +378,7 @@ extension StreamSession {
             bitDepth: Int(result.chainMusicBits),
             channels: Int(result.chainMusicChannels)
         )
-        inputFormat = music
+        inputFormat = musicSourceDisplayFormat(music)
         let core = analyser.pipeFormat(for: music)
         format = core
         lan.setDLNAFormat(core)

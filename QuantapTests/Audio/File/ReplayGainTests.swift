@@ -3,7 +3,7 @@ import Foundation
 import Synchronization
 import Testing
 
-@Suite("ReplayGain")
+@Suite("ReplayGain", .serialized)
 struct ReplayGainTests {
     @Test func effectiveGainOffAndMissingTagsReturnNil() {
         let tags = ReplayGainTags(trackGainDb: -6.5, albumGainDb: -4.2, trackPeak: 0.98, albumPeak: 1.0)
@@ -128,7 +128,7 @@ struct ReplayGainTests {
     }
 
     @Test @MainActor
-    func compareToneIntentTracksReplayGainChanges() {
+    func compareToneIntentTracksReplayGainWithoutSpuriousRebuilds() {
         let session = StreamSession(liveRuntimeWithoutHAL: true)
         session.playbackEngine.switchSource(to: .localFiles)
         session.dsp.setIsUpsamplingEnabled(true)
@@ -140,13 +140,71 @@ struct ReplayGainTests {
         let firstIntent = session.dspAB.lastStagedCompareIntent
         let firstGen = session.dspAB.abCompareToneGen
         #expect(firstIntent?.replayGainDb == -3.0)
+        #expect(firstGen >= 1)
+
+        var liveBefore = QuantapSourceToSinkLiveRun()
+        session.dspAB.stageSourceToSinkControlAB(&liveBefore)
 
         session.dsp.setActiveReplayGainDb(-6.0)
         session.reconcileCompareTone(rate: 48_000)
         let secondIntent = session.dspAB.lastStagedCompareIntent
         #expect(secondIntent != firstIntent)
         #expect(secondIntent?.replayGainDb == -6.0)
-        #expect(session.dspAB.abCompareToneGen == firstGen &+ 1)
+        #expect(session.dspAB.abCompareToneGen == firstGen)
+
+        var liveAfter = QuantapSourceToSinkLiveRun()
+        session.dspAB.stageSourceToSinkControlAB(&liveAfter)
+        #expect(liveAfter.abKind == liveBefore.abKind)
+        #expect(liveAfter.abToneBypass == liveBefore.abToneBypass)
+        #expect(liveAfter.compareToneGen == liveBefore.compareToneGen)
+
+        // Transitioning -6.0 dB -> nil -> -4.0 dB on .bypass also avoids bumping abCompareToneGen.
+        session.dsp.setActiveReplayGainDb(nil)
+        session.reconcileCompareTone(rate: 48_000)
+        #expect(session.dspAB.lastStagedCompareIntent?.replayGainDb == nil)
+        #expect(session.dspAB.abCompareToneGen == firstGen)
+
+        session.dsp.setActiveReplayGainDb(-4.0)
+        session.reconcileCompareTone(rate: 48_000)
+        #expect(session.dspAB.lastStagedCompareIntent?.replayGainDb == -4.0)
+        #expect(session.dspAB.abCompareToneGen == firstGen)
+
+        // Switching to a compare preset bumps gen once; subsequent RG changes on .preset do not rebuild.
+        let presetA = DSPToneUserConfig(
+            id: UUID(),
+            name: "Preset A",
+            curve: DSPToneCurve(on: true, trimDb: -1.0, bands: [], graphicNodes: [], convolution: nil)
+        )
+        let presetB = DSPToneUserConfig(
+            id: UUID(),
+            name: "Preset B",
+            curve: DSPToneCurve(on: true, trimDb: -2.5, bands: [], graphicNodes: [], convolution: nil)
+        )
+        session.dsp.dspToneUserConfigs = [presetA, presetB]
+        session.dspAB.dspABPEQSlot = .preset
+        session.dspAB.dspABPEQPresetID = presetA.id
+        session.reconcileCompareTone(rate: 48_000)
+        let presetGen = session.dspAB.abCompareToneGen
+        #expect(presetGen == firstGen &+ 1)
+
+        session.dsp.setActiveReplayGainDb(nil)
+        session.reconcileCompareTone(rate: 48_000)
+        #expect(session.dspAB.lastStagedCompareIntent?.replayGainDb == nil)
+        #expect(session.dspAB.abCompareToneGen == presetGen)
+
+        session.dsp.setActiveReplayGainDb(-4.5)
+        session.reconcileCompareTone(rate: 48_000)
+        #expect(session.dspAB.lastStagedCompareIntent?.replayGainDb == -4.5)
+        #expect(session.dspAB.abCompareToneGen == presetGen)
+
+        // Changing compare preset or editing its curve must still bump gen and rebuild lane B.
+        session.dspAB.dspABPEQPresetID = presetB.id
+        session.reconcileCompareTone(rate: 48_000)
+        #expect(session.dspAB.abCompareToneGen == presetGen &+ 1)
+
+        session.dsp.dspToneUserConfigs[1].curve.trimDb = -3.5
+        session.reconcileCompareTone(rate: 48_000)
+        #expect(session.dspAB.abCompareToneGen == presetGen &+ 2)
     }
 
     @Test @MainActor
@@ -490,5 +548,158 @@ struct ReplayGainTests {
         #expect(lib.currentIndex == 0)
         #expect(state.withLock(\.setNextPaths) == ["/loop.flac", "/loop.flac"])
         #expect(try abs(#require(lib.preArmedNext?.preGainDb) - -6.0) < 1e-6)
+    }
+
+    @Test @MainActor
+    func adoptPromotedReplayGainUpdatesStoredGainAndRespectsEligibility() throws {
+        let defaults = AppSettingsStore.defaults
+        let savedGain = defaults.object(forKey: StreamSession.dsdPCMGainKey)
+        let savedMode = defaults.object(forKey: StreamSession.replayGainModeKey)
+        let savedSource = defaults.object(forKey: StreamSession.inputSourceKey)
+        defer {
+            for (key, value) in [
+                (StreamSession.dsdPCMGainKey, savedGain),
+                (StreamSession.replayGainModeKey, savedMode),
+                (StreamSession.inputSourceKey, savedSource),
+            ] {
+                if let value {
+                    defaults.set(value, forKey: key)
+                } else {
+                    defaults.removeObject(forKey: key)
+                }
+            }
+        }
+
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        session.playbackEngine.switchSource(to: .localFiles)
+        session.dsp.setIsUpsamplingEnabled(true)
+        session.setReplayGainMode(.auto)
+        session.setDSDPCMGain(.db6)
+
+        let tags = ReplayGainTags(trackGainDb: -6.5, albumGainDb: -3.5, trackPeak: 0.9, albumPeak: 0.9)
+        session.adoptPromotedReplayGain(tags: tags, adjacentSameAlbum: true, isDecimatedDSD: false)
+        #expect(try abs(#require(session.dsp.activeReplayGainDb) - -3.5) < 1e-9)
+        #expect(session.dsp.activeDSDDSPBoostDb == 0)
+        #expect(try abs(#require(session.activeTrackPreGainDb) - -3.5) < 1e-9)
+
+        session.adoptPromotedReplayGain(tags: tags, adjacentSameAlbum: false, isDecimatedDSD: true)
+        #expect(try abs(#require(session.dsp.activeReplayGainDb) - -6.5) < 1e-9)
+        #expect(session.dsp.activeDSDDSPBoostDb == 6)
+        #expect(try abs(#require(session.activeTrackPreGainDb) - -0.5) < 1e-9)
+
+        session.adoptPromotedReplayGain(tags: nil, adjacentSameAlbum: false, isDecimatedDSD: false)
+        #expect(session.dsp.activeReplayGainDb == nil)
+        #expect(session.dsp.activeDSDDSPBoostDb == 0)
+        #expect(session.activeTrackPreGainDb == nil)
+
+        session.dsp.setIsUpsamplingEnabled(false)
+        session.adoptPromotedReplayGain(tags: tags, adjacentSameAlbum: true, isDecimatedDSD: true)
+        #expect(session.dsp.activeReplayGainDb == nil)
+        #expect(session.dsp.activeDSDDSPBoostDb == 0)
+
+        session.dsp.setIsUpsamplingEnabled(true)
+        session.playbackEngine.switchSource(to: .appleMusic)
+        session.adoptPromotedReplayGain(tags: tags, adjacentSameAlbum: true, isDecimatedDSD: true)
+        #expect(session.dsp.activeReplayGainDb == nil)
+        #expect(session.dsp.activeDSDDSPBoostDb == 0)
+    }
+
+    @Test @MainActor
+    func gaplessTransitionAdoptsPromotedReplayGainAndReArmsFollowingTrack() async throws {
+        let defaults = AppSettingsStore.defaults
+        let savedMode = defaults.object(forKey: StreamSession.replayGainModeKey)
+        let savedSource = defaults.object(forKey: StreamSession.inputSourceKey)
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        let prevNudge = SessionExecutionControl.active.onMainNudge
+        defer {
+            session.displayTimer?.invalidate()
+            session.displayTimer = nil
+            SessionExecutionControl.active.onMainNudge = prevNudge
+            for (key, value) in [
+                (StreamSession.replayGainModeKey, savedMode),
+                (StreamSession.inputSourceKey, savedSource),
+            ] {
+                if let value {
+                    defaults.set(value, forKey: key)
+                } else {
+                    defaults.removeObject(forKey: key)
+                }
+            }
+        }
+        session.analyser.startDisplayTimer()
+        session.displayTimer?.invalidate()
+        session.displayTimer = nil
+
+        session.playbackEngine.switchSource(to: .localFiles)
+        session.dsp.setIsUpsamplingEnabled(true)
+        session.setReplayGainMode(.track)
+        let lib = session.localLibrary
+        lib.persistsQueueState = false
+        lib.repeatMode = .off
+
+        let state = Mutex<(status: LocalFilePlaybackStatus, setNextPaths: [String?])>((
+            LocalFilePlaybackStatus(
+                active: true, paused: false, formatSwitchPending: false, reachedEOF: false,
+                sampleRate: 44_100, currentFrame: 100, totalFrames: 44_100 * 10, transitionGen: 1
+            ),
+            []
+        ))
+        lib.fileBridge = FilePlaybackControlBridge(
+            start: { _, _, _, _, _, _, _, _, _, _, _, _ in true },
+            stop: {},
+            setPaused: { _ in },
+            seek: { _ in true },
+            reconfigure: { _, _, _, _, _ in true },
+            advanceFormatSwitch: { _, _, _ in true },
+            setNext: { path, _, _, _ in
+                state.withLock { $0.setNextPaths.append(path) }
+                return true
+            },
+            status: { state.withLock(\.status) }
+        )
+
+        func makeTrack(_ name: String, trackNum: Int, gainDb: Double) -> LocalQueueItem {
+            let rg = ReplayGainTags(trackGainDb: gainDb, albumGainDb: gainDb, trackPeak: 0.8, albumPeak: 0.8)
+            let meta = LocalAudioTrackMetadata(
+                title: name, artist: "Artist", album: "Album", albumArtist: "Artist",
+                year: "2025", genre: "", trackNumber: trackNum, trackTotal: 3, discNumber: 1,
+                coverData: nil, coverMime: "", replayGain: rg
+            )
+            let info = LocalAudioFileInfo(
+                sampleRate: 44_100, bitsPerSample: 16, channels: 2,
+                totalFrames: 44_100 * 10, codec: "FLAC"
+            )
+            return LocalQueueItem(url: URL(fileURLWithPath: "/\(name).flac"), info: info, metadata: meta)
+        }
+
+        lib.queue = [
+            makeTrack("trackA", trackNum: 1, gainDb: -7.0),
+            makeTrack("trackB", trackNum: 2, gainDb: -2.5),
+            makeTrack("trackC", trackNum: 3, gainDb: -4.0),
+        ]
+        lib.currentIndex = 0
+        lib.setLastObservedTransitionGen(1)
+        let activeCfg = lib.currentPlaybackConfig(forSampleRate: 44_100, codec: "FLAC")
+        lib.setPlaybackActive(playing: true, paused: false, config: activeCfg)
+        session.syncReplayGainForActiveTrack()
+        lib.syncPreArmedNext()
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(try abs(#require(session.dsp.activeReplayGainDb) - -7.0) < 1e-6)
+        #expect(state.withLock(\.setNextPaths) == ["/trackB.flac"])
+        #expect(try abs(#require(lib.preArmedNext?.preGainDb) - -2.5) < 1e-6)
+
+        state.withLock {
+            $0.status = LocalFilePlaybackStatus(
+                active: true, paused: false, formatSwitchPending: false, reachedEOF: false,
+                sampleRate: 44_100, currentFrame: 8, totalFrames: 44_100 * 10, transitionGen: 2
+            )
+        }
+        SessionExecutionControl.active.onMainNudge?()
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(lib.currentIndex == 1)
+        #expect(try abs(#require(session.dsp.activeReplayGainDb) - -2.5) < 1e-6)
+        #expect(try abs(#require(session.activeTrackPreGainDb) - -2.5) < 1e-6)
+        #expect(state.withLock(\.setNextPaths) == ["/trackB.flac", "/trackC.flac"])
+        #expect(try abs(#require(lib.preArmedNext?.preGainDb) - -4.0) < 1e-6)
     }
 }

@@ -116,6 +116,32 @@ extension StreamSession {
         localLibrary.reconfigureActivePlaybackIfNeeded()
     }
 
+    /// Records the gain C++ already applied at a gapless boundary, without pushing the tone.
+    func adoptPromotedReplayGain(
+        tags: ReplayGainTags?,
+        adjacentSameAlbum: Bool,
+        isDecimatedDSD: Bool
+    ) {
+        let next: Double? = if dsp.isUpsamplingEnabled, playbackEngine.supportsReplayGain {
+            ReplayGainMath.effectiveGainDb(
+                mode: dsp.replayGainMode,
+                preventClipping: dsp.replayGainPreventClipping,
+                shuffleEnabled: localLibrary.shuffleEnabled,
+                adjacentSameAlbum: adjacentSameAlbum,
+                tags: tags
+            )
+        } else {
+            nil
+        }
+        let nextDSDBoost: Double = if dsp.isUpsamplingEnabled, playbackEngine.supportsReplayGain, isDecimatedDSD {
+            Double(dsp.dsdPCMGain.rawValue)
+        } else {
+            0
+        }
+        dsp.setActiveReplayGainDb(next)
+        dsp.setActiveDSDDSPBoostDb(nextDSDBoost)
+    }
+
     func syncReplayGainForActiveTrack() {
         syncReplayGain(
             tags: localLibrary.currentTrack?.metadata?.replayGain,

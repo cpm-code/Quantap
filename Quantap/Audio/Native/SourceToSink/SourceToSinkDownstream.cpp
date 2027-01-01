@@ -103,8 +103,10 @@ bool halConfigureDownstream(Slot* slot, const DownstreamConfigRequest& req) {
     }
     const int usesLocalDAC = quantap_http_idle_rearm_uses_local_dac_now();
     const uint32_t effectiveOut = req.outputDevice != 0 ? req.outputDevice : (slot->hal.output != 0 ? slot->hal.output : slot->settings.outputDevice);
-    if (usesLocalDAC != 0 && effectiveOut == 0) {
-        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "downstream fail: no Local DAC device (out=0)");
+    const uint32_t mixDevice = slot->hal.mixDevice != 0 ? slot->hal.mixDevice : slot->settings.loopbackDevice;
+    if (quantap_sourcesink_local_dac_waiting_for_device(usesLocalDAC, effectiveOut, mixDevice) != 0) {
+        quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
+                                "downstream fail: no Local DAC device (out=%u)", (unsigned)effectiveOut);
         return false;
     }
 

@@ -175,6 +175,18 @@ enum ProfileSettingsRegistry {
                 String(format: "%.2f dBTP", value.doubleValue ?? DSPLimitCeiling.default.db)
             }
         ),
+        ProfileSettingDescriptor(
+            id: "dsp.output.ispHeadroom",
+            area: .dsp,
+            subArea: loc("Output"),
+            label: loc("ISP Headroom (−3 dB)"),
+            capture: { .bool($0.dsp.dspISPHeadroom) },
+            apply: { session, value in
+                guard let on = value.boolValue else { return }
+                session.setDSPISPHeadroom(on)
+            },
+            format: { _, value in (value.boolValue ?? false) ? loc("−3 dB") : loc("Off") }
+        ),
         // DSP → Equal-Loudness
         ProfileSettingDescriptor(
             id: "dsp.loudness.refDb",
@@ -220,6 +232,57 @@ enum ProfileSettingsRegistry {
                 session.setToneLinearPhase(on)
             },
             format: { _, value in (value.boolValue ?? false) ? loc("Linear") : loc("Min") }
+        ),
+        ProfileSettingDescriptor(
+            id: "dsp.peq.tiltDb",
+            area: .dsp,
+            subArea: "PEQ",
+            label: loc("Tilt"),
+            tolerance: 0.05,
+            capture: { .double($0.dsp.dspTone.tiltDb) },
+            apply: { session, value in
+                guard let db = value.doubleValue else { return }
+                session.setToneTilt(db)
+            },
+            format: { _, value in DSPToneCurve.trimCaption(value.doubleValue ?? 0) }
+        ),
+        ProfileSettingDescriptor(
+            id: "dsp.peq.bassDb",
+            area: .dsp,
+            subArea: "PEQ",
+            label: loc("Bass"),
+            tolerance: 0.05,
+            capture: { .double($0.dsp.dspTone.bassDb) },
+            apply: { session, value in
+                guard let db = value.doubleValue else { return }
+                session.setToneBass(db)
+            },
+            format: { _, value in DSPToneCurve.trimCaption(value.doubleValue ?? 0) }
+        ),
+        ProfileSettingDescriptor(
+            id: "dsp.peq.trebleDb",
+            area: .dsp,
+            subArea: "PEQ",
+            label: loc("Treble"),
+            tolerance: 0.05,
+            capture: { .double($0.dsp.dspTone.trebleDb) },
+            apply: { session, value in
+                guard let db = value.doubleValue else { return }
+                session.setToneTreble(db)
+            },
+            format: { _, value in DSPToneCurve.trimCaption(value.doubleValue ?? 0) }
+        ),
+        ProfileSettingDescriptor(
+            id: "dsp.binaural.code",
+            area: .dsp,
+            subArea: loc("Crossfeed"),
+            label: loc("HRTF Virtual Speakers"),
+            capture: { .int(Int($0.dsp.dspBinaural)) },
+            apply: { session, value in
+                guard let code = value.intValue else { return }
+                session.setDSPBinaural(Int32(code))
+            },
+            format: { _, value in binauralLabel(Int32(value.intValue ?? 0)) }
         ),
         // Library → ReplayGain
         ProfileSettingDescriptor(
@@ -676,5 +739,14 @@ enum ProfileSettingsRegistry {
             return loc("\(base) + Bass centre")
         }
         return base
+    }
+
+    private static func binauralLabel(_ code: Int32) -> String {
+        let preset = DSPBinauralCode.preset(code)
+        let base = DSPBinauralCode.presets.first(where: { $0.code == preset })?.label ?? loc("Off")
+        if preset != 0, DSPBinauralCode.earlyReflections(code) {
+            return loc("HRTF \(base) · Room")
+        }
+        return preset != 0 ? loc("HRTF \(base)") : base
     }
 }

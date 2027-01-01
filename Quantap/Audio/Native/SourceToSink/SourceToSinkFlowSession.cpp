@@ -153,6 +153,7 @@ void onSessionSettings(Slot* slot, const QuantapControlSessionPayload& payload) 
     const bool steady = ls.job == Job::kMonitor || ls.job == Job::kArmed;
     const int remoteMixDump = quantap_http_idle_rearm_remote_renderer_now() != 0 &&
                               slot->hal.mixDevice != 0 && payload.outputDevice == slot->hal.mixDevice;
+    const uint32_t mixDevice = slot->hal.mixDevice != 0 ? slot->hal.mixDevice : payload.loopbackDevice;
     const bool needOpenLocalDAC =
         slot->hal.unit == nullptr || slot->hal.deadline == nullptr;
     if (usesLocalDAC != 0 && ls.playing != 0 && steady && ls.pendingMonitor == 0 &&
@@ -169,7 +170,8 @@ void onSessionSettings(Slot* slot, const QuantapControlSessionPayload& payload) 
             (void)postStop(slot);
             return;
         }
-        if (needOpenLocalDAC) {
+        if (needOpenLocalDAC &&
+            quantap_sourcesink_local_dac_waiting_for_device(usesLocalDAC, payload.outputDevice, mixDevice) == 0) {
             quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC,
                                     "session-settings reopen Local DAC device=%u",
                                     (unsigned)payload.outputDevice);
@@ -191,12 +193,15 @@ void onSessionSettings(Slot* slot, const QuantapControlSessionPayload& payload) 
         ls.job != Job::kMonitor && ls.job != Job::kStart && ls.job != Job::kStop &&
         (slot->hal.tap == 0 || slot->hal.ioArmed == 0);
     if (!needMonitor && ls.pendingMonitor == 0) {
-        const int mayFeeder = quantap_source_to_sink_may_configure_dsp_feeder(
-            ls.playing, slot->facts.lockedHz);
+        // Hold off rebuilding DSP at 2x against no device / virtual mix while waiting for a real Local DAC.
+        const int holdForDAC = (payload.dspOn != 0 && halLocalDACWaitingForDevice(slot) != 0) ? 1 : 0;
+        const int mayFeeder = holdForDAC != 0
+                                  ? 0
+                                  : quantap_source_to_sink_may_configure_dsp_feeder(
+                                        ls.playing, slot->facts.lockedHz);
         const int needs = halDSPNeedsConfigure(slot);
-        const int rebuild =
-            mayFeeder != 0 && (multChanged != 0 || needs != 0) ? 1 : 0;
-        const int skipWhy = rebuild != 0 ? 0 : (mayFeeder == 0 ? 1 : (multChanged == 0 && needs == 0 ? 2 : 3));
+        const int rebuild = mayFeeder != 0 && needs != 0 ? 1 : 0;
+        const int skipWhy = rebuild != 0 ? 0 : (mayFeeder == 0 ? 1 : (needs == 0 ? 2 : 3));
         logSourceToSinkSettings(
             "session-settings", slot, payload.multiplier, appliedMultiplier(slot),
             multChanged, bitsChanged, rebuild, skipWhy, slot->dspKernelStaged, needs, mayFeeder);

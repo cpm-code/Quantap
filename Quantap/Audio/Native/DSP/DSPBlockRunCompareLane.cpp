@@ -80,6 +80,7 @@ void dspRunProcessCompare(
     QuantapDSPRun* run,
     QuantapDSPBlock* b,
     const RunScratch& scratch,
+    uint64_t blockStartByte,
     uint64_t cEpoch,
     uint32_t chromeMask,
     int frames,
@@ -123,6 +124,7 @@ void dspRunProcessCompare(
     quantap_dsp_block_set_solo(cmp, run->solo.load(std::memory_order_acquire));
     const int cmpXfeed = run->compareCrossfeed.load(std::memory_order_acquire);
     quantap_dsp_block_set_crossfeed(cmp, cmpXfeed >= 0 ? cmpXfeed : run->crossfeed.load(std::memory_order_acquire));
+    quantap_dsp_block_set_binaural(cmp, cmpXfeed >= 0 ? 0 : run->binaural.load(std::memory_order_acquire));
     quantap_dsp_block_set_loudness(cmp, run->loudness.load(std::memory_order_acquire));
     quantap_dsp_block_set_dither(cmp, run->dither.load(std::memory_order_acquire));
     const double rawGainB = run->compareGainB.load(std::memory_order_acquire);
@@ -131,10 +133,13 @@ void dspRunProcessCompare(
     st.postGainB = rawGainB > 1.0 ? 1.0 : rawGainB;
 
     float cL = 0, cR = 0;
+    cmp->ingressStartByte = blockStartByte;
+    cmp->hasIngressStartByte = true;
     quantap_dsp_block_process_words(
         cmp, scratch.words, nullptr, nullptr,
         run->compareBypass.load(std::memory_order_acquire),
         nullptr, &cL, &cR);
+    cmp->hasIngressStartByte = false;
     st.padAOut = run->comparePadA.load(std::memory_order_acquire);
     const int padBOut = run->comparePadB.load(std::memory_order_acquire);
     if (st.padAOut > 0 && b != nullptr) {
@@ -211,7 +216,11 @@ void dspRunPrepareHold(
                                  ? (quantap_crossfeed_code_preset(cmpXf) != 0)
                                  : (quantap_crossfeed_code_preset(b->xfeed.requested.load(std::memory_order_acquire)) != 0 ||
                                     quantap_crossfeed_is_active(&b->xfeed) != 0);
-    const bool canUseDryWords = (dryDue != 0) && wantDryTone && !loudnessActive && !xfeedActive;
+    const bool binauralActive = cmpXf >= 0
+                                    ? false
+                                    : (quantap_binaural_code_preset(b->binaural.requested.load(std::memory_order_acquire)) != 0 ||
+                                       quantap_binaural_is_active(&b->binaural) != 0);
+    const bool canUseDryWords = (dryDue != 0) && wantDryTone && !loudnessActive && !xfeedActive && !binauralActive;
     const float* const holdSrc = canUseDryWords ? scratch.dryHold : scratch.holdFloat;
     const uint8_t* holdPtr = nullptr;
 

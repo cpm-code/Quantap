@@ -50,7 +50,8 @@ void testPEQCapPinsDecibels() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_peq_cap_pins_db(room, 0.05, -60.0f, 0.0f, 0.0f), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_peq_cap_pins_db(room, 6.0, -60.0f, 0.0f, 0.0f), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_peq_cap_pins_db(room, 40.0, -60.0f, 0.0f, -12.0f), 1);
-    QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_peq_cap_pins_db(onCap, 40.0, -60.0f, 0.0f, -12.0f), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_peq_cap_pins_db(onCap, 40.0, -60.0f, 0.0f, -12.0f), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_peq_cap_pins_db(1.0, 3.0, -60.0f, 0.0f, 0.0f), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_peq_cap_pins_db(nearCap, 0.5, -60.0f, 0.0f, -12.0f), 1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_peq_cap_pins_db(nearCap, 0.4, -60.0f, 0.0f, -12.0f), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_peq_cap_pins_db(nanSlider, 12.0, -60.0f, 0.0f, 0.0f), 0);
@@ -62,6 +63,7 @@ void testPEQCapPinsDecibels() {
         quantap_volume_peq_cap_pins_db(sixDown, 20.0, -60.0f, 0.0f, std::numeric_limits<float>::quiet_NaN()),
         1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_peq_cap_pins_db(room, 6.0, 0.0f, 0.0f, 0.0f), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_peq_cap_pins_db(0.0, 12.0, -30.0f, 0.0f, -18.0f), 0);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_peq_cap_mark_percent(0.0, -60.0f, 0.0f, 0.0f, 100), -1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_peq_cap_mark_percent(0.05, -60.0f, 0.0f, 0.0f, 100), -1);
     QUANTAP_NATIVE_EXPECT_EQ(quantap_volume_peq_cap_mark_percent(0.2, -60.0f, 0.0f, 0.0f, 100), -1);

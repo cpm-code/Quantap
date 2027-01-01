@@ -43,6 +43,7 @@ extension SessionOutputController {
             session.setIsStreaming(false)
             session.phase = .monitoring
             session.reclockPhase = .matching
+            session.music.clearConfirmedMusicBits()
             session.captureModel.status = "Preview idle — no HAL"
             return
         }

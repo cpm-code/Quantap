@@ -266,6 +266,27 @@ void testGaplessSameFormatAndFormatSwitch() {
     std::remove(pc.c_str());
 }
 
+void testFailedSetNextClearsPreviousNext() {
+    using namespace quantap::file;
+
+    const std::vector<int32_t> a = {10, 20, 30, 40};
+    const std::vector<int32_t> b = {50, 60, 70, 80};
+    const auto pa = writeVerbatimFlac("quantap_gap_fail_a.flac", 44100, 16, a);
+    const auto pb = writeVerbatimFlac("quantap_gap_fail_b.flac", 44100, 16, b);
+    const auto missing = (std::filesystem::temp_directory_path() / "quantap_gap_missing.flac").string();
+    std::remove(missing.c_str());
+
+    GaplessFileStream stream;
+    QUANTAP_NATIVE_EXPECT(stream.open(pa.c_str()));
+    QUANTAP_NATIVE_EXPECT(stream.setNext(pb.c_str()));
+    QUANTAP_NATIVE_EXPECT(stream.hasNext());
+    QUANTAP_NATIVE_EXPECT(!stream.setNext(missing.c_str()));
+    QUANTAP_NATIVE_EXPECT(!stream.hasNext());
+
+    std::remove(pa.c_str());
+    std::remove(pb.c_str());
+}
+
 void writeIEEE80(std::vector<uint8_t>& out, uint32_t rate) {
     uint32_t exp = 16383 + 31;
     uint32_t mant = rate;
@@ -755,6 +776,7 @@ QUANTAP_NATIVE_TEST_VOID(FileDecoderGaplessTests) {
     testRegistryAndCustomBackend();
     testFlacBitDepthsAndMetadata();
     testGaplessSameFormatAndFormatSwitch();
+    testFailedSetNextClearsPreviousNext();
     testWAVAIFFAndCrossCodecGapless();
     testHardenedDecodersRF64AndID3v2();
     testALACDecoderBitExactAndAACRejection();

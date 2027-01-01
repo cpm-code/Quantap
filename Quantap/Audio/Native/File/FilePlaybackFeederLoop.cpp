@@ -474,6 +474,12 @@ void FilePlaybackFeeder::runLoop() {
                     static_cast<double>(pR));
             }
             if (useIngress) {
+                if (res.gaplessTransition && target.onGaplessIngressBoundary &&
+                    !mReconfiguring.load(std::memory_order_acquire) &&
+                    mGeneration.load(std::memory_order_acquire) == loopGen) {
+                    const uint64_t boundaryByte = ring->totalWritten() + res.gaplessBoundaryOffset * 8u;
+                    target.onGaplessIngressBoundary(boundaryByte);
+                }
                 const auto* src = reinterpret_cast<const uint8_t*>(stereoBuf.data());
                 const size_t bpf = static_cast<size_t>(outBpf);
                 size_t written = 0;
@@ -546,6 +552,9 @@ void FilePlaybackFeeder::runLoop() {
 
         if (res.gaplessTransition) {
             if (res.framesRead == 0) {
+                if (useIngress && target.onGaplessIngressBoundary) {
+                    target.onGaplessIngressBoundary(ring->totalWritten());
+                }
                 writeSnapshot(&decodedInfo, decodedFrame, true);
             }
             quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDAC, "file-play gapless-transition");

@@ -439,4 +439,74 @@ struct OutputProfileManagementTests {
         await session.teardownBag.task(forKey: "handshakeCaps")?.value
         #expect(!session.dsp.isUpsamplingEnabled)
     }
+
+    @Test func ispHeadroomProfileSettingAndLoudnessBitRoundTrip() throws {
+        let defaults = AppSettingsStore.defaults
+        let saved = defaults.object(forKey: StreamSession.dspISPHeadroomKey)
+        let session = StreamSession(liveRuntimeWithoutHAL: true)
+        defer {
+            if let saved { defaults.set(saved, forKey: StreamSession.dspISPHeadroomKey) }
+            else { defaults.removeObject(forKey: StreamSession.dspISPHeadroomKey) }
+            session.localLibrary.stop()
+            session.http.stop()
+            quantap_source_to_sink_test_clear_slots()
+        }
+
+        let ispDesc = try #require(ProfileSettingsRegistry.extendedDescriptors.first(where: { $0.id == "dsp.output.ispHeadroom" }))
+        ispDesc.apply(session, .bool(true))
+        #expect(session.dsp.dspISPHeadroom)
+        #expect(defaults.object(forKey: StreamSession.dspISPHeadroomKey) as? Bool == true)
+        #expect(ispDesc.capture(session) == .bool(true))
+        #expect(ispDesc.format(session, .bool(true)) == "−3 dB")
+        #expect((session.currentLoudnessCode(dspEnabledOverride: true, dopActiveOverride: false) & quantapLoudnessCodeISPHeadroomBit) != 0)
+        #expect((session.currentLoudnessCode(dspEnabledOverride: false, dopActiveOverride: false) & quantapLoudnessCodeISPHeadroomBit) == 0)
+        #expect((session.currentLoudnessCode(dspEnabledOverride: true, dopActiveOverride: true) & quantapLoudnessCodeISPHeadroomBit) == 0)
+
+        ispDesc.apply(session, .bool(false))
+        #expect(!session.dsp.dspISPHeadroom)
+        #expect(defaults.object(forKey: StreamSession.dspISPHeadroomKey) as? Bool == false)
+        #expect(ispDesc.format(session, .bool(false)) == "Off")
+
+        defaults.set(true, forKey: StreamSession.dspISPHeadroomKey)
+        session.restoreDSP(applyBoundProfile: false)
+        #expect(session.dsp.dspISPHeadroom)
+        defaults.set(false, forKey: StreamSession.dspISPHeadroomKey)
+        session.restoreDSP(applyBoundProfile: false)
+        #expect(!session.dsp.dspISPHeadroom)
+
+        // Verify DAC volume reboost (+3 dB), slider cap mark, L=1/DoP bypass, and A/B Hold loudness match.
+        session.dsp.dspTone.on = false
+        session.dsp.dspISPHeadroom = true
+        session.setUpsamplingEnabled(true, persist: false)
+        session.dsp.setUpsampleMultiplier(16)
+        session.localLibrary.isDoPActive = false
+        session.volume.unitVolumeDACBumpEnabled = true
+        session.volume.outputVolume = 0.5
+        session.volume.outputVolumeSafetyPercent = 100
+        if case .bumped(let db) = session.volume.unitVolumeDACBumpDecision() {
+            #expect(abs(db - 3.0) < 1e-6)
+        } else {
+            Issue.record("Expected .bumped(3.0) when ISP headroom is active at L=16")
+        }
+        #expect(session.volume.volumePEQCapChrome.markPercent != nil)
+
+        session.dsp.setUpsampleMultiplier(1)
+        #expect(session.volume.unitVolumePEQLowersDb() == 0)
+        session.dsp.setUpsampleMultiplier(16)
+        session.localLibrary.isDoPActive = true
+        #expect(session.volume.unitVolumePEQLowersDb() == 0)
+        session.localLibrary.isDoPActive = false
+
+        session.dspAB.abArmed = true
+        session.dspAB.abCompareGainDb = 0.0
+        session.dspAB.dspABInterpSlot = .bypass
+        var liveHold = QuantapSourceToSinkLiveRun()
+        session.dspAB.stageSourceToSinkControlAB(&liveHold)
+        #expect(abs(liveHold.compareGainDb - -3.0) < 1e-6)
+
+        session.dspAB.dspABInterpSlot = .live
+        var liveFIR = QuantapSourceToSinkLiveRun()
+        session.dspAB.stageSourceToSinkControlAB(&liveFIR)
+        #expect(abs(liveFIR.compareGainDb) < 1e-6)
+    }
 }

@@ -611,4 +611,46 @@ extension DashboardStabilityTests {
                 && session.devices.selectedMonitorID == session.devices.selectedLoopbackID
         ), "\(topology.label)")
     }
+
+    @Test
+    @MainActor
+    func musicDisplayKeepsConfirmedDepthWhenPlayDepthIsHeldAt24() {
+        let session = StreamSession(preview: .idle)
+        let held = StreamFormat(sampleRate: 44_100, bitDepth: 24, channels: 2)
+        session.inputFormat = held
+        let confirmed = session.musicSourceDisplayFormat(held, confirmBits: 16)
+        #expect(confirmed.bitDepth == 16)
+        let unknown = session.musicSourceDisplayFormat(held, confirmBits: 0)
+        #expect(unknown.bitDepth == 16)
+        let later = session.musicSourceDisplayFormat(
+            StreamFormat(sampleRate: 44_100, bitDepth: 0, channels: 2),
+            confirmBits: 0
+        )
+        #expect(later.bitDepth == 16)
+    }
+
+    @Test
+    @MainActor
+    func musicConfirmedDepthClearsOnStopAndSourceSwitch() async {
+        let session = StreamSession(preview: .idle)
+        let held24 = StreamFormat(sampleRate: 44_100, bitDepth: 24, channels: 2)
+        session.inputFormat = held24
+        #expect(session.musicSourceDisplayFormat(held24, confirmBits: 16).bitDepth == 16)
+        #expect(session.music.lastConfirmedMusicBits == 16)
+
+        await session.output.stopStreaming()
+        #expect(session.music.lastConfirmedMusicBits == 0)
+        #expect(session.musicSourceDisplayFormat(held24, confirmBits: 0).bitDepth == 24)
+
+        #expect(session.musicSourceDisplayFormat(held24, confirmBits: 16).bitDepth == 16)
+        session.output.noteStreamingStopped()
+        #expect(session.music.lastConfirmedMusicBits == 0)
+
+        #expect(session.musicSourceDisplayFormat(held24, confirmBits: 16).bitDepth == 16)
+        session.playbackEngine.switchSource(to: .localFiles)
+        #expect(session.music.lastConfirmedMusicBits == 0)
+        session.playbackEngine.switchSource(to: .appleMusic)
+        #expect(session.music.lastConfirmedMusicBits == 0)
+        #expect(session.musicSourceDisplayFormat(held24, confirmBits: 0).bitDepth == 24)
+    }
 }

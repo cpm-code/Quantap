@@ -21,6 +21,7 @@ struct SettingsManagerListeningKeysTests {
             (StreamSession.always32BitPipeKey, "always32BitPipe"),
             (StreamSession.dspOutputBitsKey, "dspOutputBits"),
             (StreamSession.dspLimitCeilingDbKey, "dspLimitCeilingDb"),
+            (StreamSession.dspISPHeadroomKey, "dspISPHeadroom"),
             (StreamSession.dacPhysicalBitsKey, "dacPhysicalBits"),
             (StreamSession.httpStreamBodyKey, "httpStreamBody"),
             (StreamSession.httpWAVUnknownLengthKey, "httpWavUnknownLength"),

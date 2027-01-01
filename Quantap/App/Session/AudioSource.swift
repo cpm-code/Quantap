@@ -443,7 +443,11 @@ extension AudioSource {
             forSampleRate: sourceFormat?.sampleRate,
             codec: session.localLibrary.currentTrack?.info?.codec
         )
+        let prev = session.dsp.upsampleMultiplier
         session.dsp.setUpsampleMultiplier(Int(cfg.multiplier))
+        if (prev > 1) != (session.dsp.upsampleMultiplier > 1) {
+            session.volume.syncUnitVolumeDACBump()
+        }
         session.adoptDSPLastStage(multiplier: Int(cfg.multiplier))
         session.analyser.publishDSPDelayVisual()
         session.syncDSPABCompareAfterLiveChange()
@@ -479,7 +483,11 @@ extension AudioSource {
             forSampleRate: sourceFormat?.sampleRate,
             codec: session.localLibrary.currentTrack?.info?.codec
         )
+        let prev = session.dsp.upsampleMultiplier
         session.dsp.setUpsampleMultiplier(Int(cfg.multiplier))
+        if (prev > 1) != (session.dsp.upsampleMultiplier > 1) {
+            session.volume.syncUnitVolumeDACBump()
+        }
         session.adoptDSPLastStage(multiplier: Int(cfg.multiplier))
         if next.isUpsamplingEnabled {
             session.syncDSPABCompareAfterLiveChange()

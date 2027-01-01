@@ -109,4 +109,8 @@ inline void quantapSessionExecutionDisablePlayPathIngest(
     }
 }
 
+namespace quantap::control {
+void armPublishedPlayPathHTTPFeed();
+} // namespace quantap::control
+
 #endif /* __cplusplus */

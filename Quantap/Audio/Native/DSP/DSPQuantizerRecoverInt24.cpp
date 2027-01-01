@@ -245,6 +245,59 @@ inline void storeStereo4(int32x4_t vl, int32x4_t vr, uint8_t*& p) {
     }
 }
 
+template <bool Pack32, int ShiftLeft, typename Pack4Fn, typename Pack1Fn, typename RollbackFn, typename CommitFn>
+inline bool packStereoNeonDriver(
+    const double* left,
+    const double* right,
+    int frames,
+    uint8_t* p,
+    float* peakL,
+    float* peakR,
+    Pack4Fn&& pack4,
+    Pack1Fn&& pack1,
+    RollbackFn&& rollback,
+    CommitFn&& commit) {
+    const uint64x2_t vExpMask = vdupq_n_u64(0x7FF0000000000000ULL);
+    uint64x2_t vNonFinite = vdupq_n_u64(0);
+    float64x2_t vPeakL = vdupq_n_f64(0.0);
+    float64x2_t vPeakR = vdupq_n_f64(0.0);
+    int i = 0;
+    for (; i + 4 <= frames; i += 4) {
+        const float64x2_t sl0 = vld1q_f64(left + i);
+        const float64x2_t sl1 = vld1q_f64(left + i + 2);
+        const float64x2_t sr0 = vld1q_f64(right + i);
+        const float64x2_t sr1 = vld1q_f64(right + i + 2);
+        vPeakL = vmaxq_f64(vPeakL, vmaxq_f64(vabsq_f64(sl0), vabsq_f64(sl1)));
+        vPeakR = vmaxq_f64(vPeakR, vmaxq_f64(vabsq_f64(sr0), vabsq_f64(sr1)));
+        const uint64x2_t nf0 = vceqq_u64(vandq_u64(vreinterpretq_u64_f64(sl0), vExpMask), vExpMask);
+        const uint64x2_t nf1 = vceqq_u64(vandq_u64(vreinterpretq_u64_f64(sl1), vExpMask), vExpMask);
+        const uint64x2_t nf2 = vceqq_u64(vandq_u64(vreinterpretq_u64_f64(sr0), vExpMask), vExpMask);
+        const uint64x2_t nf3 = vceqq_u64(vandq_u64(vreinterpretq_u64_f64(sr1), vExpMask), vExpMask);
+        vNonFinite = vorrq_u64(vNonFinite, vorrq_u64(vorrq_u64(nf0, nf1), vorrq_u64(nf2, nf3)));
+        pack4(sl0, sl1, sr0, sr1, p);
+    }
+    for (; i < frames; ++i) {
+        const double sl = left[i];
+        const double sr = right[i];
+        if (!std::isfinite(sl) || !std::isfinite(sr)) {
+            vNonFinite = vdupq_n_u64(1);
+        } else {
+            vPeakL = vmaxq_f64(vPeakL, vdupq_n_f64(std::fabs(sl)));
+            vPeakR = vmaxq_f64(vPeakR, vdupq_n_f64(std::fabs(sr)));
+        }
+        const int32x2_t q = pack1(sl, sr);
+        packStereo1<Pack32, ShiftLeft>(vget_lane_s32(q, 0), vget_lane_s32(q, 1), p);
+    }
+    if ((vgetq_lane_u64(vNonFinite, 0) | vgetq_lane_u64(vNonFinite, 1)) != 0) {
+        rollback();
+        return false;
+    }
+    if (peakL) *peakL = static_cast<float>(std::max(vgetq_lane_f64(vPeakL, 0), vgetq_lane_f64(vPeakL, 1)));
+    if (peakR) *peakR = static_cast<float>(std::max(vgetq_lane_f64(vPeakR, 0), vgetq_lane_f64(vPeakR, 1)));
+    commit();
+    return true;
+}
+
 template <bool Pack32, int ShiftLeft, bool Shaped>
 inline bool packHPTPDF(
     QuantapDSPQuantizerState* state,
@@ -273,17 +326,11 @@ inline bool packHPTPDF(
     const float64x2_t vMax = vdupq_n_f64(maxv);
     const float64x2_t vErrMin = vdupq_n_f64(-kErrorClamp);
     const float64x2_t vErrMax = vdupq_n_f64(kErrorClamp);
-    const uint64x2_t vExpMask = vdupq_n_u64(0x7FF0000000000000ULL);
-    uint64x2_t vNonFinite = vdupq_n_u64(0);
-    float64x2_t vPeakL = vdupq_n_f64(0.0);
-    float64x2_t vPeakR = vdupq_n_f64(0.0);
     float64x2_t vPrev = {savedPrevL, savedPrevR};
     float64x2_t vErr = {savedErrL, savedErrR};
 
     auto stepSample = [&](double sL, double sR) -> int32x2_t {
-        const double rL = quantap::ditherUniform(rng);
-        const double rR = quantap::ditherUniform(rng);
-        const float64x2_t vRand = {rL, rR};
+        const float64x2_t vRand = quantap::ditherUniformPairNeon(rng);
         const float64x2_t vScaled = vmulq_f64(float64x2_t{sL, sR}, vScale);
         const float64x2_t vIdeal = Shaped ? vsubq_f64(vScaled, vErr) : vScaled;
         const float64x2_t vQ =
@@ -295,90 +342,58 @@ inline bool packHPTPDF(
         return vmovn_s64(vcvtq_s64_f64(vQ));
     };
 
-    int i = 0;
-    for (; i + 4 <= frames; i += 4) {
-        const float64x2_t sl0 = vld1q_f64(left + i);
-        const float64x2_t sl1 = vld1q_f64(left + i + 2);
-        const float64x2_t sr0 = vld1q_f64(right + i);
-        const float64x2_t sr1 = vld1q_f64(right + i + 2);
-        vPeakL = vmaxq_f64(vPeakL, vmaxq_f64(vabsq_f64(sl0), vabsq_f64(sl1)));
-        vPeakR = vmaxq_f64(vPeakR, vmaxq_f64(vabsq_f64(sr0), vabsq_f64(sr1)));
-        const uint64x2_t nf0 = vceqq_u64(vandq_u64(vreinterpretq_u64_f64(sl0), vExpMask), vExpMask);
-        const uint64x2_t nf1 = vceqq_u64(vandq_u64(vreinterpretq_u64_f64(sl1), vExpMask), vExpMask);
-        const uint64x2_t nf2 = vceqq_u64(vandq_u64(vreinterpretq_u64_f64(sr0), vExpMask), vExpMask);
-        const uint64x2_t nf3 = vceqq_u64(vandq_u64(vreinterpretq_u64_f64(sr1), vExpMask), vExpMask);
-        vNonFinite = vorrq_u64(vNonFinite, vorrq_u64(vorrq_u64(nf0, nf1), vorrq_u64(nf2, nf3)));
-
-        if constexpr (!Shaped) {
-            // Preserve exact L-then-R LCG draw sequence per frame using contiguous loads.
-            const double rl0 = quantap::ditherUniform(rng);
-            const double rr0 = quantap::ditherUniform(rng);
-            const double rl1 = quantap::ditherUniform(rng);
-            const double rr1 = quantap::ditherUniform(rng);
-            const double rl2 = quantap::ditherUniform(rng);
-            const double rr2 = quantap::ditherUniform(rng);
-            const double rl3 = quantap::ditherUniform(rng);
-            const double rr3 = quantap::ditherUniform(rng);
-            const float64x2_t rL0 = {rl0, rl1};
-            const float64x2_t rL1 = {rl2, rl3};
-            const float64x2_t rR0 = {rr0, rr1};
-            const float64x2_t rR1 = {rr2, rr3};
-            const float64x2_t prevL0 = {vgetq_lane_f64(vPrev, 0), rl0};
-            const float64x2_t prevR0 = {vgetq_lane_f64(vPrev, 1), rr0};
-            const float64x2_t prevL1 = {rl1, rl2};
-            const float64x2_t prevR1 = {rr1, rr2};
-            const float64x2_t ql0 = vminq_f64(vMax, vmaxq_f64(vMin, vrndaq_f64(vaddq_f64(vmulq_f64(sl0, vScale), vsubq_f64(rL0, prevL0)))));
-            const float64x2_t ql1 = vminq_f64(vMax, vmaxq_f64(vMin, vrndaq_f64(vaddq_f64(vmulq_f64(sl1, vScale), vsubq_f64(rL1, prevL1)))));
-            const float64x2_t qr0 = vminq_f64(vMax, vmaxq_f64(vMin, vrndaq_f64(vaddq_f64(vmulq_f64(sr0, vScale), vsubq_f64(rR0, prevR0)))));
-            const float64x2_t qr1 = vminq_f64(vMax, vmaxq_f64(vMin, vrndaq_f64(vaddq_f64(vmulq_f64(sr1, vScale), vsubq_f64(rR1, prevR1)))));
-            vPrev = {rl3, rr3};
-            const int32x4_t vl = vcombine_s32(vmovn_s64(vcvtq_s64_f64(ql0)), vmovn_s64(vcvtq_s64_f64(ql1)));
-            const int32x4_t vr = vcombine_s32(vmovn_s64(vcvtq_s64_f64(qr0)), vmovn_s64(vcvtq_s64_f64(qr1)));
-            storeStereo4<Pack32, ShiftLeft>(vl, vr, p);
-        } else {
-            const int32x2_t q0 = stepSample(vgetq_lane_f64(sl0, 0), vgetq_lane_f64(sr0, 0));
-            const int32x2_t q1 = stepSample(vgetq_lane_f64(sl0, 1), vgetq_lane_f64(sr0, 1));
-            const int32x2_t q2 = stepSample(vgetq_lane_f64(sl1, 0), vgetq_lane_f64(sr1, 0));
-            const int32x2_t q3 = stepSample(vgetq_lane_f64(sl1, 1), vgetq_lane_f64(sr1, 1));
-            const int32x4_t q01 = vcombine_s32(q0, q1);
-            const int32x4_t q23 = vcombine_s32(q2, q3);
-            const int32x4_t vl = vuzp1q_s32(q01, q23);
-            const int32x4_t vr = vuzp2q_s32(q01, q23);
-            storeStereo4<Pack32, ShiftLeft>(vl, vr, p);
-        }
-    }
-    for (; i < frames; ++i) {
-        const double sl = left[i];
-        const double sr = right[i];
-        if (!std::isfinite(sl) || !std::isfinite(sr)) {
-            vNonFinite = vdupq_n_u64(1);
-        } else {
-            const float64x2_t vSL = vdupq_n_f64(std::fabs(sl));
-            const float64x2_t vSR = vdupq_n_f64(std::fabs(sr));
-            vPeakL = vmaxq_f64(vPeakL, vSL);
-            vPeakR = vmaxq_f64(vPeakR, vSR);
-        }
-        const int32x2_t q = stepSample(sl, sr);
-        packStereo1<Pack32, ShiftLeft>(vget_lane_s32(q, 0), vget_lane_s32(q, 1), p);
-    }
-    if ((vgetq_lane_u64(vNonFinite, 0) | vgetq_lane_u64(vNonFinite, 1)) != 0) {
-        state->ditherState = savedRng;
-        state->prevRandL = savedPrevL;
-        state->prevRandR = savedPrevR;
-        state->errorHistoryL = savedErrL;
-        state->errorHistoryR = savedErrR;
-        return false;
-    }
-    if (peakL) *peakL = static_cast<float>(std::max(vgetq_lane_f64(vPeakL, 0), vgetq_lane_f64(vPeakL, 1)));
-    if (peakR) *peakR = static_cast<float>(std::max(vgetq_lane_f64(vPeakR, 0), vgetq_lane_f64(vPeakR, 1)));
-    state->ditherState = rng;
-    state->prevRandL = vgetq_lane_f64(vPrev, 0);
-    state->prevRandR = vgetq_lane_f64(vPrev, 1);
-    if constexpr (Shaped) {
-        state->errorHistoryL = vgetq_lane_f64(vErr, 0);
-        state->errorHistoryR = vgetq_lane_f64(vErr, 1);
-    }
-    return true;
+    return packStereoNeonDriver<Pack32, ShiftLeft>(
+        left, right, frames, p, peakL, peakR,
+        [&](float64x2_t sl0, float64x2_t sl1, float64x2_t sr0, float64x2_t sr1, uint8_t*& dst) {
+            if constexpr (!Shaped) {
+                // Preserve exact L-then-R LCG draw sequence per frame using NEON UCVTF #32 pairs.
+                const float64x2_t u0 = quantap::ditherUniformPairNeon(rng);
+                const float64x2_t u1 = quantap::ditherUniformPairNeon(rng);
+                const float64x2_t u2 = quantap::ditherUniformPairNeon(rng);
+                const float64x2_t u3 = quantap::ditherUniformPairNeon(rng);
+                const float64x2_t rL0 = vuzp1q_f64(u0, u1);
+                const float64x2_t rR0 = vuzp2q_f64(u0, u1);
+                const float64x2_t rL1 = vuzp1q_f64(u2, u3);
+                const float64x2_t rR1 = vuzp2q_f64(u2, u3);
+                const float64x2_t prevL0 = vextq_f64(vdupq_laneq_f64(vPrev, 0), rL0, 1);
+                const float64x2_t prevR0 = vextq_f64(vdupq_laneq_f64(vPrev, 1), rR0, 1);
+                const float64x2_t prevL1 = vextq_f64(rL0, rL1, 1);
+                const float64x2_t prevR1 = vextq_f64(rR0, rR1, 1);
+                const float64x2_t ql0 = vminq_f64(vMax, vmaxq_f64(vMin, vrndaq_f64(vaddq_f64(vmulq_f64(sl0, vScale), vsubq_f64(rL0, prevL0)))));
+                const float64x2_t ql1 = vminq_f64(vMax, vmaxq_f64(vMin, vrndaq_f64(vaddq_f64(vmulq_f64(sl1, vScale), vsubq_f64(rL1, prevL1)))));
+                const float64x2_t qr0 = vminq_f64(vMax, vmaxq_f64(vMin, vrndaq_f64(vaddq_f64(vmulq_f64(sr0, vScale), vsubq_f64(rR0, prevR0)))));
+                const float64x2_t qr1 = vminq_f64(vMax, vmaxq_f64(vMin, vrndaq_f64(vaddq_f64(vmulq_f64(sr1, vScale), vsubq_f64(rR1, prevR1)))));
+                vPrev = u3;
+                const int32x4_t vl = vcombine_s32(vmovn_s64(vcvtq_s64_f64(ql0)), vmovn_s64(vcvtq_s64_f64(ql1)));
+                const int32x4_t vr = vcombine_s32(vmovn_s64(vcvtq_s64_f64(qr0)), vmovn_s64(vcvtq_s64_f64(qr1)));
+                storeStereo4<Pack32, ShiftLeft>(vl, vr, dst);
+            } else {
+                const int32x2_t q0 = stepSample(vgetq_lane_f64(sl0, 0), vgetq_lane_f64(sr0, 0));
+                const int32x2_t q1 = stepSample(vgetq_lane_f64(sl0, 1), vgetq_lane_f64(sr0, 1));
+                const int32x2_t q2 = stepSample(vgetq_lane_f64(sl1, 0), vgetq_lane_f64(sr1, 0));
+                const int32x2_t q3 = stepSample(vgetq_lane_f64(sl1, 1), vgetq_lane_f64(sr1, 1));
+                const int32x4_t q01 = vcombine_s32(q0, q1);
+                const int32x4_t q23 = vcombine_s32(q2, q3);
+                storeStereo4<Pack32, ShiftLeft>(vuzp1q_s32(q01, q23), vuzp2q_s32(q01, q23), dst);
+            }
+        },
+        stepSample,
+        [&]() {
+            state->ditherState = savedRng;
+            state->prevRandL = savedPrevL;
+            state->prevRandR = savedPrevR;
+            state->errorHistoryL = savedErrL;
+            state->errorHistoryR = savedErrR;
+        },
+        [&]() {
+            state->ditherState = rng;
+            state->prevRandL = vgetq_lane_f64(vPrev, 0);
+            state->prevRandR = vgetq_lane_f64(vPrev, 1);
+            if constexpr (Shaped) {
+                state->errorHistoryL = vgetq_lane_f64(vErr, 0);
+                state->errorHistoryR = vgetq_lane_f64(vErr, 1);
+            }
+        });
 }
 
 template <bool Pack32, int ShiftLeft, bool IsTPDF>
@@ -400,116 +415,128 @@ inline bool packUnshapedDither(
     const float64x2_t vScale = vdupq_n_f64(scale);
     const float64x2_t vMin = vdupq_n_f64(minv);
     const float64x2_t vMax = vdupq_n_f64(maxv);
-    const uint64x2_t vExpMask = vdupq_n_u64(0x7FF0000000000000ULL);
-    uint64x2_t vNonFinite = vdupq_n_u64(0);
-    float64x2_t vPeakL = vdupq_n_f64(0.0);
-    float64x2_t vPeakR = vdupq_n_f64(0.0);
-    auto drawDither = [&]() -> double {
+    const float64x2_t vHalf = vdupq_n_f64(0.5);
+    auto drawDitherPair = [&]() -> float64x2_t {
         if constexpr (IsTPDF) {
-            return quantap::ditherUniform(rng) - quantap::ditherUniform(rng);
+            return quantap::ditherTPDFPairNeon(rng);
         } else {
-            return quantap::ditherUniform(rng) - 0.5;
+            return vsubq_f64(quantap::ditherUniformPairNeon(rng), vHalf);
         }
     };
-    int i = 0;
-    for (; i + 4 <= frames; i += 4) {
-        const float64x2_t sl0 = vld1q_f64(left + i);
-        const float64x2_t sl1 = vld1q_f64(left + i + 2);
-        const float64x2_t sr0 = vld1q_f64(right + i);
-        const float64x2_t sr1 = vld1q_f64(right + i + 2);
-        vPeakL = vmaxq_f64(vPeakL, vmaxq_f64(vabsq_f64(sl0), vabsq_f64(sl1)));
-        vPeakR = vmaxq_f64(vPeakR, vmaxq_f64(vabsq_f64(sr0), vabsq_f64(sr1)));
-        const uint64x2_t nf0 = vceqq_u64(vandq_u64(vreinterpretq_u64_f64(sl0), vExpMask), vExpMask);
-        const uint64x2_t nf1 = vceqq_u64(vandq_u64(vreinterpretq_u64_f64(sl1), vExpMask), vExpMask);
-        const uint64x2_t nf2 = vceqq_u64(vandq_u64(vreinterpretq_u64_f64(sr0), vExpMask), vExpMask);
-        const uint64x2_t nf3 = vceqq_u64(vandq_u64(vreinterpretq_u64_f64(sr1), vExpMask), vExpMask);
-        vNonFinite = vorrq_u64(vNonFinite, vorrq_u64(vorrq_u64(nf0, nf1), vorrq_u64(nf2, nf3)));
-
-        const double dl0 = drawDither();
-        const double dr0 = drawDither();
-        const double dl1 = drawDither();
-        const double dr1 = drawDither();
-        const double dl2 = drawDither();
-        const double dr2 = drawDither();
-        const double dl3 = drawDither();
-        const double dr3 = drawDither();
-        const float64x2_t dL0 = {dl0, dl1};
-        const float64x2_t dL1 = {dl2, dl3};
-        const float64x2_t dR0 = {dr0, dr1};
-        const float64x2_t dR1 = {dr2, dr3};
-        const float64x2_t ql0 = vminq_f64(vMax, vmaxq_f64(vMin, vrndaq_f64(vaddq_f64(vmulq_f64(sl0, vScale), dL0))));
-        const float64x2_t ql1 = vminq_f64(vMax, vmaxq_f64(vMin, vrndaq_f64(vaddq_f64(vmulq_f64(sl1, vScale), dL1))));
-        const float64x2_t qr0 = vminq_f64(vMax, vmaxq_f64(vMin, vrndaq_f64(vaddq_f64(vmulq_f64(sr0, vScale), dR0))));
-        const float64x2_t qr1 = vminq_f64(vMax, vmaxq_f64(vMin, vrndaq_f64(vaddq_f64(vmulq_f64(sr1, vScale), dR1))));
-        const int32x4_t vl = vcombine_s32(vmovn_s64(vcvtq_s64_f64(ql0)), vmovn_s64(vcvtq_s64_f64(ql1)));
-        const int32x4_t vr = vcombine_s32(vmovn_s64(vcvtq_s64_f64(qr0)), vmovn_s64(vcvtq_s64_f64(qr1)));
-        storeStereo4<Pack32, ShiftLeft>(vl, vr, p);
-    }
-    for (; i < frames; ++i) {
-        const double sl = left[i];
-        const double sr = right[i];
-        if (!std::isfinite(sl) || !std::isfinite(sr)) {
-            vNonFinite = vdupq_n_u64(1);
-        } else {
-            vPeakL = vmaxq_f64(vPeakL, vdupq_n_f64(std::fabs(sl)));
-            vPeakR = vmaxq_f64(vPeakR, vdupq_n_f64(std::fabs(sr)));
-        }
-        const double dL = drawDither();
-        const double dR = drawDither();
-        const float64x2_t vQ = vminq_f64(
-            vMax, vmaxq_f64(vMin, vrndaq_f64(vaddq_f64(vmulq_f64(float64x2_t{sl, sr}, vScale), float64x2_t{dL, dR}))));
-        const int32x2_t q = vmovn_s64(vcvtq_s64_f64(vQ));
-        packStereo1<Pack32, ShiftLeft>(vget_lane_s32(q, 0), vget_lane_s32(q, 1), p);
-    }
-    if ((vgetq_lane_u64(vNonFinite, 0) | vgetq_lane_u64(vNonFinite, 1)) != 0) {
-        state->ditherState = savedRng;
-        return false;
-    }
-    if (peakL) *peakL = static_cast<float>(std::max(vgetq_lane_f64(vPeakL, 0), vgetq_lane_f64(vPeakL, 1)));
-    if (peakR) *peakR = static_cast<float>(std::max(vgetq_lane_f64(vPeakR, 0), vgetq_lane_f64(vPeakR, 1)));
-    state->ditherState = rng;
-    return true;
+    return packStereoNeonDriver<Pack32, ShiftLeft>(
+        left, right, frames, p, peakL, peakR,
+        [&](float64x2_t sl0, float64x2_t sl1, float64x2_t sr0, float64x2_t sr1, uint8_t*& dst) {
+            const float64x2_t p0 = drawDitherPair();
+            const float64x2_t p1 = drawDitherPair();
+            const float64x2_t p2 = drawDitherPair();
+            const float64x2_t p3 = drawDitherPair();
+            const float64x2_t dL0 = vuzp1q_f64(p0, p1);
+            const float64x2_t dR0 = vuzp2q_f64(p0, p1);
+            const float64x2_t dL1 = vuzp1q_f64(p2, p3);
+            const float64x2_t dR1 = vuzp2q_f64(p2, p3);
+            const float64x2_t ql0 = vminq_f64(vMax, vmaxq_f64(vMin, vrndaq_f64(vaddq_f64(vmulq_f64(sl0, vScale), dL0))));
+            const float64x2_t ql1 = vminq_f64(vMax, vmaxq_f64(vMin, vrndaq_f64(vaddq_f64(vmulq_f64(sl1, vScale), dL1))));
+            const float64x2_t qr0 = vminq_f64(vMax, vmaxq_f64(vMin, vrndaq_f64(vaddq_f64(vmulq_f64(sr0, vScale), dR0))));
+            const float64x2_t qr1 = vminq_f64(vMax, vmaxq_f64(vMin, vrndaq_f64(vaddq_f64(vmulq_f64(sr1, vScale), dR1))));
+            const int32x4_t vl = vcombine_s32(vmovn_s64(vcvtq_s64_f64(ql0)), vmovn_s64(vcvtq_s64_f64(ql1)));
+            const int32x4_t vr = vcombine_s32(vmovn_s64(vcvtq_s64_f64(qr0)), vmovn_s64(vcvtq_s64_f64(qr1)));
+            storeStereo4<Pack32, ShiftLeft>(vl, vr, dst);
+        },
+        [&](double sl, double sr) -> int32x2_t {
+            const float64x2_t vQ = vminq_f64(
+                vMax, vmaxq_f64(vMin, vrndaq_f64(vaddq_f64(vmulq_f64(float64x2_t{sl, sr}, vScale), drawDitherPair()))));
+            return vmovn_s64(vcvtq_s64_f64(vQ));
+        },
+        [&]() { state->ditherState = savedRng; },
+        [&]() { state->ditherState = rng; });
 }
 
-template <bool Pack32, int ShiftLeft>
-inline void packPsycho16(
+template <bool Pack32, int ShiftLeft, int Reg>
+inline bool packMultiOrderShapedReg(
     QuantapDSPQuantizerState* state,
     const double* left,
     const double* right,
     int frames,
-    uint8_t* p) {
-    const int reg = state->ensureRegime(state->sampleRate);
-    state->sanitizePsycho16();
+    uint8_t* p,
+    double scale,
+    double minv,
+    double maxv,
+    float* peakL,
+    float* peakR) {
+    const uint32_t savedRng = state->ditherState;
+    float64x2_t savedErr[9];
+    state->loadStereoState(savedErr);
     float64x2_t err[9];
-    state->loadStereoState(err);
-    uint32_t rng = state->ditherState;
-    const float64x2_t vScale = vdupq_n_f64(kScale16);
-    const float64x2_t vMin = vdupq_n_f64(kMin16);
-    const float64x2_t vMax = vdupq_n_f64(kMax16);
-    auto stepSample = [&](double sL, double sR) -> int32x2_t {
-        const float64x2_t vS{std::isfinite(sL) ? sL : 0.0, std::isfinite(sR) ? sR : 0.0};
+    for (int k = 0; k < 9; ++k) {
+        err[k] = savedErr[k];
+    }
+    uint32_t rng = savedRng;
+    const float64x2_t vScale = vdupq_n_f64(scale);
+    const float64x2_t vMin = vdupq_n_f64(minv);
+    const float64x2_t vMax = vdupq_n_f64(maxv);
+
+    auto stepScaledPair = [&](float64x2_t vScaled) -> int32x2_t {
         const float64x2_t vQ =
-            quantap::Psycho16Shaper::stepStereoPairNeon(vmulq_f64(vS, vScale), reg, err, rng, vMin, vMax);
+            quantap::Psycho16Shaper::stepStereoPairNeonReg<Reg>(vScaled, err, rng, vMin, vMax);
         return vmovn_s64(vcvtq_s64_f64(vQ));
     };
-    int i = 0;
-    for (; i + 4 <= frames; i += 4) {
-        const int32x2_t q0 = stepSample(left[i], right[i]);
-        const int32x2_t q1 = stepSample(left[i + 1], right[i + 1]);
-        const int32x2_t q2 = stepSample(left[i + 2], right[i + 2]);
-        const int32x2_t q3 = stepSample(left[i + 3], right[i + 3]);
-        const int32x4_t q01 = vcombine_s32(q0, q1);
-        const int32x4_t q23 = vcombine_s32(q2, q3);
-        const int32x4_t vl = vuzp1q_s32(q01, q23);
-        const int32x4_t vr = vuzp2q_s32(q01, q23);
-        storeStereo4<Pack32, ShiftLeft>(vl, vr, p);
+
+    return packStereoNeonDriver<Pack32, ShiftLeft>(
+        left, right, frames, p, peakL, peakR,
+        [&](float64x2_t sl0, float64x2_t sl1, float64x2_t sr0, float64x2_t sr1, uint8_t*& dst) {
+            const float64x2_t sl0s = vmulq_f64(sl0, vScale);
+            const float64x2_t sr0s = vmulq_f64(sr0, vScale);
+            const float64x2_t sl1s = vmulq_f64(sl1, vScale);
+            const float64x2_t sr1s = vmulq_f64(sr1, vScale);
+            const int32x2_t q0 = stepScaledPair(vzip1q_f64(sl0s, sr0s));
+            const int32x2_t q1 = stepScaledPair(vzip2q_f64(sl0s, sr0s));
+            const int32x2_t q2 = stepScaledPair(vzip1q_f64(sl1s, sr1s));
+            const int32x2_t q3 = stepScaledPair(vzip2q_f64(sl1s, sr1s));
+            const int32x4_t q01 = vcombine_s32(q0, q1);
+            const int32x4_t q23 = vcombine_s32(q2, q3);
+            storeStereo4<Pack32, ShiftLeft>(vuzp1q_s32(q01, q23), vuzp2q_s32(q01, q23), dst);
+        },
+        [&](double sl, double sr) -> int32x2_t {
+            return stepScaledPair(vmulq_f64(float64x2_t{sl, sr}, vScale));
+        },
+        [&]() {
+            state->ditherState = savedRng;
+            state->storeStereoState(savedErr);
+        },
+        [&]() {
+            state->ditherState = rng;
+            state->storeStereoState(err);
+        });
+}
+
+template <bool Pack32, int ShiftLeft>
+inline bool packMultiOrderShaped(
+    QuantapDSPQuantizerState* state,
+    const double* left,
+    const double* right,
+    int frames,
+    uint8_t* p,
+    double scale,
+    double minv,
+    double maxv,
+    float* peakL,
+    float* peakR) {
+    const int reg = state->ensureRegime(state->sampleRate);
+    state->sanitizePsycho16();
+    switch (reg) {
+    case 1:
+        return packMultiOrderShapedReg<Pack32, ShiftLeft, 1>(state, left, right, frames, p, scale, minv, maxv, peakL, peakR);
+    case 2:
+        return packMultiOrderShapedReg<Pack32, ShiftLeft, 2>(state, left, right, frames, p, scale, minv, maxv, peakL, peakR);
+    case 3:
+        return packMultiOrderShapedReg<Pack32, ShiftLeft, 3>(state, left, right, frames, p, scale, minv, maxv, peakL, peakR);
+    case 4:
+        return packMultiOrderShapedReg<Pack32, ShiftLeft, 4>(state, left, right, frames, p, scale, minv, maxv, peakL, peakR);
+    case 5:
+        return packMultiOrderShapedReg<Pack32, ShiftLeft, 5>(state, left, right, frames, p, scale, minv, maxv, peakL, peakR);
+    default:
+        return packMultiOrderShapedReg<Pack32, ShiftLeft, 0>(state, left, right, frames, p, scale, minv, maxv, peakL, peakR);
     }
-    for (; i < frames; ++i) {
-        const int32x2_t q = stepSample(left[i], right[i]);
-        packStereo1<Pack32, ShiftLeft>(vget_lane_s32(q, 0), vget_lane_s32(q, 1), p);
-    }
-    state->ditherState = rng;
-    state->storeStereoState(err);
 }
 
 template <bool Pack32, int ShiftLeft>
@@ -588,11 +615,20 @@ void packStereoQuantized(
     constexpr double minv = Bits16 ? kMin16 : (Bits32 ? kMin32 : kMin24);
     constexpr double maxv = Bits16 ? kMax16 : (Bits32 ? kMax32 : kMax24);
     uint8_t* p = dest;
-    if constexpr (Bits16) {
-        if (state->mode == quantapDitherModePsychoacoustic &&
-            quantap::Psycho16Shaper::supportedFor(state->outputBits, state->sampleRate)) {
+    if constexpr (!Bits32) {
+        if (useMultiOrderShaper(state, Bits16, Bits32)) {
+            if (packMultiOrderShaped<Pack32, ShiftLeft>(
+                    state, left, right, frames, p, scale, minv, maxv, peakL, peakR)) {
+                return;
+            }
             (void)scanFinitePeaksDoubles(left, right, frames, peakL, peakR);
-            packPsycho16<Pack32, ShiftLeft>(state, left, right, frames, p);
+            for (int i = 0; i < frames; ++i) {
+                const double sL = std::isfinite(left[i]) ? left[i] : 0.0;
+                const double sR = std::isfinite(right[i]) ? right[i] : 0.0;
+                const int32_t qL = state->step(sL * scale, 0, state->sampleRate, state->ditherState, minv, maxv, 0);
+                const int32_t qR = state->step(sR * scale, 1, state->sampleRate, state->ditherState, minv, maxv, 0);
+                packStereo1<Pack32, ShiftLeft>(qL, qR, p);
+            }
             return;
         }
     }

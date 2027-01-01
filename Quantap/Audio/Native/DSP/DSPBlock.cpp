@@ -77,6 +77,7 @@ QuantapDSPBlock* quantap_dsp_block_create(
     if (tone != nullptr) toneEQAdoptBlockFrames(tone, b->blockFrames);
     quantap_loudness_prepare(&b->loudness, b->sampleRate);
     quantap_crossfeed_prepare(&b->xfeed, b->sampleRate);
+    quantap_binaural_prepare(&b->binaural, b->sampleRate);
     dspOneXAllocate(b.get());
     dspOneXPrepare(b.get());
     return b.release();
@@ -102,12 +103,10 @@ static void resetBlockStages(QuantapDSPBlock* b) {
     if (b->cascade) quantap_cascade_reset(b->cascade);
 }
 
-void quantap_dsp_block_reset(QuantapDSPBlock* b) {
-    if (b == nullptr) return;
-    resetBlockStages(b);
-    if (b->tone) quantap_tone_eq_reset(b->tone);
+static void resetBlockCommonRT(QuantapDSPBlock* b) QUANTAP_RT {
     quantap_loudness_reset(&b->loudness);
     quantap_crossfeed_reset(&b->xfeed);
+    quantap_binaural_reset(&b->binaural);
     b->toneABPrimed = 0;
     b->toneABDelayFrames = 0;
     b->toneABDryDelayL.rewind(0);
@@ -130,7 +129,18 @@ void quantap_dsp_block_reset(QuantapDSPBlock* b) {
     b->holdGainStepR = 0.0;
     b->holdGainRampLeft = 0;
     b->holdGainPrimed = 0;
+    b->ispHeadroomPrimed = 0;
+    b->ispHeadroomRampLeft = 0;
+    b->ispHeadroomStep = 0.0;
+    b->ispHeadroomGain = b->ispHeadroomTarget;
     b->sourceBits = 0;
+}
+
+void quantap_dsp_block_reset(QuantapDSPBlock* b) {
+    if (b == nullptr) return;
+    resetBlockStages(b);
+    if (b->tone) quantap_tone_eq_reset(b->tone);
+    resetBlockCommonRT(b);
     if (b->limiter) quantap_dsp_true_peak_limiter_state_reset((QuantapDSPTruePeakLimiterState*)b->limiter);
     dspOneXAllocate(b);
     dspOneXPrepare(b);
@@ -140,31 +150,7 @@ void dspBlockResetRT(QuantapDSPBlock* b) QUANTAP_RT {
     if (b == nullptr) return;
     resetBlockStages(b);
     if (b->tone) toneEQResetRT(b->tone);
-    quantap_loudness_reset(&b->loudness);
-    quantap_crossfeed_reset(&b->xfeed);
-    b->toneABPrimed = 0;
-    b->toneABDelayFrames = 0;
-    b->toneABDryDelayL.rewind(0);
-    b->toneABDryDelayR.rewind(0);
-    b->dcPrevInL = 0.0;
-    b->dcPrevInR = 0.0;
-    b->dcPrevOutL = 0.0;
-    b->dcPrevOutR = 0.0;
-    b->outGainPrimed = 0;
-    b->outGainRampLeft = 0;
-    b->outGainStepL = 0.0;
-    b->outGainStepR = 0.0;
-    b->outGainL = b->outGainTargetL;
-    b->outGainR = b->outGainTargetR;
-    b->holdGainL = b->outGainTargetL;
-    b->holdGainR = b->outGainTargetR;
-    b->holdGainTargetL = b->outGainTargetL;
-    b->holdGainTargetR = b->outGainTargetR;
-    b->holdGainStepL = 0.0;
-    b->holdGainStepR = 0.0;
-    b->holdGainRampLeft = 0;
-    b->holdGainPrimed = 0;
-    b->sourceBits = 0;
+    resetBlockCommonRT(b);
     if (b->limiter) quantap_dsp_true_peak_limiter_state_reset((QuantapDSPTruePeakLimiterState*)b->limiter);
     dspOneXPrepare(b);
 }
@@ -175,6 +161,7 @@ void dspBlockApplyRateRT(QuantapDSPBlock* b, double sampleRate, const double* xo
     if (sr != b->sampleRate) {
         quantap_loudness_prepare(&b->loudness, sr);
         quantap_crossfeed_prepare(&b->xfeed, sr);
+        quantap_binaural_prepare(&b->binaural, sr);
     }
     b->sampleRate = sr;
     if (b->hybrid && (forceCrossover || quantap_hal_rate_matches(sr, b->hybrid->sampleRate) == 0)) {
@@ -208,13 +195,15 @@ void quantap_dsp_block_set_solo(QuantapDSPBlock* b, int solo) {
 void quantap_dsp_block_set_crossfeed(QuantapDSPBlock* b, int code) {
     if (b) quantap_crossfeed_request(&b->xfeed, code);
 }
+void quantap_dsp_block_set_binaural(QuantapDSPBlock* b, int code) {
+    if (b) quantap_binaural_request(&b->binaural, code);
+}
 void quantap_dsp_block_set_loudness(QuantapDSPBlock* b, uint64_t code) {
     if (!b) return;
-    quantap_loudness_request(&b->loudness, code & 0x7FFFFULL);
-    // Upper bits carry optional 64-bit DSP balance (20..28, -50..50) and soft-volume gain (32..47).
+    quantap_loudness_request(&b->loudness, code & quantapLoudnessCodeBaseMask);
     // gainBits: 0 = inactive (unity), 1 = true silence, 2..65535 = fixed-point dB (0.002 dB/step).
-    const uint32_t balBits = static_cast<uint32_t>((code >> 20) & 0x1FFULL);
-    const uint32_t gainBits = static_cast<uint32_t>((code >> 32) & 0xFFFFULL);
+    const uint32_t balBits = static_cast<uint32_t>((code >> quantapLoudnessCodeBalanceShift) & quantapLoudnessCodeBalanceMask);
+    const uint32_t gainBits = static_cast<uint32_t>((code >> quantapLoudnessCodeSoftGainShift) & quantapLoudnessCodeSoftGainMask);
     double baseGain = 1.0;
     if (gainBits == 1) {
         baseGain = 0.0;
@@ -242,6 +231,22 @@ void quantap_dsp_block_set_loudness(QuantapDSPBlock* b, uint64_t code) {
         b->outGainRampLeft = rampFrames;
         b->outGainStepL = (newTargetL - b->outGainL) / static_cast<double>(rampFrames);
         b->outGainStepR = (newTargetR - b->outGainR) / static_cast<double>(rampFrames);
+    }
+    // Bit 48 enables optional -3 dB pre-upsample ISP headroom trim (applied when multiplier > 1).
+    constexpr double kISPHeadroomGain = 0.7079457843841379; // 10^(-3.0 / 20.0)
+    const double newISPTarget = (code & quantapLoudnessCodeISPHeadroomBit) != 0 ? kISPHeadroomGain : 1.0;
+    if (b->ispHeadroomPrimed == 0) {
+        b->ispHeadroomGain = newISPTarget;
+        b->ispHeadroomTarget = newISPTarget;
+        b->ispHeadroomRampLeft = 0;
+        b->ispHeadroomStep = 0.0;
+        b->ispHeadroomPrimed = 1;
+    } else if (newISPTarget != b->ispHeadroomTarget) {
+        const double inRate = std::max(b->sampleRate, 1.0);
+        const int rampFrames = std::max(1, static_cast<int>(std::llround(inRate * 0.020)));
+        b->ispHeadroomTarget = newISPTarget;
+        b->ispHeadroomRampLeft = rampFrames;
+        b->ispHeadroomStep = (newISPTarget - b->ispHeadroomGain) / static_cast<double>(rampFrames);
     }
 }
 
@@ -348,6 +353,31 @@ void dspBlockApplyOutGainRT(QuantapDSPBlock* b, double* pL, double* pR, int n) Q
     } else if (b->outGainR != 1.0) {
         const double gR = b->outGainR;
         vDSP_vsmulD(pR + offset, 1, &gR, pR + offset, 1, (vDSP_Length)rem);
+    }
+}
+
+static void applyISPHeadroomRT(QuantapDSPBlock* b, double* pL, double* pR, int n) QUANTAP_RT {
+    if (b == nullptr || pL == nullptr || pR == nullptr || n <= 0) return;
+    if (b->ispHeadroomRampLeft == 0 && b->ispHeadroomGain == 1.0) return;
+    int offset = 0;
+    if (b->ispHeadroomRampLeft > 0) {
+        const int k = std::min(n, b->ispHeadroomRampLeft);
+        double cur = b->ispHeadroomGain;
+        const double step = b->ispHeadroomStep;
+        for (int i = 0; i < k; ++i) {
+            cur += step;
+            pL[i] *= cur;
+            pR[i] *= cur;
+        }
+        b->ispHeadroomRampLeft -= k;
+        b->ispHeadroomGain = (b->ispHeadroomRampLeft == 0) ? b->ispHeadroomTarget : cur;
+        offset = k;
+    }
+    const int rem = n - offset;
+    if (rem > 0 && b->ispHeadroomGain != 1.0) {
+        const double g = b->ispHeadroomGain;
+        vDSP_vsmulD(pL + offset, 1, &g, pL + offset, 1, (vDSP_Length)rem);
+        vDSP_vsmulD(pR + offset, 1, &g, pR + offset, 1, (vDSP_Length)rem);
     }
 }
 void dspBlockPreOutGainPeaksRT(const QuantapDSPBlock* b, int frames, float* outL, float* outR) QUANTAP_RT {
@@ -501,9 +531,13 @@ static void processPlanar(
     t0 = t1;
     if (b->tone) {
         if (b->tone->owners.load(std::memory_order_acquire) > 0) {
-            toneEQProcessRT(b->tone, b->inL.data(), b->inR.data(), b->blockFrames);
+            toneEQProcessRT(
+                b->tone, b->inL.data(), b->inR.data(), b->blockFrames,
+                b->ingressStartByte, b->hasIngressStartByte);
         } else {
-            quantap_tone_eq_process(b->tone, b->inL.data(), b->inR.data(), b->blockFrames);
+            toneEQProcessAt(
+                b->tone, b->inL.data(), b->inR.data(), b->blockFrames,
+                b->ingressStartByte, b->hasIngressStartByte);
         }
     }
     if (keepDry) {
@@ -520,11 +554,15 @@ static void processPlanar(
     const uint64_t loudnessNs = nanos ? (t1 - t0) : 0;
     t0 = t1;
     quantap_crossfeed_process(&b->xfeed, b->inL.data(), b->inR.data(), b->blockFrames);
+    quantap_binaural_process(&b->binaural, b->inL.data(), b->inR.data(), b->blockFrames);
     t1 = nanos ? quantap_now_ns() : 0;
     const uint64_t xfeedNs = nanos ? (t1 - t0) : 0;
     t0 = t1;
     if (toneTap) {
         quantap::stereo::interleavePlanarDoubleToFloatNeon(b->inL.data(), b->inR.data(), toneTap, b->blockFrames);
+    }
+    if (b->multiplier > 1 && b->zohHold == 0) {
+        applyISPHeadroomRT(b, b->inL.data(), b->inR.data(), b->blockFrames);
     }
     renderBlock(b);
     t1 = nanos ? quantap_now_ns() : 0;
@@ -636,6 +674,8 @@ void quantap_bandwidth_set_rate(QuantapBandwidth* m, double sampleRate) {
     double sr = sampleRate > 1 ? sampleRate : 1;
     if (quantap_hal_rate_matches(sr, m->sampleRate) != 0) return;
     m->sampleRate = sr;
+    m->hpssL.setSampleRate(sr);
+    m->hpssR.setSampleRate(sr);
     m->detector.clear();
 }
 

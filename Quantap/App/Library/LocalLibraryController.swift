@@ -214,14 +214,7 @@ final class LocalLibraryController {
                 }
             }
             guard !Task.isCancelled else { return }
-            let resolvedByID = Dictionary(uniqueKeysWithValues: resolvedBookmarks.map { ($0.id, $0.url) })
-            let mergedInputs = rootInputs.map { input -> LocalLibraryBookmarks.RootResolutionInput in
-                if let resolvedURL = resolvedByID[input.id] {
-                    return LocalLibraryBookmarks.RootResolutionInput(id: input.id, url: resolvedURL, isActiveSecurityScoped: true)
-                }
-                return input
-            }
-            let loadedRoots = LocalLibraryBookmarks.resolveRoots(mergedInputs)
+            let loadedRoots = LocalLibraryController.resolveRootsMerging(rootInputs, resolvedBookmarks: resolvedBookmarks)
             guard !Task.isCancelled else { return }
             let loadedPlaylists = storeRef.loadPlaylists()
             guard !Task.isCancelled else { return }
@@ -417,6 +410,20 @@ final class LocalLibraryController {
 
     func setLastObservedTransitionGen(_ gen: UInt64) {
         lastObservedTransitionGen = gen
+    }
+
+    nonisolated static func resolveRootsMerging(
+        _ rootInputs: [LocalLibraryBookmarks.RootResolutionInput],
+        resolvedBookmarks: [LocalLibraryBookmarks.ResolvedBookmarkUpdate]
+    ) -> [LocalLibraryRoot] {
+        let resolvedByID = Dictionary(uniqueKeysWithValues: resolvedBookmarks.map { ($0.id, $0.url) })
+        let mergedInputs = rootInputs.map { input -> LocalLibraryBookmarks.RootResolutionInput in
+            if let resolvedURL = resolvedByID[input.id] {
+                return LocalLibraryBookmarks.RootResolutionInput(id: input.id, url: resolvedURL, isActiveSecurityScoped: true)
+            }
+            return input
+        }
+        return LocalLibraryBookmarks.resolveRoots(mergedInputs)
     }
 
     func stopAllSecurityScope() {

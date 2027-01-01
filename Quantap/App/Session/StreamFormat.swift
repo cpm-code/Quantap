@@ -140,7 +140,7 @@ enum UnitVolumeDACBump: Equatable, Sendable {
 
     static let title = "DAC volume"
 
-    static let help = "When PEQ is quieter than bypass, add that difference on the output volume (USB or software) if the control still has room. Quieter is the average level across the band, so a broad cut still counts when some frequency is at 0 dB. The limiter and True Peak path stay as they are. On by default (applies when PEQ is enabled)."
+    static let help = "When PEQ or ISP headroom lowers level, add that difference on the output volume (USB or software) if the control still has room. For PEQ, quieter is the average level across the band, so a broad cut still counts when some frequency is at 0 dB. The limiter and True Peak path stay as they are. On by default (applies when PEQ or ISP headroom is enabled)."
 
     enum Decision: Equatable, Sendable {
         case off
@@ -177,7 +177,7 @@ enum UnitVolumeDACBump: Equatable, Sendable {
         switch decision {
         case .off: "Off"
         case .needsHardware: "On · DAC volume is not in use"
-        case .peqNotLower: "On · PEQ is not quieter than bypass"
+        case .peqNotLower: "On · No headroom cut active"
         case .dacFull: "On · DAC volume is already full"
         case .bumped(let db): String(format: "On · DAC %+.1f dB", db)
         }

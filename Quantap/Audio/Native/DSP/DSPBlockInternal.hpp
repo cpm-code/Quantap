@@ -22,7 +22,7 @@
 #include <vector>
 #include "InterpolatorDSP.hpp"
 #include "UpsamplerDSP.h"
-static const int kMaxSOS = 40;
+static const int kMaxSOS = 48;
 static const int kHistCap = 131072;
 static const double kABSeconds = 0.02;
 static const double kFadeSeconds = 0.05;
@@ -98,7 +98,8 @@ struct ToneStage {
     void load(const QuantapToneBlob& blob, int blockFrames) {
         bypass = blob.bypass != 0;
         trim = blob.trimGain;
-        nSections = std::max(0, std::min(blob.nSections, kMaxSOS));
+        // Keep every synthesized section. Min-phase PEQ can exceed the old 48-section reserve.
+        nSections = (blob.sos != nullptr) ? std::max(0, blob.nSections) : 0;
         reservePlayCaps(blockFrames);
         fitDoubles(coeffs, (size_t)nSections * 5);
         if (blob.sos != nullptr && nSections > 0) {
@@ -106,7 +107,7 @@ struct ToneStage {
         }
         fitDoubles(stateL, (size_t)nSections * 4);
         fitDoubles(stateR, (size_t)nSections * 4);
-        int taps = std::max(0, blob.nTaps);
+        int taps = (blob.ir != nullptr) ? std::max(0, blob.nTaps) : 0;
         fitDoubles(ir, (size_t)taps);
         if (blob.ir != nullptr && taps > 0) memcpy(ir.data(), blob.ir, (size_t)taps * sizeof(double));
         bool stereoIR = blob.irR != nullptr && taps > 0;
@@ -199,7 +200,6 @@ struct ToneStage {
         }
         if (!ir.empty()) {
             processGraphic(left, right, frames);
-            return;
         }
         // Playback overlaps the two channels. The warm feed stays on runSOS.
         if (nSections <= 0 || coeffs.empty()) return;
@@ -212,7 +212,17 @@ struct ToneStage {
         if (count <= 0 || bypass) return;
         if (!ir.empty()) {
             int histN = std::max((int)ir.size() - 1, 0);
-            if (histN <= 0) return;
+            if (histN <= 0) {
+                if (nSections > 0 && !coeffs.empty()) {
+                    if (std::fabs(trim - 1) >= 1e-12) {
+                        vDSP_vsmulD(orderedL, 1, &trim, orderedL, 1, (vDSP_Length)count);
+                        vDSP_vsmulD(orderedR, 1, &trim, orderedR, 1, (vDSP_Length)count);
+                    }
+                    processGraphic(orderedL, orderedR, count);
+                    runSOS(orderedL, orderedR, count);
+                }
+                return;
+            }
             int take = std::min(histN, count);
             int dst = histN - take;
             int src = count - take;
@@ -228,6 +238,9 @@ struct ToneStage {
                 } else {
                     quantap_dsp_tone_graphic_fft_process(fft, orderedL + src, orderedR + src, take);
                 }
+                if (nSections > 0 && !coeffs.empty()) {
+                    runSOS(orderedL + src, orderedR + src, take);
+                }
                 return;
             }
             if ((int)histL.size() != histN) return;
@@ -238,6 +251,9 @@ struct ToneStage {
             }
             memcpy(histL.data() + dst, orderedL + src, (size_t)take * sizeof(double));
             memcpy(histR.data() + dst, orderedR + src, (size_t)take * sizeof(double));
+            if (nSections > 0 && !coeffs.empty()) {
+                runSOS(orderedL + src, orderedR + src, take);
+            }
             return;
         }
         if (std::fabs(trim - 1) >= 1e-12) {
@@ -276,9 +292,12 @@ struct ToneStage {
         if (!irR.empty() && (int)irR.size() == (int)ir.size() && fftR != nullptr) {
             quantap_dsp_tone_graphic_fft_process_mono(fft, orderedL, count);
             quantap_dsp_tone_graphic_fft_process_mono(fftR, orderedR, count);
-            return;
+        } else {
+            quantap_dsp_tone_graphic_fft_process_on_caller(fft, orderedL, orderedR, count);
         }
-        quantap_dsp_tone_graphic_fft_process_on_caller(fft, orderedL, orderedR, count);
+        if (nSections > 0 && !coeffs.empty()) {
+            runSOS(orderedL, orderedR, count);
+        }
     }
 
     int graphicIsFFT() const {

@@ -19,6 +19,9 @@ struct OwnedToneSpec {
     double irSampleRate = 0.0;
     std::vector<double> irLeft;
     std::vector<double> irRight;
+    double tiltDb = 0.0;
+    double bassDb = 0.0;
+    double trebleDb = 0.0;
 };
 
 struct SynthesizedToneBlob {
@@ -31,9 +34,8 @@ struct SynthesizedToneBlob {
 
     QuantapToneBlob blob() const {
         QuantapToneBlob b{};
-        const bool usesFIR = !ir.empty();
-        b.sos = (usesFIR || sos.empty()) ? nullptr : sos.data();
-        b.nSections = usesFIR ? 0 : static_cast<int>(sos.size() / 5);
+        b.sos = sos.empty() ? nullptr : sos.data();
+        b.nSections = static_cast<int>(sos.size() / 5);
         b.ir = ir.empty() ? nullptr : ir.data();
         b.nTaps = static_cast<int>(ir.size());
         b.trimGain = trimGain;

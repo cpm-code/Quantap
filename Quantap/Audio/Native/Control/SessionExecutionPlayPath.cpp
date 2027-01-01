@@ -32,6 +32,7 @@
 #include "UnfairLock.hpp"
 
 #include <atomic>
+#include <mutex>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -96,6 +97,9 @@ void fillHuntStepGateState(
 }
 
 quantap::support::UnfairLock gPlayPathMu;
+// Serializes HTTP feed arm/disarm with the stack update that decided it.
+// Kept separate from gPlayPathMu so arm/disarm can wait without blocking play-path copies.
+std::mutex gPlayPathApplyMu;
 std::vector<QuantapSessionExecutionPlayBindings> gPlayPathStack;
 std::atomic<int32_t> gPlayPathHoldCount{0};
 
@@ -121,6 +125,7 @@ int playPathUsable(const QuantapSessionExecutionPlayBindings* bindings) {
 }
 
 void publishPlayPath(const QuantapSessionExecutionPlayBindings* bindings) {
+    std::lock_guard<std::mutex> applyLock(gPlayPathApplyMu);
     bool arm = false;
     QuantapSessionExecutionPlayBindings top{};
     {
@@ -149,6 +154,7 @@ void publishPlayPath(const QuantapSessionExecutionPlayBindings* bindings) {
 }
 
 void clearPlayPath() {
+    std::lock_guard<std::mutex> applyLock(gPlayPathApplyMu);
     {
         quantap::support::UnfairLockGuard lock(gPlayPathMu);
         gPlayPathStack.clear();
@@ -161,6 +167,7 @@ void clearPlayPathOwner(void* owner) {
     if (owner == nullptr) {
         return;
     }
+    std::lock_guard<std::mutex> applyLock(gPlayPathApplyMu);
     bool removed = false;
     bool hasTop = false;
     QuantapSessionExecutionPlayBindings top{};
@@ -217,6 +224,23 @@ void publishEngineHuntSensors() {
 }
 
 } // namespace
+
+namespace quantap::control {
+
+void armPublishedPlayPathHTTPFeed() {
+    std::lock_guard<std::mutex> applyLock(gPlayPathApplyMu);
+    QuantapSessionExecutionPlayBindings top{};
+    {
+        quantap::support::UnfairLockGuard lock(gPlayPathMu);
+        if (gPlayPathStack.empty()) {
+            return;
+        }
+        top = gPlayPathStack.back();
+    }
+    quantap_source_to_sink_arm_http_feed_from_path(&top);
+}
+
+} // namespace quantap::control
 
 extern "C" {
 

@@ -1,13 +1,11 @@
 #include "NativeTestAssert.hpp"
 #include "UPnPControlBridge.h"
 #include "UPnPDMRRendererInternal.hpp"
+#include "UPnPLoopbackTestHelpers.hpp"
 
-#include <arpa/inet.h>
 #include <atomic>
 #include <chrono>
 #include <dispatch/dispatch.h>
-#include <netinet/in.h>
-#include <poll.h>
 #include <string>
 #include <sys/socket.h>
 #include <thread>
@@ -24,24 +22,12 @@ void testChunkedTransferEncodingTokenParsing() {
 }
 
 int runLoopbackPull(const std::string& response) {
-    const int listenFd = socket(AF_INET, SOCK_STREAM, 0);
-    QUANTAP_NATIVE_EXPECT(listenFd >= 0);
-    if (listenFd < 0) return -1;
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    addr.sin_port = 0;
-    QUANTAP_NATIVE_EXPECT(bind(listenFd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
-    QUANTAP_NATIVE_EXPECT(listen(listenFd, 1) == 0);
-    socklen_t addrLen = sizeof(addr);
-    QUANTAP_NATIVE_EXPECT(getsockname(listenFd, reinterpret_cast<sockaddr*>(&addr), &addrLen) == 0);
-    int32_t streamPort = static_cast<int32_t>(ntohs(addr.sin_port));
+    auto listener = quantap::native_test::bindLoopbackTCPListener(1);
+    if (listener.fd < 0) return -1;
+    const int listenFd = listener.fd;
+    const int32_t streamPort = static_cast<int32_t>(listener.port);
     std::thread peer([listenFd, response]() {
-        pollfd wait{};
-        wait.fd = listenFd;
-        wait.events = POLLIN;
-        if (poll(&wait, 1, 2000) <= 0) return;
-        const int client = accept(listenFd, nullptr, nullptr);
+        const int client = quantap::native_test::acceptWithPoll(listenFd, 2000);
         if (client < 0) return;
         char req[1024];
         (void)recv(client, req, sizeof(req), 0);
@@ -83,7 +69,7 @@ int runLoopbackPull(const std::string& response) {
     dispatch_sync_f(q, nullptr, [](void*) {});
     dispatch_release(q);
     peer.join();
-    close(listenFd);
+    listener.reset();
     return ok;
 }
 

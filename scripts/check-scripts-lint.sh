@@ -39,3 +39,4 @@ fi
 ./scripts/test-load-schedule.sh --self-test
 python3 scripts/check-periphery-baseline.py --self-test
 python3 scripts/check-source-boundary.py --self-test
+python3 scripts/check-localization.py --self-test

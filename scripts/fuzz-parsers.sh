@@ -390,6 +390,8 @@ done < <(python3 "$PWD/scripts/native-build-manifest.py" include_flags)
   "$PWD/Quantap/Audio/Native/File/AIFFDecoder.cpp" \
   "$PWD/Quantap/Audio/Native/File/FLACDecoder.cpp" \
   "$PWD/Quantap/Audio/Native/File/ALACDecoder.cpp" \
+  "$PWD/Quantap/Audio/Native/File/DSDContainerParse.cpp" \
+  "$PWD/Quantap/Audio/Native/File/DSDDecimatorTable.cpp" \
   "$PWD/Quantap/Audio/Native/File/DSDDecoder.cpp" \
   "$PWD/Quantap/Audio/Native/File/AudioDecoderRegistry.cpp" \
   "$PWD/Quantap/Audio/Native/File/FileDecoderBridge.cpp" \

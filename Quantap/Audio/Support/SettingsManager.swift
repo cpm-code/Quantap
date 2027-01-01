@@ -204,6 +204,19 @@ enum SettingsManager {
                 break
             }
         }
+        let binauralPrefix = "quantap.binauralCode."
+        if action == .forgetLocalDAC, !uid.isEmpty {
+            let key = binauralPrefix + uid
+            if defaults.object(forKey: key) != nil {
+                defaults.removeObject(forKey: key)
+                removed.append(key)
+            }
+        } else if action == .forgetAllLocalDACs {
+            for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(binauralPrefix) {
+                defaults.removeObject(forKey: key)
+                removed.append(key)
+            }
+        }
         if action == .forgetLocalDAC {
             if rewriteDoPMap(
                 DoPStore.forget(uid: uid, in: DoPStore.load(from: defaults.data(forKey: DoPStore.defaultsKey))),

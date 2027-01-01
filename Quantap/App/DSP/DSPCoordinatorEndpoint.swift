@@ -34,17 +34,41 @@ extension StreamSession {
         guard !isPreview else { return }
         if activeOutputProfile != nil {
             pushLive(dsp.dspCrossfeed)
+            restoreDSPBinauralForOutput()
             return
         }
         guard usesLocalDACEndpointPrefs else {
             dsp.dspCrossfeed = 0
             pushLive(0)
+            restoreDSPBinauralForOutput()
             return
         }
         let records = LocalDACEndpointRecord.records(from: AppSettingsStore.defaults.data(forKey: StreamSession.localDACEndpointByUIDKey))
         let saved = LocalDACEndpointRecord.record(in: records, uid: devices.monitorUID(for: devices.selectedMonitorID))?.crossfeedCode
         dsp.dspCrossfeed = quantap_crossfeed_restore_code(saved == nil ? 0 : 1, Int32(saved ?? 0))
         pushLive(dsp.dspCrossfeed)
+        restoreDSPBinauralForOutput()
+    }
+
+    func restoreDSPBinauralForOutput(
+        pushLive: (Int32) -> Void = quantap_source_to_sink_set_binaural
+    ) {
+        guard !isPreview else { return }
+        if activeOutputProfile != nil {
+            pushLive(dsp.dspBinaural)
+            return
+        }
+        guard usesLocalDACEndpointPrefs else {
+            dsp.dspBinaural = 0
+            pushLive(0)
+            return
+        }
+        let uid = devices.monitorUID(for: devices.selectedMonitorID)
+        let key = "quantap.binauralCode.\(uid)"
+        let stored = AppSettingsStore.defaults.object(forKey: key) as? Int
+        let restored = quantap_binaural_restore_code(stored == nil ? 0 : 1, Int32(stored ?? 0))
+        dsp.dspBinaural = dsp.dspCrossfeed != 0 ? 0 : restored
+        pushLive(dsp.dspBinaural)
     }
 }
 
@@ -70,6 +94,33 @@ enum DSPCrossfeedCode {
 
     static func bassCentre(_ code: Int32) -> Bool {
         quantap_crossfeed_code_bass_centre(code) != 0
+    }
+}
+
+/// Binaural / HRTF code word helpers for the UI; the bit layout lives in DSPBinaural.h.
+enum DSPBinauralCode {
+    struct Preset: Hashable {
+        let code: Int32
+        let label: String
+    }
+
+    static let presets = [
+        Preset(code: 0, label: "Off"),
+        Preset(code: 1, label: "30° Studio"),
+        Preset(code: 2, label: "25° Intimate"),
+        Preset(code: 3, label: "40° Wide"),
+    ]
+
+    static func make(preset: Int32, earlyReflections: Bool) -> Int32 {
+        quantap_binaural_code_make(preset, earlyReflections ? 1 : 0)
+    }
+
+    static func preset(_ code: Int32) -> Int32 {
+        quantap_binaural_code_preset(code)
+    }
+
+    static func earlyReflections(_ code: Int32) -> Bool {
+        quantap_binaural_code_early_reflections(code) != 0
     }
 }
 

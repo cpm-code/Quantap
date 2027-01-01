@@ -65,7 +65,7 @@ struct DSPExplainerLiveCard: View {
                 }
                 .buttonStyle(.plain)
                 .font(.caption)
-                .accessibilityLabel(moreDetail ? "Hide more detail" : "Show more detail")
+                .accessibilityLabel(moreDetail ? loc("Hide more detail") : loc("Show more detail"))
 
                 if moreDetail {
                     VStack(alignment: .leading, spacing: 4) {
@@ -194,12 +194,16 @@ enum DSPExplainerCardBadge {
                 .infoHover(toneSource.help, title: toneSource.title)
             }
             if loudnessActive {
-                DashboardCapsuleBadge(text: "Loudness", color: .blue, weight: .bold)
-                    .infoHover(title: "Loudness", accessibilityHint: "Loudness compensation is on.", loudnessHelp)
+                DashboardCapsuleBadge(text: loc("Loudness"), color: .blue, weight: .bold)
+                    .infoHover(
+                        title: loc("Loudness"),
+                        accessibilityHint: loc("Loudness compensation is on."),
+                        loudnessHelp
+                    )
             }
             if chips.contains("Crossfeed") {
-                DashboardCapsuleBadge(text: "Crossfeed", color: .blue, weight: .bold)
-                    .infoHover("Headphone Crossfeed is on.", title: "Crossfeed")
+                DashboardCapsuleBadge(text: loc("Crossfeed"), color: .blue, weight: .bold)
+                    .infoHover(loc("Headphone Crossfeed is on."), title: loc("Crossfeed"))
             }
         }
     }

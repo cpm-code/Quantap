@@ -40,6 +40,8 @@ enum OutputProfileDisplay {
         }
         if profile.crossfeedCode > 0 {
             parts.append(loc("Crossfeed"))
+        } else if (profile.extendedSettings?["dsp.binaural.code"]?.intValue ?? 0) > 0 {
+            parts.append("HRTF")
         }
         if profile.loudnessEnabled {
             parts.append(loc("Loudness"))

@@ -24,6 +24,9 @@ bool GaplessFileStream::setNext(const char* path, bool loadMetadata, bool dopEna
     }
     auto decoder = AudioDecoderRegistry::openFile(path, loadMetadata, false, dopEnabled);
     if (!decoder) {
+        // Do not leave the previously armed track in place. The caller asked for this path.
+        mNext.reset();
+        mNextPath.clear();
         return false;
     }
     mNext = std::move(decoder);
@@ -79,6 +82,7 @@ GaplessReadResult GaplessFileStream::readFramesS32(int32_t* outInterleaved, uint
             }
             mCurrent = std::move(mNext);
             mNextPath.clear();
+            result.gaplessBoundaryOffset = totalRead;
             result.gaplessTransition = true;
             continue;
         }

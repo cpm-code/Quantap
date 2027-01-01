@@ -3,6 +3,7 @@
 #include "DACDeadline.h"
 #include "DACDeadlineInternal.hpp"
 #include "DACQuitClose.h"
+#include "DSPLoudness.h"
 #include "PCMFanoutRT.h"
 #include "PolicyTables.h"
 #include "PolicyTablesSourceToSink.h"
@@ -198,7 +199,7 @@ void halOutputRestoreGain(Slot* slot, const char* why) {
         loudnessCode = slot->dspLive.loudnessCode;
     }
     if (deadline != nullptr && slot->settings.dspOn != 0 && slot->hal.dspRun != nullptr &&
-        ((loudnessCode >> 20) & 0x1FFULL) != 0) {
+        ((loudnessCode >> quantapLoudnessCodeBalanceShift) & quantapLoudnessCodeBalanceMask) != 0) {
         deadline->softBalance.store(0, std::memory_order_release);
     }
     float gain = 0.0f;

@@ -95,6 +95,18 @@ extern "C" int quantap_sourcesink_device_change_should_resume(uint32_t device, i
 
 namespace quantap {
 namespace sourcesink {
+
+int halLocalDACWaitingForDevice(const Slot* slot) {
+    if (slot == nullptr) {
+        return 0;
+    }
+    const uint32_t mixDevice = slot->hal.mixDevice != 0 ? slot->hal.mixDevice : slot->settings.loopbackDevice;
+    return quantap_sourcesink_local_dac_waiting_for_device(
+        quantap_http_idle_rearm_uses_local_dac_now(),
+        slot->settings.outputDevice,
+        mixDevice);
+}
+
 namespace device {
 
 namespace {
@@ -650,6 +662,19 @@ int quantap_source_to_sink_may_configure_dsp_feeder(int playing, double lockedHz
         return 1;
     }
     return lockedHz >= quantap_pcm_min_rate() ? 1 : 0;
+}
+
+int quantap_sourcesink_local_dac_waiting_for_device(
+    int usesLocalDAC,
+    uint32_t outputDevice,
+    uint32_t mixDevice) {
+    if (usesLocalDAC == 0) {
+        return 0;
+    }
+    if (outputDevice == 0) {
+        return 1;
+    }
+    return (mixDevice != 0 && outputDevice == mixDevice) ? 1 : 0;
 }
 
 int quantap_sourcesink_may_program_dac(double lockedHz) {

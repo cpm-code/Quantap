@@ -54,7 +54,7 @@ constexpr auto kDither = std::to_array<DSPParameterPresentationRow>({
     {.code = quantapDSPDitherTPDF, .persist = "tpdf", .picker = "TPDF", .shortLabel = "TPDF", .whatItIs = "Triangular PDF (±1 LSB)."},
     {.code = quantapDSPDitherRPDF, .persist = "rpdf", .picker = "RPDF", .shortLabel = "RPDF", .whatItIs = "Rectangular PDF (±0.5 LSB). Harmonics can remain."},
     {.code = quantapDSPDitherTruncate, .persist = "truncate", .picker = "Truncate", .shortLabel = "truncate", .whatItIs = "Nearest 24/32-bit integer, no dither. Not bit-perfect Source Out."},
-    {.code = quantapDSPDitherPsychoacoustic, .persist = "psychoacoustic", .picker = "Psychoacoustic (16-bit)", .shortLabel = "Psycho-NS", .whatItIs = "3rd-order F-weighted shaping for 16-bit/44.1-48k. Auto-falls back to HP-TPDF+NS at 24/32-bit or above 48 kHz."},
+    {.code = quantapDSPDitherPsychoacoustic, .persist = "psychoacoustic", .picker = "Psychoacoustic", .shortLabel = "Psycho-NS", .whatItIs = "9th-order F-weighted shaping at 16-bit/44.1–48 kHz, 3rd-order at 88.2–96 kHz, and 5th/7th-order ultrasonic shaping at 16/24-bit 176.4–768 kHz. Auto-falls back to HP-TPDF+NS at 24-bit ≤96 kHz or 32-bit."},
 });
 
 constexpr auto kPrototype = std::to_array<DSPParameterPresentationRow>({

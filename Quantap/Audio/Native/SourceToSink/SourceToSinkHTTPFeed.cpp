@@ -214,11 +214,7 @@ extern "C" void quantap_source_to_sink_arm_http_feed_from_path(const QuantapSess
 }
 
 extern "C" void quantap_source_to_sink_arm_http_feed(void) {
-    QuantapSessionExecutionPlayBindings path{};
-    if (quantap_play_path_copy(&path) == 0) {
-        return;
-    }
-    armHTTPFeedFromPath(&path);
+    quantap::control::armPublishedPlayPathHTTPFeed();
 }
 
 extern "C" void quantap_source_to_sink_disarm_http_feed(void) {

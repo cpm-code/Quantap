@@ -25,7 +25,6 @@ struct DACIntegerLayout: Equatable, Sendable {
 }
 
 typealias DACHALClientKind = QuantapDACHALClientKind
-typealias HPTPDFDither = QuantapHPTPDFDither
 
 extension QuantapDACHALClientKind: Equatable {
     public static func == (lhs: Self, rhs: Self) -> Bool {
@@ -93,54 +92,15 @@ extension QuantapDACHALClientKind: Equatable {
     }
 }
 
-extension QuantapHPTPDFDither: Equatable {
-    public static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.state == rhs.state && lhs.prevL == rhs.prevL && lhs.prevR == rhs.prevR
+enum DACControlSnapshotBridge {
+    static func read(_ loop: OpaquePointer?) -> QuantapDACControlSnapshot {
+        guard let loop else { return QuantapDACControlSnapshot() }
+        var snap = QuantapDACControlSnapshot()
+        quantap_control_dac_snapshot(loop, &snap)
+        return snap
     }
 
-    init(seed: UInt32 = 0x5EED_A11D) {
-        self.init()
-        state = seed
-        prevL = 0
-        prevR = 0
-    }
-
-    mutating func withLiveDitherState<R>(
-        _ body: (
-            UnsafeMutablePointer<UInt32>,
-            UnsafeMutablePointer<Double>,
-            UnsafeMutablePointer<Double>
-        ) throws -> R
-    ) rethrows -> R {
-        try withUnsafeMutablePointer(to: &state) { s in
-            try withUnsafeMutablePointer(to: &prevL) { l in
-                try withUnsafeMutablePointer(to: &prevR) { r in
-                    try body(s, l, r)
-                }
-            }
-        }
-    }
-
-    mutating func gridWord(_ x: Double, block: Int32, pipeBytes: Int32, channel: Int32) -> Int32 {
-        quantap_grid_word(x, block, pipeBytes, &state, &prevL, &prevR, channel)
-    }
-
-    mutating func fillIntegerSlice(
-        abl: UnsafeMutablePointer<AudioBufferList>,
-        packed: UnsafePointer<UInt8>,
-        frames: Int32,
-        gotFrames: Int32,
-        pipeBytesPerSample: Int32,
-        containerBytes: Int32,
-        bits: Int32,
-        alignedHigh: Int32,
-        gain: Float,
-        gainEnd: Float
-    ) -> QuantapDACFillPeaks {
-        quantap_dac_fill_integer(
-            abl, packed, frames, gotFrames, pipeBytesPerSample,
-            containerBytes, bits, alignedHigh, gain, gainEnd,
-            &state, &prevL, &prevR
-        )
+    static func ticketDone(_ ticket: UInt64, loop: OpaquePointer?) -> Bool {
+        read(loop).doneTicket >= ticket
     }
 }

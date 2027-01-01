@@ -90,6 +90,59 @@ double applyBoxSmooth(
     return x;
 }
 
+double computeStereoPeakAndEnvelopeOS(
+    const double* left,
+    const double* right,
+    int nOS,
+    double fd,
+    double sd,
+    double& fp,
+    double& sp) noexcept {
+    const double fd2 = fd * fd, fd3 = fd2 * fd, fd4 = fd2 * fd2;
+    const double fd5 = fd4 * fd, fd6 = fd4 * fd2, fd7 = fd4 * fd3, fd8 = fd4 * fd4;
+    const double sd2 = sd * sd, sd3 = sd2 * sd, sd4 = sd2 * sd2;
+    const double sd5 = sd4 * sd, sd6 = sd4 * sd2, sd7 = sd4 * sd3, sd8 = sd4 * sd4;
+    const float64x2_t vf0 = {fd7, fd6};
+    const float64x2_t vf1 = {fd5, fd4};
+    const float64x2_t vf2 = {fd3, fd2};
+    const float64x2_t vf3 = {fd, 1.0};
+    const float64x2_t vs0 = {sd7, sd6};
+    const float64x2_t vs1 = {sd5, sd4};
+    const float64x2_t vs2 = {sd3, sd2};
+    const float64x2_t vs3 = {sd, 1.0};
+    float64x2_t vmax0 = vdupq_n_f64(0.0);
+    float64x2_t vmax1 = vdupq_n_f64(0.0);
+    double fastP = fp;
+    double slowP = sp;
+    int i = 0;
+    for (; i + 8 <= nOS; i += 8) {
+        const float64x2_t p0 = vmaxq_f64(vabsq_f64(vld1q_f64(left + i)), vabsq_f64(vld1q_f64(right + i)));
+        const float64x2_t p1 = vmaxq_f64(vabsq_f64(vld1q_f64(left + i + 2)), vabsq_f64(vld1q_f64(right + i + 2)));
+        const float64x2_t p2 = vmaxq_f64(vabsq_f64(vld1q_f64(left + i + 4)), vabsq_f64(vld1q_f64(right + i + 4)));
+        const float64x2_t p3 = vmaxq_f64(vabsq_f64(vld1q_f64(left + i + 6)), vabsq_f64(vld1q_f64(right + i + 6)));
+        vmax0 = vmaxq_f64(vmax0, vmaxq_f64(p0, p1));
+        vmax1 = vmaxq_f64(vmax1, vmaxq_f64(p2, p3));
+        const float64x2_t mf = vmaxq_f64(
+            vmaxq_f64(vmulq_f64(p0, vf0), vmulq_f64(p1, vf1)),
+            vmaxq_f64(vmulq_f64(p2, vf2), vmulq_f64(p3, vf3)));
+        const float64x2_t ms = vmaxq_f64(
+            vmaxq_f64(vmulq_f64(p0, vs0), vmulq_f64(p1, vs1)),
+            vmaxq_f64(vmulq_f64(p2, vs2), vmulq_f64(p3, vs3)));
+        fastP = std::max(fastP * fd8, vmaxvq_f64(mf));
+        slowP = std::max(slowP * sd8, vmaxvq_f64(ms));
+    }
+    double tpMax = vmaxvq_f64(vmaxq_f64(vmax0, vmax1));
+    for (; i < nOS; ++i) {
+        const double p = std::max(std::abs(left[i]), std::abs(right[i]));
+        if (p > tpMax) tpMax = p;
+        fastP = std::max(p, fastP * fd);
+        slowP = std::max(p, slowP * sd);
+    }
+    fp = fastP;
+    sp = slowP;
+    return tpMax;
+}
+
 double computeStereoPeakOS(
     const double* left,
     const double* right,
@@ -382,6 +435,12 @@ void TruePeakLimiter::downsample(const double* in, int nOS, double* out, int ch)
 
         std::memcpy(histE, workE + lenH, static_cast<size_t>(h) * dbl);
         std::memcpy(histO, workO + lenH, static_cast<size_t>(h) * dbl);
+        if (k == 0) {
+            // Clip in parallel per channel while `out` is hot in L1/L2 cache.
+            const double ceiling = mCeiling;
+            const double neg = -ceiling;
+            vDSP_vclipD(dst, 1, &neg, &ceiling, dst, 1, static_cast<vDSP_Length>(lenH));
+        }
         cur = dst;
         len = lenH;
     }
@@ -403,12 +462,6 @@ void TruePeakLimiter::processPlanar(double* left, double* right, int frames) {
         upsampleStereo(left + offset, right + offset, n, mOSL.data(), mOSR.data());
         tpIn = std::max(tpIn, limitOS(mOSL.data(), mOSR.data(), nOS, minG));
         downsampleStereo(mOSL.data(), mOSR.data(), nOS, left + offset, right + offset);
-        // Finite samples only; vDSP_vclipD matches clamp.
-        double ceiling = mCeiling;
-        double neg = -ceiling;
-        const vDSP_Length nOut = static_cast<vDSP_Length>(n);
-        vDSP_vclipD(left + offset, 1, &neg, &ceiling, left + offset, 1, nOut);
-        vDSP_vclipD(right + offset, 1, &neg, &ceiling, right + offset, 1, nOut);
         offset += n;
     }
     mTruePeakIn = static_cast<float>(tpIn);
@@ -472,29 +525,9 @@ double TruePeakLimiter::limitOS(double* left, double* right, int nOS, double& mi
         mBrickCurrent = targetBrick;
         mBrickStep = 0.0;
     }
-    const vDSP_Length n = static_cast<vDSP_Length>(nOS);
     double* peak = mPeakOS.data();
     double* oldL = mDelayedL.data();
     double* oldR = mDelayedR.data();
-
-    // Inputs are finite; fused NEON pass computes peak[i] = max(|L[i]|, |R[i]|) and tpMax.
-    const double tpMax = computeStereoPeakOS(left, right, peak, nOS);
-
-    // Slot w holds sample from t - n; gain is smoothed sliding min over [t - n, t].
-    int write = mWrite;
-    if (write < 0 || write >= nDel) {
-        write = 0;
-        mWrite = 0;
-    }
-    shiftDelay(mDelayL.data(), nDel, write, left, oldL, nOS);
-    shiftDelay(mDelayR.data(), nDel, write, right, oldR, nOS);
-    {
-        int w = write + (nOS % nDel);
-        if (w >= nDel) {
-            w -= nDel;
-        }
-        mWrite = w;
-    }
 
     const int box = mBox;
     const bool dequeUnity = (mDequeCount == 0) ||
@@ -513,43 +546,35 @@ double TruePeakLimiter::limitOS(double* left, double* right, int nOS, double& mi
                              static_cast<int>(mDequeTime.size()) >= nDel + 1 &&
                              mDequeValue.size() == mDequeTime.size();
     const bool slewingBrick = mBrickCurrent > targetBrick || mBrickStep > 0.0;
-    if (tpMax <= brick && !slewingBrick && mG == 1.0 && dequeUnity && boxesSteady) {
-        double fp = mFastPeak;
-        double sp = mSlowPeak;
-        const double fd = mFastDecay;
-        const double sd = mSlowDecay;
-        const double fd2 = fd * fd, fd3 = fd2 * fd, fd4 = fd2 * fd2;
-        const double fd5 = fd4 * fd, fd6 = fd4 * fd2, fd7 = fd4 * fd3, fd8 = fd4 * fd4;
-        const double sd2 = sd * sd, sd3 = sd2 * sd, sd4 = sd2 * sd2;
-        const double sd5 = sd4 * sd, sd6 = sd4 * sd2, sd7 = sd4 * sd3, sd8 = sd4 * sd4;
-        const float64x2_t vf0 = {fd7, fd6};
-        const float64x2_t vf1 = {fd5, fd4};
-        const float64x2_t vf2 = {fd3, fd2};
-        const float64x2_t vf3 = {fd, 1.0};
-        const float64x2_t vs0 = {sd7, sd6};
-        const float64x2_t vs1 = {sd5, sd4};
-        const float64x2_t vs2 = {sd3, sd2};
-        const float64x2_t vs3 = {sd, 1.0};
-        int i = 0;
-        for (; i + 8 <= nOS; i += 8) {
-            const float64x2_t p0 = vld1q_f64(peak + i);
-            const float64x2_t p1 = vld1q_f64(peak + i + 2);
-            const float64x2_t p2 = vld1q_f64(peak + i + 4);
-            const float64x2_t p3 = vld1q_f64(peak + i + 6);
-            const float64x2_t mf = vmaxq_f64(
-                vmaxq_f64(vmulq_f64(p0, vf0), vmulq_f64(p1, vf1)),
-                vmaxq_f64(vmulq_f64(p2, vf2), vmulq_f64(p3, vf3)));
-            const float64x2_t ms = vmaxq_f64(
-                vmaxq_f64(vmulq_f64(p0, vs0), vmulq_f64(p1, vs1)),
-                vmaxq_f64(vmulq_f64(p2, vs2), vmulq_f64(p3, vs3)));
-            fp = std::max(fp * fd8, vmaxvq_f64(mf));
-            sp = std::max(sp * sd8, vmaxvq_f64(ms));
+    const bool canTryUnity = !slewingBrick && mG == 1.0 && dequeUnity && boxesSteady;
+
+    double tpMax = 0.0;
+    double fp = mFastPeak;
+    double sp = mSlowPeak;
+    if (canTryUnity) {
+        // Fused NEON peak + dual-TC decay skips writing/reading mPeakOS on steady unity blocks.
+        tpMax = computeStereoPeakAndEnvelopeOS(left, right, nOS, mFastDecay, mSlowDecay, fp, sp);
+    } else {
+        tpMax = computeStereoPeakOS(left, right, peak, nOS);
+    }
+
+    // Slot w holds sample from t - n; gain is smoothed sliding min over [t - n, t].
+    int write = mWrite;
+    if (write < 0 || write >= nDel) {
+        write = 0;
+        mWrite = 0;
+    }
+    shiftDelay(mDelayL.data(), nDel, write, left, oldL, nOS);
+    shiftDelay(mDelayR.data(), nDel, write, right, oldR, nOS);
+    {
+        int w = write + (nOS % nDel);
+        if (w >= nDel) {
+            w -= nDel;
         }
-        for (; i < nOS; ++i) {
-            const double tp = peak[i];
-            fp = std::max(tp, fp * fd);
-            sp = std::max(tp, sp * sd);
-        }
+        mWrite = w;
+    }
+
+    if (canTryUnity && tpMax <= brick) {
         mFastPeak = fp;
         mSlowPeak = sp;
         mT += nOS;
@@ -564,10 +589,19 @@ double TruePeakLimiter::limitOS(double* left, double* right, int nOS, double& mi
         }
         if (mUnitySamples < (1LL << 60)) mUnitySamples += nOS;
         minG = std::min(minG, 1.0);
+        // Only the first min(nDel, nOS) delayed samples came from prior blocks; the tail is already <= tpMax <= brick.
+        const vDSP_Length clipN = static_cast<vDSP_Length>(std::min(nDel, nOS));
         const double lo = -brick;
-        vDSP_vclipD(oldL, 1, &lo, &brick, left, 1, n);
-        vDSP_vclipD(oldR, 1, &lo, &brick, right, 1, n);
+        vDSP_vclipD(oldL, 1, &lo, &brick, oldL, 1, clipN);
+        vDSP_vclipD(oldR, 1, &lo, &brick, oldR, 1, clipN);
+        std::swap(mOSL, mDelayedL);
+        std::swap(mOSR, mDelayedR);
         return tpMax;
+    }
+
+    if (canTryUnity) {
+        // Rare first-transient fallback: populate mPeakOS for envelopeGains.
+        (void)computeStereoPeakOS(left, right, peak, nOS);
     }
 
     // Gain lands in `peak` as each requirement is consumed.
@@ -575,7 +609,9 @@ double TruePeakLimiter::limitOS(double* left, double* right, int nOS, double& mi
     const double blockMin = envelopeGains(gain, nOS, brick);
     minG = std::min(minG, blockMin);
 
-    applyLimitedGainsOS(oldL, oldR, gain, left, right, nOS, brick);
+    applyLimitedGainsOS(oldL, oldR, gain, oldL, oldR, nOS, brick);
+    std::swap(mOSL, mDelayedL);
+    std::swap(mOSR, mDelayedR);
     return tpMax;
 }
 

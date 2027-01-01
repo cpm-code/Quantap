@@ -137,7 +137,8 @@ struct DSPAdvancedGoldenTests {
         #expect(soxImg.joined.contains("centered between"), "\(soxImg.joined)")
 
         let apod = DSPComboCopy.make(snap(phase: .apodizing, passband: .steep, allowImaging: true))
-        #expect(apod.joined.contains("90%"), "\(apod.joined)")
+        #expect(apod.joined.contains("20 kHz"), "\(apod.joined)")
+        #expect(apod.joined.contains("22.05 kHz"), "\(apod.joined)")
         #expect(apod.joined.contains("do not apply"), "\(apod.joined)")
         #expect(!(apod.joined.contains("99%")), "\(apod.joined)")
         #expect(!(apod.joined.contains("Imaging is on")), "\(apod.joined)")

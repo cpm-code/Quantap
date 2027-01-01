@@ -122,20 +122,27 @@ final class SessionVolumeController {
 
     var dacVolumeDecibelText: String? {
         guard !effectiveOutputMuted else { return nil }
-        return hardwareVolumeDecibels.map { String(format: "%+.1f dB", $0) }
+        return hardwareVolumeDecibels.map { String(format: "%+.1f dB", abs($0) < 0.05 ? 0.0 : $0) }
+    }
+
+    var dacVolumeBoostDecibels: Double? {
+        guard !effectiveOutputMuted, case .bumped(let db) = unitVolumeDACBumpDecision() else { return nil }
+        return db
+    }
+
+    var dacVolumeBoostText: String? {
+        dacVolumeBoostDecibels.map { String(format: "(%+.1f dB)", $0) }
     }
 
     var dacVolumeRow: String {
         if effectiveOutputMuted { return "Mute" }
         let pct = outputVolumePercent
-        let dbText = dacVolumeDecibelText
-        if usesHardwareVolume {
-            let kind = hardwareVolumeKind.shortLabel
-            if let dbText { return "\(kind) \(pct)% · \(dbText)" }
-            return "\(kind) \(pct)%"
+        let prefix = usesHardwareVolume ? hardwareVolumeKind.shortLabel : "PCM"
+        let base = dacVolumeDecibelText.map { "\(prefix) \(pct)% · \($0)" } ?? "\(prefix) \(pct)%"
+        if let boostText = dacVolumeBoostText {
+            return "\(base) \(boostText)"
         }
-        if let dbText { return "PCM \(pct)% · \(dbText)" }
-        return "PCM \(pct)%"
+        return base
     }
 
     var dacHardwareRow: String {

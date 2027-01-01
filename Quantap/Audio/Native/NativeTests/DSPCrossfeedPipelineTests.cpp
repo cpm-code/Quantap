@@ -22,7 +22,7 @@ constexpr int kFrames = 1024;
 
 QuantapDSPLiveGraph* openGraph() {
     QuantapDSPLiveAssembleRequest request{};
-    request.phase = quantapDSPPhaseLinear;
+    request.phase = quantapDSPPhaseMinimum;
     request.passband = quantapDSPPassbandBrickWall;
     request.prototype = quantapDSPPrototypeKaiser;
     request.phaseMath = quantapDSPPhaseMathSoxLerp;

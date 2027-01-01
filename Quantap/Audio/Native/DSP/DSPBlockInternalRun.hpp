@@ -153,6 +153,7 @@ struct QuantapDSPRun {
     std::atomic<int> toneAB{0};
     std::atomic<int> solo{0};
     std::atomic<int> crossfeed{0};
+    std::atomic<int> binaural{0};
     std::atomic<uint64_t> loudness{0};
     std::atomic<int> compareCrossfeed{-1};
     std::atomic<int> dither{0};
@@ -270,6 +271,12 @@ struct QuantapDSPRun {
     std::atomic<float> lastOutGainL{1};
     std::atomic<float> lastOutGainR{1};
     std::atomic<int> lastOutGainActive{0};
+    std::atomic<float> lastLimitTruePeakIn{0};
+    std::atomic<int32_t> lastLimitOversampling{0};
+    std::atomic<double> lastLimitDetectionRate{0};
+    std::atomic<int32_t> lastLoudnessActive{0};
+    std::atomic<int32_t> lastPEQDelaySamples{0};
+    std::atomic<int32_t> lastLimitDelaySamples{0};
     std::atomic<double> lastTapRate{0};
     std::atomic<double> lastPipeRate{0};
     std::atomic<uint64_t> lastWidenNs{0};
@@ -467,6 +474,7 @@ void dspRunProcessCompare(
     QuantapDSPRun* run,
     QuantapDSPBlock* b,
     const RunScratch& scratch,
+    uint64_t blockStartByte,
     uint64_t cEpoch,
     uint32_t chromeMask,
     int frames,

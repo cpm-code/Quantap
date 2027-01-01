@@ -1,6 +1,7 @@
 #include "AudioDecoder.hpp"
 #include "ID3v2Parser.hpp"
 #include "NativeTestAssert.hpp"
+#include "NativeTestFileHelpers.hpp"
 #include "ReplayGainParse.hpp"
 
 #include <AudioToolbox/AudioToolbox.h>
@@ -333,20 +334,7 @@ std::vector<uint8_t> makeMoovWithMeta(
 }
 
 std::string writeTempBytesRG(const std::vector<uint8_t>& bytes, const char* ext) {
-    char tmpl[128]{};
-    std::snprintf(tmpl, sizeof(tmpl), "/tmp/quantap_rg_XXXXXX");
-    const int fd = mkstemp(tmpl);
-    QUANTAP_NATIVE_EXPECT(fd >= 0);
-    close(fd);
-    std::string path = std::string(tmpl) + ext;
-    std::rename(tmpl, path.c_str());
-    std::FILE* f = std::fopen(path.c_str(), "wb");
-    QUANTAP_NATIVE_EXPECT(f != nullptr);
-    if (f != nullptr) {
-        std::fwrite(bytes.data(), 1, bytes.size(), f);
-        std::fclose(f);
-    }
-    return path;
+    return quantap::native_test::writeTempTestFile("quantap_rg_", bytes, ext);
 }
 
 QUANTAP_NATIVE_TEST_VOID(testMP4QuickTimeHeaderlessMetaAndMoovAfterMdat) {

@@ -167,7 +167,8 @@ extension SessionDSPModel {
                     || (session.dspAB.abEffectiveListenIsB && session.dspAB.dspABPEQSlot == .bypass)
             ),
             toneTrimDb: session.dsp.dspTone.trimDb,
-            crossfeedCode: session.dsp.dspCrossfeed
+            crossfeedCode: session.dsp.dspCrossfeed,
+            binauralCode: session.dsp.dspBinaural
         )
     }
 
@@ -208,8 +209,10 @@ extension SessionDSPModel {
         }
         let found = configs.first { $0.curve == curve }
             ?? configs.first { $0.curve.matchesShape(of: curve) }
+            ?? configs.first { $0.curve.matchesBaseShape(of: curve) }
             ?? DSPToneUserConfig.factory.first { $0.curve == curve }
             ?? DSPToneUserConfig.factory.first { $0.curve.matchesShape(of: curve) }
+            ?? DSPToneUserConfig.factory.first { $0.curve.matchesBaseShape(of: curve) }
         matchedToneConfigKey = (curve, configs)
         matchedToneConfigCached = found
         return found

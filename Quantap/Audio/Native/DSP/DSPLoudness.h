@@ -10,6 +10,19 @@ QUANTAP_EXTERN_C_BEGIN
 /// bit 0: enabled (0|1)
 /// bits 1..10: attenTenthsDb (0..400 -> 0.0..40.0 dB below reference)
 /// bits 11..18: strengthPct (0..100 -> 0%..100%)
+/// bits 20..28: DSP stereo balance (0 = none, else balance + 128)
+/// bits 32..47: DSP soft-volume gain (0 = unity, 1 = silence, 2..65535 = 0.002 dB/step)
+/// bit 48: optional -3 dB pre-upsample ISP headroom trim
+enum : uint64_t {
+    quantapLoudnessCodeBaseMask = 0x7FFFFULL,
+    quantapLoudnessCodeBalanceShift = 20ULL,
+    quantapLoudnessCodeBalanceMask = 0x1FFULL,
+    quantapLoudnessCodeSoftGainShift = 32ULL,
+    quantapLoudnessCodeSoftGainMask = 0xFFFFULL,
+    quantapLoudnessCodeISPHeadroomShift = 48ULL,
+    quantapLoudnessCodeISPHeadroomBit = 1ULL << 48,
+};
+
 typedef struct QuantapLoudnessDesign {
     double sampleRate;
     double attenDb;
@@ -35,3 +48,15 @@ uint64_t quantap_loudness_code_clamp(uint64_t code);
 void quantap_loudness_design(uint64_t code, double sampleRate, QuantapLoudnessDesign* _Nullable out);
 
 QUANTAP_EXTERN_C_END
+
+#if defined(__cplusplus)
+inline constexpr uint64_t kQuantapLoudnessCodeUpperMask =
+    (quantapLoudnessCodeBalanceMask << quantapLoudnessCodeBalanceShift) |
+    (quantapLoudnessCodeSoftGainMask << quantapLoudnessCodeSoftGainShift) |
+    quantapLoudnessCodeISPHeadroomBit;
+
+inline uint64_t quantapLoudnessCodeClampPacked(uint64_t code) {
+    return quantap_loudness_code_clamp(code & quantapLoudnessCodeBaseMask) |
+           (code & kQuantapLoudnessCodeUpperMask);
+}
+#endif

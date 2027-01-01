@@ -1,4 +1,5 @@
 #include "DSPExplainerPresentationInternal.hpp"
+#include "DSPBinaural.h"
 #include "DSPCrossfeed.h"
 
 #include <array>
@@ -38,9 +39,11 @@ const char* dspExplainerToneBadge(int32_t toneShaping) {
     return "PEQ";
 }
 
-void dspExplainerAddCrossfeedChip(QuantapDSPExplainerStoryPresentation* out, int32_t code) {
-    if (quantap_crossfeed_code_preset(code) != quantapCrossfeedOff) {
+void dspExplainerAddStageChip(QuantapDSPExplainerStoryPresentation* out, int32_t crossfeedCode, int32_t binauralCode) {
+    if (quantap_crossfeed_code_preset(crossfeedCode) != quantapCrossfeedOff) {
         dspExplainerAddChip(out, "Crossfeed");
+    } else if (quantap_binaural_code_preset(binauralCode) != quantapBinauralOff) {
+        dspExplainerAddChip(out, "HRTF");
     }
 }
 
@@ -74,7 +77,7 @@ void paintHold(const QuantapDSPExplainerFacts& f, QuantapDSPExplainerStoryPresen
         (void)formatInto(lchip, "{:d}×", L);
         dspExplainerAddChip(out, lchip);
         dspExplainerAddChip(out, badge);
-        dspExplainerAddCrossfeedChip(out, f.crossfeedCode);
+        dspExplainerAddStageChip(out, f.crossfeedCode, f.binauralCode);
         dspExplainerAddChip(out, "no dither");
     } else {
         presentationCopy(out->ringBuf, sizeof(out->ringBuf),
@@ -84,7 +87,7 @@ void paintHold(const QuantapDSPExplainerFacts& f, QuantapDSPExplainerStoryPresen
         char lchip[16];
         (void)formatInto(lchip, "{:d}×", L);
         dspExplainerAddChip(out, lchip);
-        dspExplainerAddCrossfeedChip(out, f.crossfeedCode);
+        dspExplainerAddStageChip(out, f.crossfeedCode, f.binauralCode);
         dspExplainerAddChip(out, "no dither");
     }
     presentationCopy(out->extraBuf, sizeof(out->extraBuf),
@@ -116,7 +119,7 @@ void paintCompare(const QuantapDSPExplainerFacts& f, QuantapDSPExplainerStoryPre
         (void)formatInto(lchip, "{:d}×", L);
         dspExplainerAddChip(out, lchip);
         dspExplainerAddChip(out, "Filling");
-        dspExplainerAddCrossfeedChip(out, f.crossfeedCode);
+        dspExplainerAddStageChip(out, f.crossfeedCode, f.binauralCode);
         return;
     }
     (void)formatInto(out->headlineBuf, "A/B {} · {:d}× → {}", name, L, f.outputRateLabel);
@@ -139,7 +142,7 @@ void paintCompare(const QuantapDSPExplainerFacts& f, QuantapDSPExplainerStoryPre
     if (f.abPEQOff != 0) {
         dspExplainerAddChip(out, "no curve");
     }
-    dspExplainerAddCrossfeedChip(out, f.crossfeedCode);
+    dspExplainerAddStageChip(out, f.crossfeedCode, f.binauralCode);
 }
 
 void paintExtras(
@@ -220,7 +223,7 @@ void paintChipsAndFillCaption(
     } else if (live.toneShaping != 0) {
         dspExplainerAddChip(out, dspExplainerToneBadge(live.toneShaping));
     }
-    dspExplainerAddCrossfeedChip(out, live.crossfeedCode);
+    dspExplainerAddStageChip(out, live.crossfeedCode, live.binauralCode);
     char limitChip[48];
     (void)formatInto(limitChip, "Limit {}", dspExplainerLimitPicker(live.limitCeilingDb));
     dspExplainerAddChip(out, limitChip);
@@ -307,7 +310,7 @@ void paintMake(const QuantapDSPExplainerFacts& f, QuantapDSPExplainerStoryPresen
         out->fillCaptionBuf[0] = '\0';
         presentationCopy(out->pipelineFilterBuf, sizeof(out->pipelineFilterBuf), "×1 bypass");
         dspExplainerAddChip(out, "1×");
-        dspExplainerAddCrossfeedChip(out, live.crossfeedCode);
+        dspExplainerAddStageChip(out, live.crossfeedCode, live.binauralCode);
         return;
     }
 

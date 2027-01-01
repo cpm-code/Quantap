@@ -297,7 +297,8 @@ namespace {
 
 void halDrainHuntPlayPrepare(Slot* slot) {
     const SlotJobState& ls = slotLoopState(slot);
-    if (quantap_sourcesink_hunt_may_configure_dsp(
+    if (halLocalDACWaitingForDevice(slot) == 0 &&
+        quantap_sourcesink_hunt_may_configure_dsp(
             ls.job == Job::kStart ? 1 : 0, (slot->settings.dspOn != 0 && halDSPNeedsConfigure(slot) != 0) ? 1 : 0) != 0) {
         (void)halConfigureDSP(slot);
         return;

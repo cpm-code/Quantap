@@ -198,11 +198,19 @@ extension StageStatusView {
             }(),
             rowHelps: [
                 "Caps": session.dsp.dacCapsHelp,
-                "Volume": VolumeRowChrome.rowHelp(base: volumeHelp, note: peq.note),
+                "Volume": VolumeRowChrome.rowHelp(
+                    base: volumeHelp,
+                    note: VolumeRowChrome.volumeNote(
+                        capNote: peq.note,
+                        boostDecibels: session.volume.dacVolumeBoostDecibels,
+                        breakdown: session.volume.dacVolumeBoostBreakdown
+                    )
+                ),
             ].merging(session.devices.dacCardRowHelps) { $1 },
             rowAccentSuffixes: VolumeRowChrome.decibelAccent(
                 atPEQCap: !peq.note.isEmpty,
-                decibels: session.volume.dacVolumeDecibelText
+                decibels: session.volume.dacVolumeDecibelText,
+                boost: session.volume.dacVolumeBoostText
             ).map { ["Volume": $0] } ?? [:],
             extraBadge: session.volume.dacClientBadge,
             extraBadgeColor: DACClientBadgeTone.tone(

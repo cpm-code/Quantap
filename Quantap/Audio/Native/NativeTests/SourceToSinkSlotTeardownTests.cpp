@@ -694,6 +694,66 @@ void testCompareToneDoesNotFallbackToLiveWhenUnstaged() {
     quantap_source_to_sink_stage_tone_spec(0, &off);
 }
 
+void testDSPRunDisplayPreservesLimiterLoudnessAndDelayFields() {
+    QuantapControl* liveCtrl = quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
+    QUANTAP_NATIVE_EXPECT(liveCtrl != nullptr);
+    Slot* liveSlot = claim(liveCtrl);
+    QUANTAP_NATIVE_EXPECT(liveSlot != nullptr);
+
+    QuantapDSPRun* run = quantap_dsp_run_create();
+    QUANTAP_NATIVE_EXPECT(run != nullptr);
+    QuantapDSPChrome disp{};
+    disp.tapRate = 96000.0;
+    disp.pipeRate = 384000.0;
+    disp.limitGain = 0.85f;
+    disp.limitTruePeakIn = 1.125f;
+    disp.limitOversampling = 4;
+    disp.limitDetectionRate = 1536000.0;
+    disp.loudnessActive = 1;
+    disp.peqDelaySamples = 8191;
+    disp.limitDelaySamples = 384;
+    dspRunNoteDisplay(run, disp);
+
+    QuantapDSPChrome copied{};
+    quantap_dsp_run_copy_display(run, &copied);
+    QUANTAP_NATIVE_EXPECT_NEAR(double(copied.limitTruePeakIn), 1.125);
+    QUANTAP_NATIVE_EXPECT_EQ(copied.limitOversampling, 4);
+    QUANTAP_NATIVE_EXPECT_NEAR(copied.limitDetectionRate, 1536000.0);
+    QUANTAP_NATIVE_EXPECT_EQ(copied.loudnessActive, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(copied.peqDelaySamples, 8191);
+    QUANTAP_NATIVE_EXPECT_EQ(copied.limitDelaySamples, 384);
+
+    storeHALPointer(liveSlot, &HAL::dspRun, run);
+    QuantapSessionExecutionPlayBindings bindings{};
+    bindings.control = liveCtrl;
+    quantap_play_path_publish(&bindings);
+
+    QuantapSourceToSinkDSPChrome chrome{};
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_source_to_sink_copy_dsp_chrome(&chrome), 1);
+    QUANTAP_NATIVE_EXPECT_NEAR(double(chrome.limitTruePeakIn), 1.125);
+    QUANTAP_NATIVE_EXPECT_EQ(chrome.limitOversampling, 4);
+    QUANTAP_NATIVE_EXPECT_NEAR(chrome.limitDetectionRate, 1536000.0);
+    QUANTAP_NATIVE_EXPECT_EQ(chrome.loudnessActive, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(chrome.peqDelaySamples, 8191);
+    QUANTAP_NATIVE_EXPECT_EQ(chrome.limitDelaySamples, 384);
+
+    QuantapDSPChrome cleared{};
+    dspRunNoteDisplay(run, cleared);
+    quantap_dsp_run_copy_display(run, &copied);
+    QUANTAP_NATIVE_EXPECT_NEAR(double(copied.limitTruePeakIn), 0.0);
+    QUANTAP_NATIVE_EXPECT_EQ(copied.limitOversampling, 0);
+    QUANTAP_NATIVE_EXPECT_NEAR(copied.limitDetectionRate, 0.0);
+    QUANTAP_NATIVE_EXPECT_EQ(copied.loudnessActive, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(copied.peqDelaySamples, 0);
+    QUANTAP_NATIVE_EXPECT_EQ(copied.limitDelaySamples, 0);
+
+    quantap_play_path_clear();
+    storeHALPointer(liveSlot, &HAL::dspRun, static_cast<QuantapDSPRun*>(nullptr));
+    quantap_dsp_run_release(run);
+    unbindSlot(liveCtrl);
+    quantap_control_destroy(liveCtrl);
+}
+
 } // namespace
 
 QUANTAP_NATIVE_TEST_VOID(SourceToSinkSlotTeardownTests) {
@@ -710,4 +770,5 @@ QUANTAP_NATIVE_TEST_VOID(SourceToSinkSlotTeardownTests) {
     testDACControlSoftwareZeroSliderAndHandoffDuringDoP();
     testFilePlaybackFeederSeqlockStatusConsistency();
     testCompareToneDoesNotFallbackToLiveWhenUnstaged();
+    testDSPRunDisplayPreservesLimiterLoudnessAndDelayFields();
 }

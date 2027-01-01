@@ -491,9 +491,9 @@ struct UnknownDACUSBWarningSheet: View {
             .disabled(!canDontWarnAgain)
             .infoHover(
                 canDontWarnAgain
-                    ? "Skip this warning for this DAC from now on."
-                    : "Available from the second USB pick for this DAC.",
-                title: "Don't warn again"
+                    ? loc("Skip this warning for this DAC from now on.")
+                    : loc("Available from the second USB pick for this DAC."),
+                title: loc("Don't warn again")
             )
             HStack {
                 Button("Cancel") {

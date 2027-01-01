@@ -146,6 +146,10 @@ extension StreamSession {
 
     func finishPipeModePlan(_ slot: PipeModePlanMemory, reason: String) {
         let result = slot.result.pointee
+        let previousMultiplier = dsp.upsampleMultiplier
+        if result.multiplierValid != 0 {
+            dsp.setUpsampleMultiplier(Int(result.upsampleMultiplier))
+        }
         if result.enabledValid != 0 {
             dsp.setIsUpsamplingEnabled(result.isUpsamplingEnabled != 0)
             let allowRestart = slot.result.pointee.volumePending != 0 && slot.result.pointee.volume.allowClientRestart != 0
@@ -157,9 +161,8 @@ extension StreamSession {
             if !volume.usesHardwareVolume, result.spawn != 1 {
                 slot.result.pointee.volumePending = 1
             }
-        }
-        if result.multiplierValid != 0 {
-            dsp.setUpsampleMultiplier(Int(result.upsampleMultiplier))
+        } else if result.multiplierValid != 0, (previousMultiplier > 1) != (dsp.upsampleMultiplier > 1) {
+            volume.syncUnitVolumeDACBump()
         }
         if result.generationValid != 0 {
             dsp.dspPipeGeneration = result.dspPipeGeneration
@@ -250,6 +253,7 @@ extension StreamSession {
         live.limitCeilingDb = dsp.dspLimitCeiling.db
         live.soloDelta = dsp.dspSoloDelta ? 1 : 0
         live.crossfeedCode = dsp.dspCrossfeed
+        live.binauralCode = dsp.dspBinaural
         live.loudnessCode = currentLoudnessCode(dspEnabledOverride: on)
         if on {
             dspAB.stageSourceToSinkControlAB(&live)

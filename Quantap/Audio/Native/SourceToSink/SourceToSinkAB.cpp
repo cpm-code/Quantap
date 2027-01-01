@@ -76,6 +76,7 @@ void armCompare(Slot* slot, QuantapDSPRun* run, int lookA) {
     const int livePeakB = zohHold ? 0 : quantap_dsp_live_graph_peak_index(graph);
     const int lookB = zohHold ? 0 : quantap_dsp_live_graph_look_ahead_tap_frames(graph);
     const int toneDelayA = quantap_tone_eq_group_delay_tap_frames(slot->hal.dspTone);
+    const int toneDelayB = quantap_tone_eq_group_delay_tap_frames(tone);
     const ABAlign align = abAlign(
         livePeakA > 0 ? livePeakA : want.peakA,
         zohHold ? 0 : (livePeakB > 0 ? livePeakB : want.peakB),
@@ -83,17 +84,19 @@ void armCompare(Slot* slot, QuantapDSPRun* run, int lookA) {
         lookA,
         lookB,
         toneDelayA,
-        quantap_tone_eq_group_delay_tap_frames(tone));
+        toneDelayB);
     void* oldGraph = slot->hal.dspCompareGraph;
     QuantapToneEQ* oldTone = slot->hal.dspCompareTone;
+    // Bypass compare ToneEQ starts flat/unity and stays active so C++ can promote track pre-gain smoothly.
     quantap_dsp_run_set_compare_aligned(
-        run, cmpBlock, align.padAOut, align.padBOut, align.needTapFrames, bypass ? 1 : 0);
+        run, cmpBlock, align.padAOut, align.padBOut, align.needTapFrames, tone != nullptr ? 0 : (bypass ? 1 : 0));
     quantap_dsp_run_set_compare_chrome(run, 1);
     freeCompare(oldGraph, oldTone);
     slot->hal.dspCompareGraph = graph;
     slot->hal.dspCompareTone = tone;
     slot->hal.dspCompareBuilt = want;
     slot->hal.dspCompareToneDelayA = toneDelayA;
+    slot->hal.dspCompareToneDelayB = toneDelayB;
     quantap_rt_log_notef_at(quantapLogAmountGeneral, quantapLogComponentDSP, "play dsp-ab arm kind=%d taps=%d phase=%d L=%d padA=%d padB=%d need=%d bypass=%d",
                             want.abKind,
                             b.filterLength,
@@ -121,6 +124,7 @@ void halDropCompare(Slot* slot) {
     slot->hal.dspCompareTone = nullptr;
     slot->hal.dspCompareBuilt = {};
     slot->hal.dspCompareToneDelayA = 0;
+    slot->hal.dspCompareToneDelayB = 0;
 }
 
 void halApplyAB(Slot* slot) {
@@ -140,13 +144,8 @@ void halApplyAB(Slot* slot) {
         quantap_dsp_run_set_hold_delay(run, holdDelay);
         slot->hal.dspHoldDelay = holdDelay;
     }
-    const int cmpXfeed = want.compareCrossfeedOverride > 0 ? (want.compareCrossfeedOverride - 1) : -1;
-    quantap_dsp_run_set_compare_crossfeed(run, cmpXfeed);
-    const double gainB = (std::isfinite(want.compareGainDb) && std::abs(want.compareGainDb) > 1e-6)
-                             ? quantap::dbToLin(std::clamp(want.compareGainDb, -18.0, 18.0))
-                             : 1.0;
-    quantap_dsp_run_set_compare_gain(run, gainB);
     const int toneDelayA = quantap_tone_eq_group_delay_tap_frames(slot->hal.dspTone);
+    const int toneDelayB = quantap_tone_eq_group_delay_tap_frames(slot->hal.dspCompareTone);
     const int dryHoldDelay = holdDelay + std::max(toneDelayA, 0);
     if (dryHoldDelay != slot->hal.dspDryHoldDelay) {
         dspRunSetDryHoldDelay(run, dryHoldDelay);
@@ -156,10 +155,24 @@ void halApplyAB(Slot* slot) {
     if (!abWantsCompare(want)) {
         halDropCompare(slot);
     } else if (slot->hal.dspCompareGraph == nullptr ||
-               !abSameCompare(slot->hal.dspCompareBuilt, want) ||
-               toneDelayA != slot->hal.dspCompareToneDelayA) {
+               toneDelayA != slot->hal.dspCompareToneDelayA ||
+               toneDelayB != slot->hal.dspCompareToneDelayB) {
         armCompare(slot, run, lookA);
+    } else if (!abSameCompare(slot->hal.dspCompareBuilt, want)) {
+        if (abIsFlatBypassPreGainTransition(slot->hal.dspCompareBuilt, want) &&
+            halCompareToneIsFlatCustomAtRate(slot->hal.dspCompareTone, slot->hal.dspParkHz)) {
+            slot->hal.dspCompareBuilt = want;
+        } else {
+            armCompare(slot, run, lookA);
+        }
     }
+    // Apply after halDropCompare so pure Hold keeps compareGainDb (e.g. -3 dB ISP match).
+    const int cmpXfeed = want.compareCrossfeedOverride > 0 ? (want.compareCrossfeedOverride - 1) : -1;
+    quantap_dsp_run_set_compare_crossfeed(run, cmpXfeed);
+    const double gainB = (std::isfinite(want.compareGainDb) && std::abs(want.compareGainDb) > 1e-6)
+                             ? quantap::dbToLin(std::clamp(want.compareGainDb, -18.0, 18.0))
+                             : 1.0;
+    quantap_dsp_run_set_compare_gain(run, gainB);
     const bool zohHoldCompare = abHoldNeedsCompareBlock(want) && slot->hal.dspCompareGraph != nullptr;
     const int hold = (!zohHoldCompare && want.abOutput == quantapDSPABOutputHold) ? 1 : 0;
     const int holdDry = (hold != 0 && abCompareToneBypass(want)) ? 1 : 0;

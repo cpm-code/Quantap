@@ -160,7 +160,7 @@ struct SetupView: View {
             }
             ForEach(BitPerfectChecklist.Group.allCases, id: \.self) { group in
                 let groupItems = summary.items.filter { $0.group == group }
-                Section(group.rawValue) {
+                Section(group.title) {
                     ForEach(groupItems) { item in
                         checklistRow(item)
                     }
@@ -256,8 +256,8 @@ struct SetupView: View {
                     }
                 ))
                 .infoHover(
-                    "Adds the local HTTP Test output mode in Outputs for pipeline and bit-exact testing.",
-                    title: "Show Test output"
+                    loc("Adds the local HTTP Test output mode in Outputs for pipeline and bit-exact testing."),
+                    title: loc("Show Test output")
                 )
             }
             Section("Audio Engine") {
@@ -266,8 +266,8 @@ struct SetupView: View {
                     set: { session.setTapIOBufferDoublePeriod($0) }
                 ))
                 .infoHover(
-                    "Doubles the DAC audio buffer (~11 ms → ~22 ms) for extra stability. Applies on next start or sample-rate change.",
-                    title: "Double device IO buffer"
+                    loc("Doubles the DAC audio buffer (~11 ms → ~22 ms) for extra stability. Applies on next start or sample-rate change."),
+                    title: loc("Double device IO buffer")
                 )
                 Toggle(SetupAudioEngineChrome.workgroupTitle(showsDAC: session.showsDAC), isOn: Binding(
                     get: { session.useAudioWorkgroup },
@@ -292,8 +292,8 @@ struct SetupView: View {
                     set: { session.setRemoveFade(!$0) }
                 ))
                 .infoHover(
-                    "Applies short click-free ramps on start, pause, seek, stop, and format switches (Local DAC only). Off keeps output strictly bit-exact.",
-                    title: "Fade"
+                    loc("Applies short click-free ramps on start, pause, seek, stop, and format switches (Local DAC only). Off keeps output strictly bit-exact."),
+                    title: loc("Fade")
                 )
                 LabeledContent("Fade-in") {
                     HStack(spacing: 8) {
@@ -315,8 +315,8 @@ struct SetupView: View {
                 }
                 .disabled(session.removeFade)
                 .infoHover(
-                    "Fade-in length on Local DAC start, resume, and seek (0 ms = instant).",
-                    title: "Fade-in"
+                    loc("Fade-in length on Local DAC start, resume, and seek (0 ms = instant)."),
+                    title: loc("Fade-in")
                 )
                 LabeledContent("Fade-out") {
                     HStack(spacing: 8) {
@@ -338,8 +338,8 @@ struct SetupView: View {
                 }
                 .disabled(session.removeFade)
                 .infoHover(
-                    "Fade-out length on Local DAC pause, stop, seek, and format switches (0 ms = instant).",
-                    title: "Fade-out"
+                    loc("Fade-out length on Local DAC pause, stop, seek, and format switches (0 ms = instant)."),
+                    title: loc("Fade-out")
                 )
                 Text("Applies to Local DAC output only (Remote Renderers without volume control cannot fade).")
                     .font(.caption)
@@ -349,8 +349,8 @@ struct SetupView: View {
                     set: { session.setAllowLossyIntro($0) }
                 ))
                 .infoHover(
-                    "Plays Apple Music’s brief cached lossy intro while waiting for lossless to lock. Off stays muted until bit-perfect audio arrives.",
-                    title: "Allow lossy intro"
+                    loc("Plays Apple Music’s brief cached lossy intro while waiting for lossless to lock. Off stays muted until bit-perfect audio arrives."),
+                    title: loc("Allow lossy intro")
                 )
             }
         }
@@ -474,14 +474,17 @@ struct SetupView: View {
                     get: { diagnostics.tapPCMTraceEnabled },
                     set: { analyser.setTapPCMTraceEnabled($0) }
                 ))
-                .infoHover("Per-sample float/i24 rows appear in Diagnostics and tap-probe.log.", title: "PCM trace")
+                .infoHover(
+                    loc("Per-sample float/i24 rows appear in Diagnostics and tap-probe.log."),
+                    title: loc("PCM trace")
+                )
                 Toggle("Keep traces while live", isOn: Binding(
                     get: { diagnostics.keepDigTracesWhileLive },
                     set: { analyser.setKeepDigTracesWhileLive($0) }
                 ))
                 .infoHover(
-                    "Pauses trace capture during playback when off to protect audio stability.",
-                    title: "Keep traces while live"
+                    loc("Pauses trace capture during playback when off to protect audio stability."),
+                    title: loc("Keep traces while live")
                 )
             }
         }
@@ -550,11 +553,11 @@ struct SetupView: View {
 
     private func clearButtonTitle(for action: SetupClearAction) -> String {
         switch action {
-        case .resetListeningDefaults: "Reset…"
-        case .forgetThisDAC: "Forget"
-        case .forgetAllDACs: "Forget all…"
-        case .clearTrackSampleRateHistory: "Clear history…"
-        case .clearCurrentTrackSampleRate: "Clear track"
+        case .resetListeningDefaults: loc("Reset…")
+        case .forgetThisDAC: loc("Forget")
+        case .forgetAllDACs: loc("Forget all…")
+        case .clearTrackSampleRateHistory: loc("Clear history…")
+        case .clearCurrentTrackSampleRate: loc("Clear track")
         }
     }
 }
@@ -581,7 +584,7 @@ struct HuntOrderCustomView: View {
                         }
                         .buttonStyle(.borderless)
                         .disabled(!enabled || index == 0)
-                        .accessibilityLabel("Move \(StreamFormat.rateLabel(for: rate.hz)) up")
+                        .accessibilityLabel(loc("Move \(StreamFormat.rateLabel(for: rate.hz)) up"))
                         Button {
                             move(from: index, to: index + 1)
                         } label: {
@@ -589,7 +592,7 @@ struct HuntOrderCustomView: View {
                         }
                         .buttonStyle(.borderless)
                         .disabled(!enabled || index == order.count - 1)
-                        .accessibilityLabel("Move \(StreamFormat.rateLabel(for: rate.hz)) down")
+                        .accessibilityLabel(loc("Move \(StreamFormat.rateLabel(for: rate.hz)) down"))
                     }
                 }
             }

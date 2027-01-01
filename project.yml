@@ -131,6 +131,7 @@ targets:
           - "Audio/Native/DSP/DSPBlockRunDSPRun.cpp"
           - "Audio/Native/DSP/DSPBlockToneEQ.cpp"
           - "Audio/Native/DSP/DSPBlockToneMailbox.cpp"
+          - "Audio/Native/DSP/DSPBinaural.cpp"
           - "Audio/Native/DSP/DSPCrossfeed.cpp"
           - "Audio/Native/DSP/DSPLoudness.cpp"
           - "Audio/Native/DSP/DSPQuantizer.cpp"
@@ -148,6 +149,7 @@ targets:
           - "Audio/Native/DSP/InterpolatorDSPProcess.cpp"
           - "Audio/Native/DSP/TruePeakLimiter.cpp"
           - "Audio/Native/DSP/TruePeakLimiterCascade.cpp"
+          - "Audio/Native/File/DSDDecimatorTable.cpp"
           - "Audio/Native/File/DSDDecoder.cpp"
           - "Audio/Native/Spectrum/SpectrumFFT.cpp"
           - "Audio/Native/Spectrum/SpectrumFFTBlend.cpp"
@@ -200,6 +202,8 @@ targets:
         compilerFlags: "-O3"
       - path: Quantap/Audio/Native/DSP/DSPBlockToneMailbox.cpp
         compilerFlags: "-O3"
+      - path: Quantap/Audio/Native/DSP/DSPBinaural.cpp
+        compilerFlags: "-O3"
       - path: Quantap/Audio/Native/DSP/DSPCrossfeed.cpp
         compilerFlags: "-O3"
       - path: Quantap/Audio/Native/DSP/DSPLoudness.cpp
@@ -233,6 +237,8 @@ targets:
       - path: Quantap/Audio/Native/DSP/TruePeakLimiter.cpp
         compilerFlags: "-O3"
       - path: Quantap/Audio/Native/DSP/TruePeakLimiterCascade.cpp
+        compilerFlags: "-O3"
+      - path: Quantap/Audio/Native/File/DSDDecimatorTable.cpp
         compilerFlags: "-O3"
       - path: Quantap/Audio/Native/File/DSDDecoder.cpp
         compilerFlags: "-O3"

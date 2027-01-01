@@ -27,6 +27,20 @@ struct QuantapDSPQuantizerState : quantap::Psycho16Shaper {
     }
 };
 
+inline bool useMultiOrderShaper(const QuantapDSPQuantizerState* state, bool bits16, bool bits32) QUANTAP_RT {
+    if (bits32) return false;
+    if (state->mode == quantapDitherModePsychoacoustic) {
+        if (bits16 && quantap::Psycho16Shaper::supportedFor(state->outputBits, state->sampleRate)) {
+            return true;
+        }
+        return quantap::Psycho16Shaper::ultrasonicSupportedFor(state->outputBits, state->sampleRate);
+    }
+    if (state->mode == quantapDitherModeHPTPDFShaped) {
+        return quantap::Psycho16Shaper::ultrasonicSupportedFor(state->outputBits, state->sampleRate);
+    }
+    return false;
+}
+
 // Meter peak from float tap (pre-quantize) + NEON all-finite probe.
 bool scanFinitePeaksDoubles(
     const double* left, const double* right, int frames, float* peakL, float* peakR);

@@ -226,12 +226,12 @@ extension StreamSession {
         let prev = dspAB.lastStagedCompareIntent
         let changed = forceRestage || intent != prev
         if changed {
+            // ReplayGain-only transitions update compare ToneEQ smoothly in C++ without rebuilding lane B.
             let shouldBumpGen = forceRestage
                 || (intent.armed && (
                     intent.slot != prev?.slot
                         || intent.presetID != prev?.presetID
                         || intent.curve != prev?.curve
-                        || (intent.slot != .live && intent.replayGainDb != prev?.replayGainDb)
                         || (intent.slot != .live && (prev?.armed != true || intent.sampleRate != prev?.sampleRate))
                 ))
                 || (prev != nil && (intent.slot != prev?.slot || intent.presetID != prev?.presetID || intent.curve != prev?.curve))

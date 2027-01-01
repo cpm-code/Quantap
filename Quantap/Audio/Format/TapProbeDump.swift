@@ -82,47 +82,6 @@ struct TapDumpData {
     }
 }
 
-func tapGridWindowVoterAbsorb(
-    _ voter: inout QuantapTapGridWindowVoter,
-    probe: TapGridProbe
-) -> AudioFormatAnalyzer.WindowCommit? {
-    var probeVerdict = quantapGridVerdict(from: probe)
-    var outWindow = QuantapGridVerdict()
-    var outPadZeros: Int32 = 0
-    var outPadConsidered: Int32 = 0
-    var outDepth: Int32 = 0
-    let committed = quantap_tap_grid_window_voter_absorb(
-        &voter,
-        &probeVerdict,
-        Int32(AudioFormatAnalyzer.windowFrames),
-        AudioFormatAnalyzer.minPadRateForScaled16,
-        &outWindow,
-        &outPadZeros,
-        &outPadConsidered,
-        &outDepth
-    )
-    guard committed != 0 else { return nil }
-    return AudioFormatAnalyzer.WindowCommit(
-        window: TapGridProbe(grid: outWindow),
-        depthKind: tapGridWindowDepthKind(outDepth)
-    )
-}
-
-func tapGridWindowDepthKind(_ code: Int32) -> TapDepthKind {
-    switch TapDepthKind(rawValue: QuantapTapDepthKind.RawValue(code)) {
-    case .perfect16: .perfect16
-    case .perfect24: .perfect24
-    case .modified24: .modified24
-    case .none: .modified24
-    @unknown default: .modified24
-    }
-}
-
-func tapGridWindowLastDepth(_ voter: QuantapTapGridWindowVoter) -> TapDepthKind? {
-    guard voter.hasLastDepth != 0 else { return nil }
-    return tapGridWindowDepthKind(voter.lastDepth)
-}
-
 typealias TapDepthKind = QuantapTapDepthKind
 
 extension QuantapTapDepthKind: Equatable, CaseIterable {
@@ -144,11 +103,6 @@ extension QuantapTapDepthKind: Equatable, CaseIterable {
 
     var isBitPerfect: Bool {
         depthPainted.isBitPerfect != 0
-    }
-
-    static func parseConfirm(_ name: String) -> TapDepthKind {
-        let code = quantap_tap_depth_parse_confirm(name)
-        return TapDepthKind(rawValue: QuantapTapDepthKind.RawValue(code)) ?? .perfect24
     }
 }
 
@@ -337,7 +291,7 @@ extension TapProbeLog {
             probe.messyRate,
             probe.halfRate,
             probe.unitDyadicMass,
-            AudioFormatAnalyzer.useShapeGridVote ? "shape" : "caps"
+            TapGridPolicy.useShapeGridVote ? "shape" : "caps"
         )
     }
 
@@ -351,12 +305,12 @@ extension TapProbeLog {
             commit.messyRate,
             commit.halfRate,
             commit.hitRate + commit.quarterRate + commit.unitDyadic25Rate + commit.halfRate,
-            AudioFormatAnalyzer.useShapeGridVote ? "shape" : "caps"
+            TapGridPolicy.useShapeGridVote ? "shape" : "caps"
         )
     }
 
     static func offGridLine(probe: TapGridProbe, gridConfirm: Int, uptimeNs: UInt64 = 0) -> String {
-        let why = AudioFormatAnalyzer.offGridWhy(probe: probe)
+        let why = TapGridPolicy.offGridWhy(probe: probe)
         return String(
             format: "%@ off unit-dyadic grid=%d/%d %@ why=%@",
             stamp(uptimeNs: uptimeNs),

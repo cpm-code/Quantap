@@ -2,16 +2,13 @@
 #include "SSDPWireBridge.h"
 #include "UPnPControlBridge.h"
 #include "UPnPBridge.h"
+#include "UPnPLoopbackTestHelpers.hpp"
 
-#include <arpa/inet.h>
 #include <atomic>
 #include <chrono>
 #include <cstring>
-#include <netinet/in.h>
 #include <string>
-#include <sys/select.h>
 #include <sys/socket.h>
-#include <sys/time.h>
 #include <thread>
 #include <unistd.h>
 
@@ -335,18 +332,10 @@ void testSSDPBrowserByeByeInvokesCallback() {
 }
 
 void testSSDPHostnameLocationFetchesFromSource() {
-    const int listenFd = socket(AF_INET, SOCK_STREAM, 0);
-    QUANTAP_NATIVE_EXPECT(listenFd >= 0);
-    if (listenFd < 0) return;
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    addr.sin_port = 0;
-    QUANTAP_NATIVE_EXPECT(bind(listenFd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
-    QUANTAP_NATIVE_EXPECT(listen(listenFd, 1) == 0);
-    socklen_t addrLen = sizeof(addr);
-    QUANTAP_NATIVE_EXPECT(getsockname(listenFd, reinterpret_cast<sockaddr*>(&addr), &addrLen) == 0);
-    const uint16_t descPort = ntohs(addr.sin_port);
+    auto listener = quantap::native_test::bindLoopbackTCPListener(1);
+    if (listener.fd < 0) return;
+    const int listenFd = listener.fd;
+    const uint16_t descPort = listener.port;
     std::atomic<int> stopPeer{0};
     std::thread peer([listenFd, &stopPeer]() {
         const char* xml =
@@ -360,12 +349,7 @@ void testSSDPHostnameLocationFetchesFromSource() {
             "</service></serviceList>"
             "</device></root>";
         while (stopPeer.load(std::memory_order_acquire) == 0) {
-            fd_set fds;
-            FD_ZERO(&fds);
-            FD_SET(listenFd, &fds);
-            timeval tv{0, 50000};
-            if (select(listenFd + 1, &fds, nullptr, nullptr, &tv) <= 0) continue;
-            const int client = accept(listenFd, nullptr, nullptr);
+            const int client = quantap::native_test::acceptWithPoll(listenFd, 50);
             if (client < 0) continue;
             char req[512];
             (void)recv(client, req, sizeof(req), 0);
@@ -438,25 +422,17 @@ void testSSDPHostnameLocationFetchesFromSource() {
     quantap_ssdp_browser_stop(browser);
     stopPeer.store(1, std::memory_order_release);
     peer.join();
-    close(listenFd);
+    listener.reset();
     quantap_ssdp_browser_destroy(browser);
 }
 
 void testSSDPAliveNotifyRetargetsByeByeHost() {
-    const int listenFd = socket(AF_INET, SOCK_STREAM, 0);
-    QUANTAP_NATIVE_EXPECT(listenFd >= 0);
-    if (listenFd < 0) {
+    auto listener = quantap::native_test::bindLoopbackTCPListener(1);
+    if (listener.fd < 0) {
         return;
     }
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    addr.sin_port = 0;
-    QUANTAP_NATIVE_EXPECT(bind(listenFd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
-    QUANTAP_NATIVE_EXPECT(listen(listenFd, 1) == 0);
-    socklen_t addrLen = sizeof(addr);
-    QUANTAP_NATIVE_EXPECT(getsockname(listenFd, reinterpret_cast<sockaddr*>(&addr), &addrLen) == 0);
-    const uint16_t descPort = ntohs(addr.sin_port);
+    const int listenFd = listener.fd;
+    const uint16_t descPort = listener.port;
     std::atomic<int> stopPeer{0};
     std::thread peer([listenFd, &stopPeer]() {
         const char* xml =
@@ -470,14 +446,7 @@ void testSSDPAliveNotifyRetargetsByeByeHost() {
             "</service></serviceList>"
             "</device></root>";
         while (stopPeer.load(std::memory_order_acquire) == 0) {
-            fd_set fds;
-            FD_ZERO(&fds);
-            FD_SET(listenFd, &fds);
-            timeval tv{0, 50000};
-            if (select(listenFd + 1, &fds, nullptr, nullptr, &tv) <= 0) {
-                continue;
-            }
-            const int client = accept(listenFd, nullptr, nullptr);
+            const int client = quantap::native_test::acceptWithPoll(listenFd, 50);
             if (client < 0) {
                 continue;
             }
@@ -540,7 +509,7 @@ void testSSDPAliveNotifyRetargetsByeByeHost() {
     QUANTAP_NATIVE_EXPECT(seen[0] == '\0');
     stopPeer.store(1, std::memory_order_release);
     peer.join();
-    close(listenFd);
+    listener.reset();
     quantap_ssdp_browser_destroy(browser);
 }
 

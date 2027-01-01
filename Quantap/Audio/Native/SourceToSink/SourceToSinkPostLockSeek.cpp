@@ -351,7 +351,7 @@ void halPromoteSameRateDepthIfNeeded(Slot* slot) {
     const int shown = quantap_source_depth_for_play(ls.playing, 0, ls.sourceDepthHeld24, nextBits);
     if (shown >= 16) slot->facts.sourceBits = shown;
     (void)halEgressNewGeneration(slot, "depth-promote");
-    if (slot->settings.dspOn != 0 && halDSPNeedsConfigure(slot) != 0) {
+    if (slot->settings.dspOn != 0 && halLocalDACWaitingForDevice(slot) == 0 && halDSPNeedsConfigure(slot) != 0) {
         if (halConfigureDSP(slot) == 0) {
             if (slot->hal.deadline != nullptr) quantap_dac_deadline_set_egress_accepting(slot->hal.deadline, 0);
             return;

@@ -96,6 +96,7 @@ final class SessionOutputController {
         monitorLive = false
         rendererConnected = false
         remoteHTTPSawGet = false
+        session?.music.clearConfirmedMusicBits()
     }
 
     func beginChromeListenStop() {

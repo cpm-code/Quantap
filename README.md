@@ -204,6 +204,7 @@ The **Live Signal Path** at the top of the Dashboard shows the complete chain fr
 
 | Guide | What it covers |
 | --- | --- |
+| **Audio engine deep dive** | [`docs/audio-engine-deep-dive.md`](docs/audio-engine-deep-dive.md) |
 | **Build, test & release** | [`BUILDING.md`](BUILDING.md) |
 | **How to contribute** | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 | **Architecture (normative)** | [`architecture.md`](architecture.md) |

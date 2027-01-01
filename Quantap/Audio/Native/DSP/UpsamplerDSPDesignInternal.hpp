@@ -296,6 +296,10 @@ void weightedLeastSquares(double* taps, long length, long multiplier, double cut
 
 namespace quantap::dsp {
 
+/// Midpoint of 20.0 -> 22.05 kHz on 44.1 kHz masters so apodizing stays flat through 20 kHz and hits deep stopband at Nyquist.
+inline constexpr double kApodizingNyquistFraction = 0.9535147392290249;
+
 void designLinearKernel(double* dst, int count, int multiplier, int passband, int allowImaging, int prototype);
+void designApodizingKernel(double* dst, int count, int multiplier);
 
 } // namespace quantap::dsp

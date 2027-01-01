@@ -64,19 +64,68 @@ inline bool allApart(const double* const (&left)[NL], const double* const (&righ
 #endif
 
 inline constexpr size_t kSharedPayloadBytes = 256;
+inline constexpr int kSpinCheckStride = 64;
+#if QUANTAP_TSAN_ENABLED
+inline constexpr int kCallerDoneMaxIters = 256;
+inline constexpr int kWorkerGoMaxIters = 1024;
+inline constexpr uint64_t kCallerDoneSpinNs = 5000;
+inline constexpr uint64_t kWorkerGoSpinNs = 20000;
+#else
+inline constexpr int kCallerDoneMaxIters = 16384;
+inline constexpr int kWorkerGoMaxIters = 131072;
+inline constexpr uint64_t kCallerDoneSpinNs = 50000;
+inline constexpr uint64_t kWorkerGoSpinNs = 350000;
+#endif
 
 struct SharedFan {
     pthread_t thread{};
+    // Read-mostly flags isolated from `claimed` so worker spin never bounces caller's RFO line.
     alignas(kQuantapCacheLineBytes) std::atomic<int> live{0};
     std::atomic<int> stop{0};
-    std::atomic<int> claimed{0};
-    std::atomic<int> posted{0};
-    alignas(kQuantapCacheLineBytes) QuantapWake go;
+    alignas(kQuantapCacheLineBytes) std::atomic<int> claimed{0};
+    // 0 = idle/consumed, 1 = job posted, 2 = worker sleeping on go.wait().
+    alignas(kQuantapCacheLineBytes) std::atomic<int> goState{0};
+    QuantapWake go;
+    // 0 = running, 1 = finished, 2 = caller sleeping on done.wait().
+    alignas(kQuantapCacheLineBytes) std::atomic<int> doneState{0};
     QuantapWake done;
-    alignas(16) uint8_t payload[kSharedPayloadBytes]{};
+    alignas(kQuantapCacheLineBytes) uint8_t payload[kSharedPayloadBytes]{};
+    size_t payloadBytes = 0;
     void (*run)(const void*) = nullptr;
     int ftz = 0;
 };
+
+inline bool waitForSharedJob(SharedFan* fan) {
+    for (;;) {
+        const uint64_t startNs = quantap_wake_now_ns();
+        for (int spin = 0; spin < kWorkerGoMaxIters; spin += kSpinCheckStride) {
+            for (int k = 0; k < kSpinCheckStride; ++k) {
+                if (fan->goState.load(std::memory_order_acquire) == 1) {
+                    // Single consumer while caller holds `claimed == 1`; plain store avoids RMW.
+                    fan->goState.store(0, std::memory_order_relaxed);
+                    return true;
+                }
+                __builtin_arm_yield();
+            }
+            if (fan->stop.load(std::memory_order_acquire) != 0) return false;
+            if (quantap_wake_now_ns() - startNs >= kWorkerGoSpinNs) break;
+        }
+        if (fan->stop.load(std::memory_order_acquire) != 0) return false;
+        int expected = 0;
+        if (fan->goState.compare_exchange_strong(
+                expected, 2, std::memory_order_acq_rel, std::memory_order_acquire)) {
+            fan->go.wait();
+            if (fan->stop.load(std::memory_order_acquire) != 0) return false;
+            if (fan->goState.load(std::memory_order_acquire) == 1) {
+                fan->goState.store(0, std::memory_order_relaxed);
+                return true;
+            }
+        } else if (expected == 1) {
+            fan->goState.store(0, std::memory_order_relaxed);
+            return true;
+        }
+    }
+}
 
 inline void* sharedWorker(void* arg) {
     auto* fan = static_cast<SharedFan*>(arg);
@@ -86,14 +135,12 @@ inline void* sharedWorker(void* arg) {
     QuantapWorkgroupMember wg;
     wg.refresh();
     pthread_setname_np("Quantap.R");
-    while (fan->stop.load(std::memory_order_acquire) == 0) {
-        fan->go.wait();
-        if (fan->stop.load(std::memory_order_acquire) != 0) return nullptr;
+    while (waitForSharedJob(fan)) {
         quantap_prefer_path_worker_refresh(&appliedPri);
         wg.refresh();
-        if (fan->posted.exchange(0, std::memory_order_acq_rel) == 0) continue;
         alignas(16) uint8_t local[kSharedPayloadBytes];
-        std::memcpy(local, fan->payload, sizeof(local));
+        const size_t nBytes = fan->payloadBytes <= kSharedPayloadBytes ? fan->payloadBytes : kSharedPayloadBytes;
+        if (nBytes > 0) std::memcpy(local, fan->payload, nBytes);
         void (*fn)(const void*) = fan->run;
         const int ftz = fan->ftz != 0 ? 1 : 0;
         if (ftz != appliedFtz) {
@@ -104,7 +151,9 @@ inline void* sharedWorker(void* arg) {
                 quantap_clear_ftz_daz();
         }
         if (fn != nullptr) fn(local);
-        fan->done.signal();
+        if (fan->doneState.exchange(1, std::memory_order_acq_rel) == 2) {
+            fan->done.signal();
+        }
     }
     return nullptr;
 }
@@ -184,10 +233,12 @@ struct Feeder {
         static_assert(sizeof(Thunk) <= kSharedPayloadBytes);
         Thunk thunk{job, fn};
         std::memcpy(fan->payload, &thunk, sizeof(Thunk));
+        fan->payloadBytes = sizeof(Thunk);
         fan->run = &Thunk::call;
         fan->ftz = quantap_ftz_daz_enabled();
-        fan->posted.store(1, std::memory_order_release);
-        fan->go.signal();
+        if (fan->goState.exchange(1, std::memory_order_acq_rel) == 2) {
+            fan->go.signal();
+        }
 #if QUANTAP_TEST_HOOKS
         posts.fetch_add(1, std::memory_order_relaxed);
 #endif
@@ -197,8 +248,28 @@ struct Feeder {
     void wait() {
         SharedFan* fan = shared.load(std::memory_order_acquire);
         if (fan == nullptr) return;
-        fan->done.wait();
-        fan->posted.store(0, std::memory_order_release);
+        bool finished = (fan->doneState.load(std::memory_order_acquire) == 1);
+        if (!finished) {
+            const uint64_t startNs = quantap_wake_now_ns();
+            for (int spin = 0; spin < kCallerDoneMaxIters; spin += kSpinCheckStride) {
+                for (int k = 0; k < kSpinCheckStride; ++k) {
+                    __builtin_arm_yield();
+                    if (fan->doneState.load(std::memory_order_acquire) == 1) {
+                        finished = true;
+                        break;
+                    }
+                }
+                if (finished || quantap_wake_now_ns() - startNs >= kCallerDoneSpinNs) break;
+            }
+        }
+        if (!finished) {
+            int expected = 0;
+            if (fan->doneState.compare_exchange_strong(
+                    expected, 2, std::memory_order_acq_rel, std::memory_order_acquire)) {
+                fan->done.wait();
+            }
+        }
+        fan->doneState.store(0, std::memory_order_relaxed);
         fan->claimed.store(0, std::memory_order_release);
     }
 

@@ -87,6 +87,7 @@ void dspRunSyncBlockParams(QuantapDSPRun* run, QuantapDSPBlock* b, uint64_t cEpo
     quantap_dsp_block_set_container(b, transportBpf >= 8 ? 32 : 24);
     quantap_dsp_block_set_solo(b, run->solo.load(std::memory_order_acquire));
     quantap_dsp_block_set_crossfeed(b, run->crossfeed.load(std::memory_order_acquire));
+    quantap_dsp_block_set_binaural(b, run->binaural.load(std::memory_order_acquire));
     quantap_dsp_block_set_loudness(b, run->loudness.load(std::memory_order_acquire));
     quantap_dsp_block_set_dither(b, run->dither.load(std::memory_order_acquire));
 }
@@ -231,6 +232,7 @@ bool dspRunSetupAndProcessMain(
     QuantapDSPRun* run,
     QuantapDSPBlock* b,
     const RunScratch& scratch,
+    uint64_t blockStartByte,
     int* outToneABBypass,
     uint32_t* outChromeMask,
     int* outChromeOn,
@@ -255,9 +257,12 @@ bool dspRunSetupAndProcessMain(
     const bool deferPackA = !hearingHold && !leavingHold &&
                             run->compare.load(std::memory_order_acquire) != nullptr;
     quantap_signpost_dsp_begin();
+    b->ingressStartByte = blockStartByte;
+    b->hasIngressStartByte = true;
     quantap_dsp_block_process_words(
         b, scratch.words, deferPackA ? nullptr : scratch.packed,
         meterTap ? scratch.tone : nullptr, toneABBypass, outNanos, pL, pR);
+    b->hasIngressStartByte = false;
     quantap_signpost_dsp_end();
     *outToneABBypass = toneABBypass;
     *outChromeMask = chromeMask;
@@ -317,6 +322,7 @@ void* runMain(void* arg) {
         const uint32_t egressGen = run->egressGen.load(std::memory_order_acquire);
         const size_t got = ingressRing->read(scratch.words, (size_t)inBytes);
         if ((int)got < inBytes) continue;
+        const uint64_t blockStartByte = ingressRing->lastReadAt();
         run->ingressFedNs = quantap_now_ns();
         run->ingressStarveNotedNs = 0;
         uint64_t e2eOrigin = 0;
@@ -328,7 +334,7 @@ void* runMain(void* arg) {
         uint32_t chromeMask = 0;
         bool hearingHold = false, deferPackA = false;
         if (!dspRunSetupAndProcessMain(
-                run, b, scratch, &toneABBypass, &chromeMask, &chromeOn, &abHoldSnap,
+                run, b, scratch, blockStartByte, &toneABBypass, &chromeMask, &chromeOn, &abHoldSnap,
                 &hearingHold, &leavingHold, &holdPriming, &meterTap, &deferPackA, &nanos, &pL, &pR)) {
             continue;
         }
@@ -342,7 +348,7 @@ void* runMain(void* arg) {
         // Keep compareBusy held across meter/chrome reads of cmp (including early reset continue).
         CompareBusyGuard compareGuard{run, false};
         dspRunProcessCompare(
-            run, b, scratch, cEpoch, chromeMask, frames,
+            run, b, scratch, blockStartByte, cEpoch, chromeMask, frames,
             hearingHold, leavingHold != 0, compareGuard, st, &pL, &pR);
 
         const int dryDue = dspRunLiftTapAndDry(

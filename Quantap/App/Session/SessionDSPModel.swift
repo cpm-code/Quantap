@@ -84,6 +84,8 @@ final class SessionDSPModel {
     var dspOutputBits: DSPOutputPick = .follow
     /// Headphone crossfeed code (DSPCrossfeed.h); Off until picked, saved per output.
     var dspCrossfeed: Int32 = 0
+    /// Binaural / HRTF speaker virtualization code (DSPBinaural.h); Off until picked.
+    var dspBinaural: Int32 = 0
     /// ISO 226 equal-loudness contour (off by default).
     var dspLoudnessEnabled = false
     var dspLoudnessRefDb: Double = -20.0
@@ -130,6 +132,7 @@ final class SessionDSPModel {
     }
 
     var dspLimitCeiling = DSPLimitCeiling.default
+    var dspISPHeadroom = false
     var always24BitPipe = false
     var always32BitPipe = false
 

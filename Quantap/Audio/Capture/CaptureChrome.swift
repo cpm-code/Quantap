@@ -135,7 +135,7 @@ struct CaptureChrome: Equatable, Sendable {
     )
 
     static func isDepthConfirmed(gridConfirm: Int) -> Bool {
-        gridConfirm >= AudioFormatAnalyzer.confirmWindows
+        gridConfirm >= TapGridPolicy.confirmWindows
     }
 
     static func isSlidingOnGrid(slidingOn: Bool) -> Bool {

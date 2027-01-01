@@ -14,6 +14,7 @@ extension StreamSession {
         live.limitCeilingDb = dsp.dspLimitCeiling.db
         live.soloDelta = dsp.dspSoloDelta ? 1 : 0
         live.crossfeedCode = dsp.dspCrossfeed
+        live.binauralCode = dsp.dspBinaural
         live.loudnessCode = currentLoudnessCode(dspEnabledOverride: dspOn, dopActiveOverride: dopActiveOverride)
         guard dspOn else {
             quantap_source_to_sink_stage_dsp_kernel(nil, live)

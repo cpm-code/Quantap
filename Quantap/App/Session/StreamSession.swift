@@ -366,6 +366,7 @@ final class StreamSession {
     func dropMusicTap(reason: String) async {
         reclock.parkMatching()
         reclockPhase = .matching
+        music.clearConfirmedMusicBits()
         if isStreaming { await output.stopStreaming() }
         syncCaptureUI()
         analyser.startDisplayTimer()

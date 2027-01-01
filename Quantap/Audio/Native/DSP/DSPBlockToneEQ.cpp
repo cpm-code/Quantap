@@ -1,4 +1,5 @@
 #include "DSPBlockInternal.hpp"
+#include "DSPBlockXInternal.h"
 #include "QuantapStereoMix.hpp"
 #include "UpsamplerDSP.h"
 
@@ -51,7 +52,7 @@ static const ToneStage* statusTarget(const QuantapToneEQ* eq) QUANTAP_RT {
 
 static void fillStatus(const QuantapToneEQ* eq, QuantapToneStatus* out) QUANTAP_RT {
     memset(out, 0, sizeof(*out));
-    out->hasPending = eq->pending != nullptr || eq->warming != nullptr ? 1 : 0;
+    out->hasPending = (eq->pending != nullptr || eq->warming != nullptr || eq->scheduledCount > 0) ? 1 : 0;
     out->crossfading = eq->incoming != nullptr ? 1 : 0;
     out->warm = eq->warm ? 1 : 0;
     out->crossfadeCount = eq->crossfadeCount;
@@ -67,6 +68,12 @@ static void publishStatus(QuantapToneEQ* eq) QUANTAP_RT {
     QuantapToneStatus st;
     fillStatus(eq, &st);
     eq->status.write(st);
+}
+
+static void retireScheduled(QuantapToneEQ* eq) QUANTAP_RT {
+    while (eq->scheduledCount > 0) {
+        eq->retire(eq->popScheduled());
+    }
 }
 
 static void retireLive(QuantapToneEQ* eq) QUANTAP_RT {
@@ -97,6 +104,12 @@ static void applyReset(QuantapToneEQ* eq) QUANTAP_RT {
         eq->current->wantFFT = eq->wantFFT;
         eq->pending = nullptr;
     }
+    while (eq->scheduledCount > 0) {
+        ToneStage* next = eq->popScheduled();
+        eq->retire(eq->current);
+        eq->current = next;
+        if (eq->current != nullptr) eq->current->wantFFT = eq->wantFFT;
+    }
     if (eq->current != nullptr) eq->current->zeroState(eq->blockHint);
     eq->historyWrite = 0;
     eq->historyFill = 0;
@@ -107,11 +120,13 @@ static void applyReset(QuantapToneEQ* eq) QUANTAP_RT {
 static void applyCommand(QuantapToneEQ* eq, const ToneCommand& c) QUANTAP_RT {
     switch (c.kind) {
     case kToneCommandLoad:
+        retireScheduled(eq);
         retireLive(eq);
         eq->current = c.stage;
         eq->warm = false;
         break;
     case kToneCommandSetPending:
+        retireScheduled(eq);
         if (!eq->warm) {
             retireLive(eq);
             eq->current = c.stage;
@@ -120,7 +135,11 @@ static void applyCommand(QuantapToneEQ* eq, const ToneCommand& c) QUANTAP_RT {
             eq->pending = c.stage;
         }
         break;
+    case kToneCommandSetScheduled:
+        eq->pushScheduled(c.stage, c.boundaryByte);
+        break;
     case kToneCommandMoveRate:
+        retireScheduled(eq);
         eq->sampleRate = c.sampleRate;
         retireLive(eq);
         eq->current = c.stage;
@@ -192,11 +211,46 @@ bool toneEQMoveRateRT(QuantapToneEQ* eq, double sampleRate, ToneStage* stage) QU
     return true;
 }
 
-void toneEQProcessRT(QuantapToneEQ* eq, double* left, double* right, int frames) QUANTAP_RT {
-    const bool hadCommands = drainCommands(eq);
-    if (eq->current == nullptr) return;
-    const bool wasWarm = eq->warm;
-    const bool wasCrossfading = eq->incoming != nullptr;
+static bool sameFilterTopologyRT(const ToneStage* a, const ToneStage* b) QUANTAP_RT {
+    if (a == nullptr || b == nullptr) return false;
+    if (a->nSections != b->nSections) return false;
+    if (a->bypass != b->bypass && (a->nSections > 0 || !a->ir.empty())) return false;
+    if (a->coeffs.size() != b->coeffs.size()) return false;
+    if (a->ir.size() != b->ir.size()) return false;
+    if (a->irR.size() != b->irR.size()) return false;
+    if (!a->coeffs.empty() && memcmp(a->coeffs.data(), b->coeffs.data(), a->coeffs.size() * sizeof(double)) != 0) {
+        return false;
+    }
+    if (!a->ir.empty() && memcmp(a->ir.data(), b->ir.data(), a->ir.size() * sizeof(double)) != 0) {
+        return false;
+    }
+    if (!a->irR.empty() && memcmp(a->irR.data(), b->irR.data(), a->irR.size() * sizeof(double)) != 0) {
+        return false;
+    }
+    return true;
+}
+
+static void promoteScheduledRT(QuantapToneEQ* eq, ToneStage* next) QUANTAP_RT {
+    if (next == nullptr) return;
+    if (eq->current != nullptr && eq->incoming == nullptr && eq->warming == nullptr && eq->pending == nullptr &&
+        sameFilterTopologyRT(eq->current, next)) {
+        eq->current->trim = next->trim;
+        eq->current->bypass = next->bypass;
+        memcpy(eq->current->kind, next->kind, sizeof(eq->current->kind));
+        eq->retire(next);
+        return;
+    }
+    if (eq->current == nullptr || !eq->warm) {
+        retireLive(eq);
+        eq->current = next;
+    } else {
+        eq->retire(eq->pending);
+        eq->pending = next;
+    }
+}
+
+static void toneEQProcessSliceRT(QuantapToneEQ* eq, double* left, double* right, int frames) QUANTAP_RT {
+    if (eq->current == nullptr || frames <= 0) return;
     eq->beginPending();
     // Bound history warm-up to 3 blocks per call to avoid high-rate spikes.
     eq->stepWarm(3 * std::max(frames, eq->blockHint));
@@ -205,9 +259,6 @@ void toneEQProcessRT(QuantapToneEQ* eq, double* left, double* right, int frames)
     const int scratch = eq->blockHint;
     if (eq->incoming == nullptr || scratch <= 0) {
         eq->current->process(left, right, frames);
-        if (hadCommands || !wasWarm || wasCrossfading) {
-            publishStatus(eq);
-        }
         return;
     }
     int offset = 0;
@@ -243,7 +294,55 @@ void toneEQProcessRT(QuantapToneEQ* eq, double* left, double* right, int frames)
         remaining -= n;
     }
     if (remaining > 0) eq->current->process(left + offset, right + offset, remaining);
-    publishStatus(eq);
+}
+
+void toneEQProcessRT(
+    QuantapToneEQ* eq,
+    double* left,
+    double* right,
+    int frames,
+    uint64_t blockStartByte,
+    bool hasBlockByte) QUANTAP_RT {
+    const bool hadCommands = drainCommands(eq);
+    if ((eq->current == nullptr && eq->scheduledCount == 0) || frames <= 0) return;
+    const bool wasWarm = eq->warm;
+    const bool wasCrossfading = eq->incoming != nullptr;
+    bool promotedAny = false;
+    if (eq->scheduledCount == 0) {
+        toneEQProcessSliceRT(eq, left, right, frames);
+    } else if (!hasBlockByte) {
+        while (eq->scheduledCount > 0) {
+            promoteScheduledRT(eq, eq->popScheduled());
+            promotedAny = true;
+        }
+        toneEQProcessSliceRT(eq, left, right, frames);
+    } else {
+        int pos = 0;
+        // RT-BOUND: at most kScheduledCap + 1 slices per block.
+        while (pos < frames) {
+            const uint64_t curByte = blockStartByte + static_cast<uint64_t>(pos) * 8u;
+            while (eq->scheduledCount > 0 && eq->scheduled[0].boundaryByte <= curByte) {
+                promoteScheduledRT(eq, eq->popScheduled());
+                promotedAny = true;
+            }
+            int sliceEnd = frames;
+            if (eq->scheduledCount > 0) {
+                const uint64_t endByte = blockStartByte + static_cast<uint64_t>(frames) * 8u;
+                if (eq->scheduled[0].boundaryByte < endByte) {
+                    const uint64_t deltaFrames = (eq->scheduled[0].boundaryByte - curByte) / 8u;
+                    const int nextSplit = pos + static_cast<int>(deltaFrames);
+                    if (nextSplit > pos && nextSplit < sliceEnd) {
+                        sliceEnd = nextSplit;
+                    }
+                }
+            }
+            toneEQProcessSliceRT(eq, left + pos, right + pos, sliceEnd - pos);
+            pos = sliceEnd;
+        }
+    }
+    if (hadCommands || promotedAny || !wasWarm || wasCrossfading || eq->incoming != nullptr) {
+        publishStatus(eq);
+    }
 }
 
 static void collectRetired(QuantapToneEQ* eq) {
@@ -278,10 +377,12 @@ static void submit(QuantapToneEQ* eq, const ToneCommand& c) {
     toneEQMailPost(eq, c);
 }
 
-static void post(QuantapToneEQ* eq, uint32_t kind, double sampleRate, const QuantapToneBlob* blob) {
+static void post(
+    QuantapToneEQ* eq, uint32_t kind, double sampleRate, const QuantapToneBlob* blob, uint64_t boundaryByte = 0) {
     ToneCommand c;
     c.kind = kind;
     c.sampleRate = sampleRate;
+    c.boundaryByte = boundaryByte;
     // Build stage before taking `eq->control`.
     if (blob != nullptr) c.stage = toneStageBuild(*blob, eq->wantFFT, eq->blockHint);
     std::lock_guard<std::mutex> hold(eq->control);
@@ -341,6 +442,10 @@ void quantap_tone_eq_destroy(QuantapToneEQ* eq) {
         auto stage = std::unique_ptr<ToneStage>(owned->mail.cmd.stage);
     }
     collectRetired(owned.get());
+    for (size_t i = 0; i < owned->scheduledCount; ++i) {
+        auto stage = std::unique_ptr<ToneStage>(owned->scheduled[i].stage);
+    }
+    owned->scheduledCount = 0;
     auto current = std::unique_ptr<ToneStage>(owned->current);
     auto incoming = std::unique_ptr<ToneStage>(owned->incoming);
     auto pending = std::unique_ptr<ToneStage>(owned->pending);
@@ -364,6 +469,11 @@ void quantap_tone_eq_push(QuantapToneEQ* eq, const QuantapToneBlob* blob, int co
         quantap_tone_eq_set_pending(eq, blob);
 }
 
+void quantap_tone_eq_push_scheduled(QuantapToneEQ* eq, const QuantapToneBlob* blob, uint64_t boundaryByte) {
+    if (eq == nullptr || blob == nullptr) return;
+    post(eq, kToneCommandSetScheduled, 0, blob, boundaryByte);
+}
+
 void quantap_tone_eq_move_rate(QuantapToneEQ* eq, double sampleRate, const QuantapToneBlob* blob) {
     if (eq == nullptr || blob == nullptr) return;
     post(eq, kToneCommandMoveRate, sampleRate > 1 ? sampleRate : 1, blob);
@@ -374,15 +484,25 @@ void quantap_tone_eq_reset(QuantapToneEQ* eq) {
     post(eq, kToneCommandReset, 0, nullptr);
 }
 
-void quantap_tone_eq_process(QuantapToneEQ* eq, double* left, double* right, int frames) {
+void toneEQProcessAt(
+    QuantapToneEQ* eq,
+    double* left,
+    double* right,
+    int frames,
+    uint64_t blockStartByte,
+    bool hasBlockByte) {
     if (eq == nullptr || left == nullptr || right == nullptr || frames <= 0) return;
     if (eq->owners.load(std::memory_order_acquire) > 0) {
-        toneEQProcessRT(eq, left, right, frames);
+        toneEQProcessRT(eq, left, right, frames, blockStartByte, hasBlockByte);
         return;
     }
     std::lock_guard<std::mutex> hold(eq->control);
-    toneEQProcessRT(eq, left, right, frames);
+    toneEQProcessRT(eq, left, right, frames, blockStartByte, hasBlockByte);
     collectRetired(eq);
+}
+
+void quantap_tone_eq_process(QuantapToneEQ* eq, double* left, double* right, int frames) {
+    toneEQProcessAt(eq, left, right, frames, 0, false);
 }
 
 void quantap_tone_eq_status(const QuantapToneEQ* eq, QuantapToneStatus* out) {

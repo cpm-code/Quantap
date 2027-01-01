@@ -197,7 +197,8 @@ Yield waitTap(Slot* slot) {
         return Yield::kPaused;
     }
     case OpSub::kReady:
-        if (halDSPNeedsConfigure(slot) != 0) {
+        if (halDSPNeedsConfigure(slot) != 0 &&
+            (slot->settings.dspOn == 0 || halLocalDACWaitingForDevice(slot) == 0)) {
             if (halConfigureDSP(slot) == 0) {
                 return Yield::kStop;
             }

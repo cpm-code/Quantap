@@ -26,10 +26,17 @@ int crossfeedWanted(const QuantapCrossfeed* xf) QUANTAP_RT {
     return quantap_crossfeed_is_active(xf);
 }
 
+int binauralWanted(const QuantapBinaural* bn) QUANTAP_RT {
+    if (bn == nullptr) return 0;
+    if (quantap_binaural_code_preset(bn->requested.load(std::memory_order_acquire)) != 0) return 1;
+    return quantap_binaural_is_active(bn);
+}
+
 int wantLimit(const QuantapDSPBlock* b) QUANTAP_RT {
     if (b->toneABPhase < 1.0 && toneShapes(b->tone)) return 1;
     if (quantap_loudness_wanted(&b->loudness) != 0) return 1;
-    return crossfeedWanted(&b->xfeed);
+    if (crossfeedWanted(&b->xfeed) != 0) return 1;
+    return binauralWanted(&b->binaural);
 }
 
 void startFade(QuantapDSPBlock* b, double target, double seconds) QUANTAP_RT {
@@ -333,8 +340,15 @@ void quantap_hybrid_reset(QuantapHybrid* h) {
 
 void quantapHybridLoadCrossoverRT(QuantapHybrid* h, const double* taps, int tapCount, double sampleRate) {
     if (h == nullptr) return;
-    if (!h->xoL.loadSameSize(taps, tapCount) || !h->xoR.loadSameSize(taps, tapCount)) return;
+    const bool hasTaps = taps != nullptr && tapCount > 0;
+    if (hasTaps) {
+        if (!h->xoL.loadSameSize(taps, tapCount) || !h->xoR.loadSameSize(taps, tapCount)) return;
+    } else if (!h->hpss && !h->transient) {
+        return;
+    }
     h->sampleRate = sampleRate > 1 ? sampleRate : 1;
+    h->hpssL.setSampleRate(h->sampleRate);
+    h->hpssR.setSampleRate(h->sampleRate);
     h->detector.clear();
 }
 

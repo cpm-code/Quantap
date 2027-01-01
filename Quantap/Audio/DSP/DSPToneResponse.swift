@@ -178,7 +178,10 @@ enum DSPToneResponse {
                 irSampleRate: sampleRate,
                 irLeft: leftBuf.baseAddress,
                 irRight: nil,
-                irTapCount: Int32(clamping: leftBuf.count)
+                irTapCount: Int32(clamping: leftBuf.count),
+                tiltDb: 0,
+                bassDb: 0,
+                trebleDb: 0
             )
             return withUnsafePointer(to: &spec) { ptr in
                 evaluate(

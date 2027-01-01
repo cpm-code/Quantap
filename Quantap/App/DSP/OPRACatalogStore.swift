@@ -82,11 +82,8 @@ enum CatalogCacheIO {
 
 @MainActor
 @Observable
-final class OPRACatalogStore: Identifiable {
-    static let shared = OPRACatalogStore()
-
-    let id = UUID()
-    private(set) var snapshot: OPRACatalog.Snapshot?
+final class CatalogStoreCore<Snapshot: Sendable> {
+    private(set) var snapshot: Snapshot?
     private(set) var lastError: String?
     private(set) var isLoadingCache = false
     private(set) var isRefreshing = false
@@ -95,9 +92,147 @@ final class OPRACatalogStore: Identifiable {
 
     @ObservationIgnored private let fileURL: URL
     @ObservationIgnored private let metaURL: URL
-    @ObservationIgnored private let databaseURL: URL
-    @ObservationIgnored private let networkFetch: OPRACatalogNetworkFetch
+    @ObservationIgnored private let sourceURL: URL
+    @ObservationIgnored private let networkFetch: OPRACatalogStore.OPRACatalogNetworkFetch
+    @ObservationIgnored private let parse: @Sendable (Data, Date) throws -> Snapshot
+    @ObservationIgnored private let fetchedAtOf: (Snapshot) -> Date
+    @ObservationIgnored var onSnapshotChange: (() -> Void)?
     @ObservationIgnored private var cacheLoadTask: Task<Void, Never>?
+
+    init(
+        sourceURL: URL,
+        fileURL: URL,
+        metaURL: URL,
+        networkFetch: @escaping OPRACatalogStore.OPRACatalogNetworkFetch,
+        parse: @escaping @Sendable (Data, Date) throws -> Snapshot,
+        fetchedAtOf: @escaping (Snapshot) -> Date
+    ) {
+        self.sourceURL = sourceURL
+        self.fileURL = fileURL
+        self.metaURL = metaURL
+        self.networkFetch = networkFetch
+        self.parse = parse
+        self.fetchedAtOf = fetchedAtOf
+    }
+
+    func ensureCatalog(force: Bool = false) async {
+        if snapshot == nil { await loadCachedCatalog() }
+        guard !Task.isCancelled else { return }
+        let fetchedAt = snapshot.map(fetchedAtOf)
+        if !CatalogCacheIO.shouldRefresh(fetchedAt: fetchedAt, force: force) {
+            if let fetchedAt { isStale = CatalogCacheIO.isStale(fetchedAt: fetchedAt) }
+            return
+        }
+        await refresh()
+    }
+
+    func refresh() async {
+        if let activeCache = cacheLoadTask {
+            await activeCache.value
+        }
+        guard !Task.isCancelled, !isRefreshing else { return }
+        isRefreshing = true
+        lastError = nil
+        defer { isRefreshing = false }
+        let fetched: (snapshot: Snapshot, data: Data, fetchedAt: Date)
+        do {
+            fetched = try await CatalogCacheIO.fetchSnapshot(
+                url: sourceURL,
+                networkFetch: networkFetch,
+                parse: parse
+            )
+        } catch {
+            guard !Task.isCancelled else { return }
+            await noteRefreshFailure(error)
+            return
+        }
+        guard !Task.isCancelled else { return }
+        snapshot = fetched.snapshot
+        onSnapshotChange?()
+        isStale = false
+        isOfflineUsingCache = false
+        do {
+            try await CatalogCacheIO.writeSnapshot(
+                data: fetched.data,
+                fetchedAt: fetched.fetchedAt,
+                fileURL: fileURL,
+                metaURL: metaURL
+            )
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    func loadCachedCatalog() async {
+        if let existing = cacheLoadTask {
+            await existing.value
+            return
+        }
+        isLoadingCache = true
+        let cacheFileURL = fileURL
+        let stampURL = metaURL
+        let parseSnapshot = parse
+        let task = Task { @MainActor [weak self] in
+            defer {
+                self?.isLoadingCache = false
+                self?.cacheLoadTask = nil
+            }
+            let snap = await CatalogCacheIO.loadCachedSnapshot(
+                fileURL: cacheFileURL,
+                metaURL: stampURL,
+                parse: parseSnapshot
+            )
+            guard let self, !Task.isCancelled, let snap, snapshot == nil else { return }
+            snapshot = snap
+            onSnapshotChange?()
+            isStale = CatalogCacheIO.isStale(fetchedAt: fetchedAtOf(snap))
+        }
+        cacheLoadTask = task
+        await task.value
+    }
+
+    private func noteRefreshFailure(_ error: Error) async {
+        if snapshot == nil { await loadCachedCatalog() }
+        guard !Task.isCancelled else { return }
+        if let fetchedAt = snapshot.map(fetchedAtOf) {
+            isOfflineUsingCache = true
+            isStale = CatalogCacheIO.isStale(fetchedAt: fetchedAt)
+        }
+        lastError = error.localizedDescription
+    }
+}
+
+@MainActor
+@Observable
+final class OPRACatalogStore: Identifiable {
+    static let shared = OPRACatalogStore()
+
+    let id = UUID()
+    var snapshot: OPRACatalog.Snapshot? {
+        core.snapshot
+    }
+
+    var lastError: String? {
+        core.lastError
+    }
+
+    var isLoadingCache: Bool {
+        core.isLoadingCache
+    }
+
+    var isRefreshing: Bool {
+        core.isRefreshing
+    }
+
+    var isStale: Bool {
+        core.isStale
+    }
+
+    var isOfflineUsingCache: Bool {
+        core.isOfflineUsingCache
+    }
+
+    @ObservationIgnored private let core: CatalogStoreCore<OPRACatalog.Snapshot>
     @ObservationIgnored private var indexKey = ""
     @ObservationIgnored private var indexedHeadphones: [OPRACatalog.IndexedHeadphone] = []
     @ObservationIgnored private var eqsByProductID: [String: [OPRACatalog.EQProfile]] = [:]
@@ -111,12 +246,16 @@ final class OPRACatalogStore: Identifiable {
         directory: URL? = nil,
         networkFetch: @escaping OPRACatalogNetworkFetch = OPRACatalogStore.defaultNetworkFetch
     ) {
-        self.databaseURL = databaseURL
-        self.networkFetch = networkFetch
         let dir = directory ?? QuantapPaths.applicationSupportDirectory().appendingPathComponent("OPRA", isDirectory: true)
         try? QuantapPaths.ensureDirectory(dir)
-        fileURL = dir.appendingPathComponent("database_v1.jsonl")
-        metaURL = dir.appendingPathComponent("cache-meta.json")
+        core = CatalogStoreCore(
+            sourceURL: databaseURL,
+            fileURL: dir.appendingPathComponent("database_v1.jsonl"),
+            metaURL: dir.appendingPathComponent("cache-meta.json"),
+            networkFetch: networkFetch,
+            parse: OPRACatalog.parseJSONL,
+            fetchedAtOf: \.fetchedAt
+        )
     }
 
     static let fetchQueue = DispatchQueue(label: "com.quantap.opra.fetch", attributes: .concurrent)
@@ -145,85 +284,15 @@ final class OPRACatalogStore: Identifiable {
     }
 
     func ensureCatalog(force: Bool = false) async {
-        if snapshot == nil { await loadCachedCatalog() }
-        guard !Task.isCancelled else { return }
-        if !CatalogCacheIO.shouldRefresh(fetchedAt: snapshot?.fetchedAt, force: force) {
-            if let fetched = snapshot?.fetchedAt { isStale = CatalogCacheIO.isStale(fetchedAt: fetched) }
-            return
-        }
-        await refresh()
+        await core.ensureCatalog(force: force)
     }
 
     func refresh() async {
-        if let activeCache = cacheLoadTask {
-            await activeCache.value
-        }
-        guard !Task.isCancelled, !isRefreshing else { return }
-        isRefreshing = true
-        lastError = nil
-        defer { isRefreshing = false }
-        let fetched: (snapshot: OPRACatalog.Snapshot, data: Data, fetchedAt: Date)
-        do {
-            fetched = try await CatalogCacheIO.fetchSnapshot(
-                url: databaseURL,
-                networkFetch: networkFetch,
-                parse: OPRACatalog.parseJSONL
-            )
-        } catch {
-            guard !Task.isCancelled else { return }
-            await noteRefreshFailure(error)
-            return
-        }
-        guard !Task.isCancelled else { return }
-        snapshot = fetched.snapshot
-        isStale = false
-        isOfflineUsingCache = false
-        do {
-            try await CatalogCacheIO.writeSnapshot(
-                data: fetched.data,
-                fetchedAt: fetched.fetchedAt,
-                fileURL: fileURL,
-                metaURL: metaURL
-            )
-        } catch {
-            lastError = error.localizedDescription
-        }
-    }
-
-    private func noteRefreshFailure(_ error: Error) async {
-        if snapshot == nil { await loadCachedCatalog() }
-        guard !Task.isCancelled else { return }
-        if let fetched = snapshot?.fetchedAt {
-            isOfflineUsingCache = true
-            isStale = CatalogCacheIO.isStale(fetchedAt: fetched)
-        }
-        lastError = error.localizedDescription
+        await core.refresh()
     }
 
     func loadCachedCatalog() async {
-        if let existing = cacheLoadTask {
-            await existing.value
-            return
-        }
-        isLoadingCache = true
-        let jsonlURL = fileURL
-        let stampURL = metaURL
-        let task = Task { @MainActor [weak self] in
-            defer {
-                self?.isLoadingCache = false
-                self?.cacheLoadTask = nil
-            }
-            let snap = await CatalogCacheIO.loadCachedSnapshot(
-                fileURL: jsonlURL,
-                metaURL: stampURL,
-                parse: OPRACatalog.parseJSONL
-            )
-            guard let self, !Task.isCancelled, let snap, snapshot == nil else { return }
-            snapshot = snap
-            isStale = CatalogCacheIO.isStale(fetchedAt: snap.fetchedAt)
-        }
-        cacheLoadTask = task
-        await task.value
+        await core.loadCachedCatalog()
     }
 
     func search(query: String) -> [(product: OPRACatalog.Product, vendor: OPRACatalog.Vendor?)] {

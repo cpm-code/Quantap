@@ -187,6 +187,7 @@ _stages+=(
   "check-no-spectrum-hop-gather-swift python3 scripts/check-no-spectrum-hop-gather-swift.py"
   "check-analyser-leftovers-gone python3 scripts/check-analyser-leftovers-gone.py"
   "check-testing-inventory python3 scripts/check-testing-inventory.py"
+  "check-localization python3 scripts/check-localization.py"
   "check-fanout-live-pack-wipe-barrier python3 scripts/check-fanout-live-pack-wipe-barrier.py"
   "check-spectrum-ring-publish-no-writer-lock python3 scripts/check-spectrum-ring-publish-no-writer-lock.py"
   "check-nslock-off-rt-paths python3 scripts/check-nslock-off-rt-paths.py"

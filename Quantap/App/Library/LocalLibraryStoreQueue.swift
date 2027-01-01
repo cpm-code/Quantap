@@ -162,46 +162,20 @@ extension LocalLibraryStore {
             guard let path = columnString(stmt, 0) else { continue }
             let url = URL(fileURLWithPath: path)
             let sampleRate = sqlite3_column_double(stmt, 10)
-            let info: LocalAudioFileInfo? = sampleRate > 0 ? LocalAudioFileInfo(
-                sampleRate: sampleRate,
-                bitsPerSample: Int(sqlite3_column_int(stmt, 11)),
-                channels: Int(sqlite3_column_int(stmt, 12)),
-                totalFrames: UInt64(bitPattern: sqlite3_column_int64(stmt, 13)),
-                codec: columnString(stmt, 14) ?? ""
-            ) : nil
-            let rg = readReplayGain(from: stmt, startingAt: 15)
+            let info = sampleRate > 0 ? readAudioFileInfo(from: stmt, sampleRate: sampleRate) : nil
             let cueStart = columnOptionalDouble(stmt, 19)
             let cueEnd = columnOptionalDouble(stmt, 20)
             let metadata: LocalAudioTrackMetadata? = if cueStart != nil {
-                LocalAudioTrackMetadata(
-                    title: columnString(stmt, 21) ?? "",
-                    artist: columnString(stmt, 22) ?? "",
-                    album: columnString(stmt, 23) ?? "",
-                    albumArtist: columnString(stmt, 4) ?? "",
-                    year: columnString(stmt, 5) ?? "",
-                    genre: columnString(stmt, 6) ?? "",
-                    trackNumber: Int(sqlite3_column_int(stmt, 24)),
-                    trackTotal: Int(sqlite3_column_int(stmt, 8)),
-                    discNumber: Int(sqlite3_column_int(stmt, 9)),
-                    coverData: nil,
-                    coverMime: "",
-                    replayGain: rg
+                readTrackMetadata(
+                    from: stmt,
+                    replayGainStartingAt: 15,
+                    titleCol: 21,
+                    artistCol: 22,
+                    albumCol: 23,
+                    trackNumberCol: 24
                 )
             } else if sampleRate > 0 {
-                LocalAudioTrackMetadata(
-                    title: columnString(stmt, 1) ?? "",
-                    artist: columnString(stmt, 2) ?? "",
-                    album: columnString(stmt, 3) ?? "",
-                    albumArtist: columnString(stmt, 4) ?? "",
-                    year: columnString(stmt, 5) ?? "",
-                    genre: columnString(stmt, 6) ?? "",
-                    trackNumber: Int(sqlite3_column_int(stmt, 7)),
-                    trackTotal: Int(sqlite3_column_int(stmt, 8)),
-                    discNumber: Int(sqlite3_column_int(stmt, 9)),
-                    coverData: nil,
-                    coverMime: "",
-                    replayGain: rg
-                )
+                readTrackMetadata(from: stmt, replayGainStartingAt: 15)
             } else {
                 nil
             }

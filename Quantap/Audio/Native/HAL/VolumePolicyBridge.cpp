@@ -247,16 +247,16 @@ int quantap_volume_peq_cap_pins_db(
     double slider, double lowersDb, float rangeLo, float rangeHi, float ceilingDb) {
     if (!std::isfinite(slider) || !std::isfinite(lowersDb)) return 0;
     if (!(lowersDb > quantap_dac_volume_bump_epsilon_db())) return 0;
+    if (quantap_volume_slider_is_silent(slider, 0) != 0) return 0;
     const float lo = std::min(rangeLo, rangeHi);
     const float hi = std::max(rangeLo, rangeHi);
-    if (!std::isfinite(lo) || !std::isfinite(hi)) return 0;
+    if (!std::isfinite(lo) || !std::isfinite(hi) || !(hi > lo)) return 0;
     const float step = defaultDecibelResolution();
     const float current = quantap_volume_decibels(slider, lo, hi, step);
     float ceiling = std::isfinite(ceilingDb) ? ceilingDb : hi;
     if (ceiling > hi) ceiling = hi;
     if (ceiling < lo) ceiling = lo;
     const float remaining = ceiling - current;
-    if (!(remaining > step * 0.5f)) return 0;
     return (static_cast<float>(lowersDb) + 1e-3f >= remaining) ? 1 : 0;
 }
 

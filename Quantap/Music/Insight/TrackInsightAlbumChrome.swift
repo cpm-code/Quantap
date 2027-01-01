@@ -3,7 +3,7 @@ import Foundation
 import SwiftUI
 
 enum TrackInsightAlbumChrome {
-    static let sectionTitle = "Artwork"
+    static let sectionTitle = loc("Artwork")
     static let heroSide: CGFloat = 380
     static let thumbSide: CGFloat = 76
     static let thumbSideMax: CGFloat = 240
@@ -18,7 +18,7 @@ enum TrackInsightAlbumChrome {
     static let heroFillDimOpacity: Double = 0.12
     static let heroZoomMin: CGFloat = 1
     static let heroZoomMax: CGFloat = 4
-    static let heroZoomHint = "Pinch to zoom; drag to pan when zoomed; double-tap to reset"
+    static let heroZoomHint = loc("Pinch to zoom; drag to pan when zoomed; double-tap to reset")
     static func clampedHeroZoom(_ zoom: CGFloat) -> CGFloat {
         let z = zoom.isFinite ? zoom : heroZoomMin
         return min(max(z, heroZoomMin), heroZoomMax)
@@ -35,12 +35,12 @@ enum TrackInsightAlbumChrome {
         return CGSize(width: clamp(pan.width), height: clamp(pan.height))
     }
 
-    static let idleCopy = "Play a track to see its background, the album, and the cover."
-    static let unavailableCopy = "No background or artwork for this track."
-    static let loadingCopy = "Looking up this track…"
-    static let emptyArtworkCopy = "No artwork found for this album."
-    static let imageLoadFailedCopy = "Could not load this image."
-    static let stripAccessibility = "Album artwork"
+    static let idleCopy = loc("Play a track to see its background, the album, and the cover.")
+    static let unavailableCopy = loc("No background or artwork for this track.")
+    static let loadingCopy = loc("Looking up this track…")
+    static let emptyArtworkCopy = loc("No artwork found for this album.")
+    static let imageLoadFailedCopy = loc("Could not load this image.")
+    static let stripAccessibility = loc("Album artwork")
     /// Applied via `View.trackInsightTextSelection()`; `.enabled`/`.disabled` ternary fails to type-check.
     static let textSelectionEnabled = true
 
@@ -116,11 +116,11 @@ enum TrackInsightHeaderChrome {
 
         var label: String {
             switch self {
-            case .version: "Version"
-            case .album: "Album"
-            case .release: "Release"
-            case .position: "Track"
-            case .styleMood: "Style"
+            case .version: loc("Version")
+            case .album: loc("Album")
+            case .release: loc("Release")
+            case .position: loc("Track")
+            case .styleMood: loc("Style")
             }
         }
 

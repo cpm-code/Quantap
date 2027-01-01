@@ -157,20 +157,6 @@ enum QuantapLogPolicy {
         tapDepth(from: kind)?.confirmToken ?? "grid"
     }
 
-    static func windowKind(_ kind: TapDepthKind) -> UInt8 {
-        switch kind {
-        case .modified24: UInt8(quantapRTLogWindowModified24)
-        case .perfect16: UInt8(quantapRTLogWindowPerfect16)
-        case .perfect24: UInt8(quantapRTLogWindowPerfect24)
-        @unknown default:
-            UInt8(quantapRTLogWindowModified24)
-        }
-    }
-
-    static func windowKind(fromConfirm name: String) -> UInt8 {
-        windowKind(TapDepthKind.parseConfirm(name))
-    }
-
     static func sessionAmount(error: Bool, health: Bool) -> QuantapLogAmount {
         if error || health { return .quiet }
         return .general

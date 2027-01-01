@@ -8,21 +8,36 @@
 #include "MixHALFlow.h"
 #include "SourceToSinkInternal.hpp"
 #include "SourceToSinkInternalHAL.hpp"
+#include "SourceToSinkStartInternal.hpp"
 #include "SourceToSinkSessionPathTestSupport.hpp"
 #include "TapPath.h"
 #include "TapPathInternal.hpp"
 #include "SessionExecutionPlayPath.h"
 #include "GridHuntListen.h"
+#include "HTTPIdleRearm.h"
 #include "MixPlaybackBridge.h"
+#include "OutputPolicyBridge.h"
 #include "PolicyTables.h"
 #include "RendererCapabilitiesBridge.h"
 #include "StartIngestExecutionBridge.h"
 #include "TapHALBridge.h"
 
+#include <algorithm>
+#include <cerrno>
+#include <signal.h>
 #include <string>
 #include <unistd.h>
 
 namespace {
+
+int32_t findUnusedPID(int32_t start) {
+    for (int32_t candidate = std::max<int32_t>(start, 40000); candidate < 99998; ++candidate) {
+        if (kill(static_cast<pid_t>(candidate), 0) != 0 && errno == ESRCH) {
+            return candidate;
+        }
+    }
+    return 99997;
+}
 
 void testDSPMixLEgressLeadMatchesCapture() {
     QUANTAP_NATIVE_EXPECT_EQ(quantap_play_path_dac_egress_lead_frames(1), 0);
@@ -320,7 +335,10 @@ void testPidStillMusicKeepsLiveAndFixturePids() {
         QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::pidStillMusic(pid), 0);
     }
     QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::pidStillMusic(static_cast<int32_t>(getpid())), 0);
-    const int32_t missing[] = {4242, 4243, 4343};
+    const int32_t p0 = findUnusedPID(40000);
+    const int32_t p1 = findUnusedPID(p0 + 1);
+    const int32_t p2 = findUnusedPID(p1 + 1);
+    const int32_t missing[] = {p0, p1, p2};
     for (int32_t pid : missing) {
         QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::pidStillMusic(pid), 1);
     }
@@ -434,16 +452,19 @@ void testRefreshAndLaunchKeepMixWhenNameCopyFails() {
 }
 
 void testMixRouteUsesProcessObjectNotPid() {
-    static constexpr int32_t kPids[] = {4242, 5151, 6262};
+    const int32_t p0 = findUnusedPID(40000);
+    const int32_t p1 = findUnusedPID(p0 + 1);
+    const int32_t p2 = findUnusedPID(p1 + 1);
+    const int32_t pids[] = {p0, p1, p2};
     static constexpr uint32_t kProcesses[] = {91u, 92u, 93u};
     for (int i = 0; i < 3; ++i) {
         quantap::sourcesink::Slot slot{};
-        slot.hal.pid = kPids[i];
+        slot.hal.pid = pids[i];
         slot.hal.process = kProcesses[i];
         slot.hal.mixDevice = 41;
         const QuantapMixClockRoute route = quantap::sourcesink::halMixRoute(&slot);
         QUANTAP_NATIVE_EXPECT_EQ(route.tapProcessID, kProcesses[i]);
-        QUANTAP_NATIVE_EXPECT(route.tapProcessID != static_cast<uint32_t>(kPids[i]));
+        QUANTAP_NATIVE_EXPECT(route.tapProcessID != static_cast<uint32_t>(pids[i]));
     }
 }
 
@@ -656,6 +677,89 @@ void testMixParkFailLeavesMonitorUnparked() {
     }
 }
 
+void testLocalDACUnplugHoldsOffVirtualMixDSPRebuild() {
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_local_dac_waiting_for_device(0, 0, 0), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_local_dac_waiting_for_device(0, 7, 7), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_local_dac_waiting_for_device(1, 0, 7), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_local_dac_waiting_for_device(1, 7, 7), 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_local_dac_waiting_for_device(1, 42, 7), 0);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap_sourcesink_local_dac_waiting_for_device(1, 42, 0), 0);
+
+    quantap_http_idle_rearm_note_output(quantapOutputModeLocalDAC, 1, 1);
+    QuantapControl* control = quantap_control_create(quantapControlModeManual, quantapControlClockVirtual);
+    QUANTAP_NATIVE_EXPECT(control != nullptr);
+    quantap::sourcesink::Slot* slot = quantap::sourcesink::claim(control);
+    QUANTAP_NATIVE_EXPECT(slot != nullptr);
+
+    auto& ls = quantap::sourcesink::slotLoopState(slot);
+    ls.parkHz = kPCMRate48000;
+    ls.job = quantap::sourcesink::Job::kMonitor;
+    ls.playing = 0;
+    ls.pendingMonitor = 0;
+    slot->facts.lockedHz = kPCMRate48000;
+    slot->hal.mixDevice = 7;
+    QUANTAP_NATIVE_EXPECT(quantap::sourcesink::ensureHALRing(slot, &quantap::sourcesink::HAL::egressRing) != nullptr);
+
+    auto postSettings = [&](uint32_t outDev, uint32_t dacMaxHz, int32_t dspOn) {
+        QuantapControlSessionPayload p{};
+        p.op = quantapControlSessionSettings;
+        p.dspOn = dspOn;
+        p.multiplier = 0;
+        p.endpointRate = kPCMRate48000;
+        p.endpointBits = 24;
+        p.dspOutputCeilingBits = 32;
+        p.outputDevice = outDev;
+        p.loopbackDevice = 7;
+        p.dacMaxRateHz = dacMaxHz;
+        QUANTAP_NATIVE_EXPECT_EQ(quantap_control_post_session(control, &p), 1);
+        quantap_control_pump(control, 8);
+    };
+
+    QuantapLivePipelineKernelSnap snap{};
+    snap.filterLength = 16384;
+    snap.multiplier = 16;
+    snap.blockFrames = 512;
+    slot->dspKernel = snap;
+    slot->dspKernelStaged = 1;
+    postSettings(42, 768000, 1);
+    QUANTAP_NATIVE_EXPECT(slot->hal.dspRun != nullptr);
+    QUANTAP_NATIVE_EXPECT_EQ(slot->hal.dspMultiplier, 16);
+    const uint64_t initialRunID = slot->hal.dspRunID;
+    QUANTAP_NATIVE_EXPECT(initialRunID != 0);
+
+    // Unplug (out=0) and virtual-mix fallback (out=mix) must hold off 2x DSP rebuild (settings + waitTap).
+    postSettings(0, 0, 1);
+    ls.opSub = quantap::sourcesink::OpSub::kReady;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::waitTap(slot), quantap::sourcesink::Yield::kOpDone);
+    QUANTAP_NATIVE_EXPECT_EQ(slot->hal.dspRunID, initialRunID);
+    QUANTAP_NATIVE_EXPECT_EQ(slot->hal.dspMultiplier, 16);
+    postSettings(7, 96000, 1);
+    ls.opSub = quantap::sourcesink::OpSub::kReady;
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::waitTap(slot), quantap::sourcesink::Yield::kOpDone);
+    QUANTAP_NATIVE_EXPECT_EQ(slot->hal.dspRunID, initialRunID);
+    QUANTAP_NATIVE_EXPECT_EQ(slot->hal.dspMultiplier, 16);
+
+    // Same 768 kHz DAC returning reuses 16x DSP; 192 kHz DAC rebuilds directly 16x->4x.
+    postSettings(99, 768000, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(slot->hal.dspRunID, initialRunID);
+    QUANTAP_NATIVE_EXPECT_EQ(slot->hal.dspMultiplier, 16);
+    postSettings(100, 192000, 1);
+    QUANTAP_NATIVE_EXPECT(slot->hal.dspRunID != initialRunID);
+    QUANTAP_NATIVE_EXPECT_EQ(slot->hal.dspMultiplier, 4);
+
+    // DSP off while unplugged still tears down; remote mode (usesLocalDAC=0) is never held off.
+    postSettings(0, 0, 0);
+    QUANTAP_NATIVE_EXPECT(slot->hal.dspRun == nullptr);
+    quantap_http_idle_rearm_note_output(quantapOutputModeRemoteRenderer, 0, 1);
+    postSettings(0, 192000, 1);
+    QUANTAP_NATIVE_EXPECT(slot->hal.dspRun != nullptr);
+    QUANTAP_NATIVE_EXPECT_EQ(slot->hal.dspMultiplier, 4);
+
+    quantap::sourcesink::halTeardownDSP(slot, true);
+    quantap_control_destroy(control);
+    quantap_http_idle_rearm_note_output(quantapOutputModeLocalDAC, 1, 1);
+}
+
 } // namespace
 
 int runSourceToSinkPipelinePolicyTestsMore() {
@@ -683,6 +787,7 @@ int runSourceToSinkPipelinePolicyTestsMore() {
     testRefreshKeepsFactsWhenDefaultOrRunningGetFails();
     testLaunchAndKickFailWhenDefaultRouteFails();
     testStealAndRestoreDefaultFailClosed();
+    testLocalDACUnplugHoldsOffVirtualMixDSPRebuild();
     return quantap::native_test::failureCount() - start;
 }
 

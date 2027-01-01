@@ -274,7 +274,7 @@ void testNarrowingPrecisionAndPsycho16Neon() {
     }
 
     // Psycho16Shaper::stepStereoPairNeon matches scalar step bit-for-bit across rates & extremes.
-    for (double rate : {44100.0, 48000.0, 96000.0}) {
+    for (double rate : {44100.0, 48000.0, 96000.0, 176400.0, 192000.0, 352800.0, 384000.0, 705600.0, 768000.0}) {
         quantap::Psycho16Shaper sScalar;
         quantap::Psycho16Shaper sNeon;
         uint32_t rngScalar = 0x12345678u;

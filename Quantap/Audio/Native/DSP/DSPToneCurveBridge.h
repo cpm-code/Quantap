@@ -36,6 +36,12 @@ int32_t quantap_dsp_tone_curve_max_graphic_nodes(void);
 double quantap_dsp_tone_curve_min_trim_db(void);
 double quantap_dsp_tone_curve_max_trim_db(void);
 double quantap_dsp_tone_curve_clamp_trim_db(double db);
+double quantap_dsp_tone_curve_min_tilt_db(void);
+double quantap_dsp_tone_curve_max_tilt_db(void);
+double quantap_dsp_tone_curve_clamp_tilt_db(double db);
+double quantap_dsp_tone_curve_min_shelf_db(void);
+double quantap_dsp_tone_curve_max_shelf_db(void);
+double quantap_dsp_tone_curve_clamp_shelf_db(double db);
 int32_t quantap_dsp_tone_curve_default_grid(QuantapDSPToneBand* _Nullable out, int cap);
 int32_t quantap_dsp_tone_curve_uses_graphic_eq(int32_t hasConvolution, int32_t nodeCount);
 int32_t quantap_dsp_tone_curve_is_shaping(
@@ -65,6 +71,9 @@ typedef struct QuantapToneSpec {
     const double* _Nullable irLeft;
     const double* _Nullable irRight;
     int32_t irTapCount;
+    double tiltDb;
+    double bassDb;
+    double trebleDb;
 } QuantapToneSpec;
 
 typedef struct QuantapToneMagnitudeResult {

@@ -37,14 +37,12 @@ inline bool equalsIgnoreCaseAsciiRG(const char* a, const char* b) {
     return *a == '\0' && *b == '\0';
 }
 
-} // namespace detail
-
-inline bool parseReplayGainDb(const char* value, float* outDb) {
-    if (value == nullptr || outDb == nullptr) {
+inline bool parseLeadingFloatRG(const char* value, float* outParsed, const char** outTail) {
+    if (value == nullptr || outParsed == nullptr || outTail == nullptr) {
         return false;
     }
     const char* p = value;
-    while (detail::isAsciiSpaceRG(static_cast<unsigned char>(*p))) {
+    while (isAsciiSpaceRG(static_cast<unsigned char>(*p))) {
         ++p;
     }
     if (*p == '\0') {
@@ -57,8 +55,24 @@ inline bool parseReplayGainDb(const char* value, float* outDb) {
         return false;
     }
     const char* tail = end;
-    while (detail::isAsciiSpaceRG(static_cast<unsigned char>(*tail))) {
+    while (isAsciiSpaceRG(static_cast<unsigned char>(*tail))) {
         ++tail;
+    }
+    *outParsed = parsed;
+    *outTail = tail;
+    return true;
+}
+
+} // namespace detail
+
+inline bool parseReplayGainDb(const char* value, float* outDb) {
+    if (outDb == nullptr) {
+        return false;
+    }
+    float parsed = 0.0f;
+    const char* tail = nullptr;
+    if (!detail::parseLeadingFloatRG(value, &parsed, &tail)) {
+        return false;
     }
     if (*tail != '\0') {
         if (detail::asciiToLowerRG(static_cast<unsigned char>(tail[0])) != 'd' ||
@@ -81,27 +95,12 @@ inline bool parseReplayGainDb(const char* value, float* outDb) {
 }
 
 inline bool parseReplayGainPeak(const char* value, float* outPeak) {
-    if (value == nullptr || outPeak == nullptr) {
+    if (outPeak == nullptr) {
         return false;
     }
-    const char* p = value;
-    while (detail::isAsciiSpaceRG(static_cast<unsigned char>(*p))) {
-        ++p;
-    }
-    if (*p == '\0') {
-        return false;
-    }
-    errno = 0;
-    char* end = nullptr;
-    const float parsed = std::strtof(p, &end);
-    if (end == p || errno == ERANGE || !std::isfinite(parsed)) {
-        return false;
-    }
-    const char* tail = end;
-    while (detail::isAsciiSpaceRG(static_cast<unsigned char>(*tail))) {
-        ++tail;
-    }
-    if (*tail != '\0') {
+    float parsed = 0.0f;
+    const char* tail = nullptr;
+    if (!detail::parseLeadingFloatRG(value, &parsed, &tail) || *tail != '\0') {
         return false;
     }
     if (!std::isfinite(parsed) || parsed <= 0.0f || parsed > 16.0f) {

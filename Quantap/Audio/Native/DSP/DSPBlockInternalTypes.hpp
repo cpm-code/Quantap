@@ -9,6 +9,7 @@
 
 #include "DSPBlockToneState.hpp"
 #include "DSPCrossfeed.hpp"
+#include "DSPBinaural.hpp"
 #include "DSPLoudness.hpp"
 #include "AudioDeadlineShared.h"
 #include <arm_neon.h>
@@ -270,8 +271,10 @@ struct QuantapHybrid {
     Detector detector;
     double prevTapMix = 0;
     std::vector<double> lowL, lowR, highL, highR, linL, linR, minOutL, minOutR, alignedL, alignedR, scratch, mix, mixHR, mixDelayed;
-    QuantapHybrid(int block, int mult)
-        : hpssL(std::max(block, 1)), hpssR(std::max(block, 1)) {
+    QuantapHybrid(int block, int mult, double sr = kPCMMinRate)
+        : sampleRate(sr > 1 ? sr : 1),
+          hpssL(std::max(block, 1), sampleRate),
+          hpssR(std::max(block, 1), sampleRate) {
         blockFrames = std::max(block, 1);
         multiplier = std::max(mult, 1);
         outFrames = blockFrames * multiplier;
@@ -291,12 +294,13 @@ struct QuantapBandwidth {
     double prevTapMix = 0;
     int delayBrick = 0;
     std::vector<double> brickLbuf, brickRbuf, wideL, wideR, alignedL, alignedR, harmL, harmR, percL, percR, scratch, mix, mixHR, mixDelayed;
-    QuantapBandwidth(int block, int mult)
+    QuantapBandwidth(int block, int mult, double sr = kPCMMinRate)
         : blockFrames(std::max(block, 1)),
           multiplier(std::max(mult, 1)),
           outFrames(blockFrames * multiplier),
-          hpssL(blockFrames),
-          hpssR(blockFrames) {}
+          sampleRate(sr > 1 ? sr : 1),
+          hpssL(blockFrames, sampleRate),
+          hpssR(blockFrames, sampleRate) {}
 };
 
 struct QuantapCascade {
@@ -347,7 +351,14 @@ struct QuantapDSPBlock {
     int outGainRampLeft = 0;
     double outGainStepL = 0.0;
     double outGainStepR = 0.0;
+    double ispHeadroomGain = 1.0;
+    double ispHeadroomTarget = 1.0;
+    double ispHeadroomStep = 0.0;
+    int ispHeadroomRampLeft = 0;
+    int ispHeadroomPrimed = 0;
     int solo = 0;
+    uint64_t ingressStartByte = 0;
+    bool hasIngressStartByte = false;
     InterpolatorDSP *upL = nullptr, *upR = nullptr;
     void *quantizer = nullptr, *limiter = nullptr;
     QuantapToneEQ* tone = nullptr;
@@ -364,6 +375,7 @@ struct QuantapDSPBlock {
     std::atomic<float> deltaPeak{0};
     QuantapLoudness loudness;
     QuantapCrossfeed xfeed;
+    QuantapBinaural binaural;
     std::vector<double> inL, inR, dryL, dryR, outL, outR;
     std::vector<float> scratch;
     std::vector<int16_t> i16;

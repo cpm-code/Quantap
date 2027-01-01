@@ -322,27 +322,8 @@ final class LocalLibraryStore: Sendable {
                     }
                     while sqlite3_step(stmt) == SQLITE_ROW {
                         guard let path = columnString(stmt, 0) else { continue }
-                        let meta = LocalAudioTrackMetadata(
-                            title: columnString(stmt, 1) ?? "",
-                            artist: columnString(stmt, 2) ?? "",
-                            album: columnString(stmt, 3) ?? "",
-                            albumArtist: columnString(stmt, 4) ?? "",
-                            year: columnString(stmt, 5) ?? "",
-                            genre: columnString(stmt, 6) ?? "",
-                            trackNumber: Int(sqlite3_column_int(stmt, 7)),
-                            trackTotal: Int(sqlite3_column_int(stmt, 8)),
-                            discNumber: Int(sqlite3_column_int(stmt, 9)),
-                            coverData: nil,
-                            coverMime: "",
-                            replayGain: readReplayGain(from: stmt, startingAt: 16)
-                        )
-                        let info = LocalAudioFileInfo(
-                            sampleRate: sqlite3_column_double(stmt, 10),
-                            bitsPerSample: Int(sqlite3_column_int(stmt, 11)),
-                            channels: Int(sqlite3_column_int(stmt, 12)),
-                            totalFrames: UInt64(bitPattern: sqlite3_column_int64(stmt, 13)),
-                            codec: columnString(stmt, 14) ?? ""
-                        )
+                        let meta = readTrackMetadata(from: stmt, replayGainStartingAt: 16)
+                        let info = readAudioFileInfo(from: stmt, sampleRate: sqlite3_column_double(stmt, 10))
                         let mtime = sqlite3_column_double(stmt, 15)
                         out[path] = (mtime: mtime, info: info, metadata: meta)
                     }
@@ -395,33 +376,48 @@ final class LocalLibraryStore: Sendable {
         return tokens.map { "\"\($0)\"*" }.joined(separator: " ")
     }
 
+    func readAudioFileInfo(from stmt: OpaquePointer, sampleRate: Double) -> LocalAudioFileInfo {
+        LocalAudioFileInfo(
+            sampleRate: sampleRate,
+            bitsPerSample: Int(sqlite3_column_int(stmt, 11)),
+            channels: Int(sqlite3_column_int(stmt, 12)),
+            totalFrames: UInt64(bitPattern: sqlite3_column_int64(stmt, 13)),
+            codec: columnString(stmt, 14) ?? ""
+        )
+    }
+
+    func readTrackMetadata(
+        from stmt: OpaquePointer,
+        replayGainStartingAt rgCol: Int32,
+        titleCol: Int32 = 1,
+        artistCol: Int32 = 2,
+        albumCol: Int32 = 3,
+        trackNumberCol: Int32 = 7
+    ) -> LocalAudioTrackMetadata {
+        LocalAudioTrackMetadata(
+            title: columnString(stmt, titleCol) ?? "",
+            artist: columnString(stmt, artistCol) ?? "",
+            album: columnString(stmt, albumCol) ?? "",
+            albumArtist: columnString(stmt, 4) ?? "",
+            year: columnString(stmt, 5) ?? "",
+            genre: columnString(stmt, 6) ?? "",
+            trackNumber: Int(sqlite3_column_int(stmt, trackNumberCol)),
+            trackTotal: Int(sqlite3_column_int(stmt, 8)),
+            discNumber: Int(sqlite3_column_int(stmt, 9)),
+            coverData: nil,
+            coverMime: "",
+            replayGain: readReplayGain(from: stmt, startingAt: rgCol)
+        )
+    }
+
     func readEntries(from stmt: OpaquePointer, positionPrefixIDs: Bool = false) -> [LocalLibraryEntry] {
         var out: [LocalLibraryEntry] = []
         while sqlite3_step(stmt) == SQLITE_ROW {
             guard let path = columnString(stmt, 0) else { continue }
             let url = URL(fileURLWithPath: path)
             let sampleRate = sqlite3_column_double(stmt, 10)
-            let info: LocalAudioFileInfo? = sampleRate > 0 ? LocalAudioFileInfo(
-                sampleRate: sampleRate,
-                bitsPerSample: Int(sqlite3_column_int(stmt, 11)),
-                channels: Int(sqlite3_column_int(stmt, 12)),
-                totalFrames: UInt64(bitPattern: sqlite3_column_int64(stmt, 13)),
-                codec: columnString(stmt, 14) ?? ""
-            ) : nil
-            let metadata: LocalAudioTrackMetadata? = sampleRate > 0 ? LocalAudioTrackMetadata(
-                title: columnString(stmt, 1) ?? "",
-                artist: columnString(stmt, 2) ?? "",
-                album: columnString(stmt, 3) ?? "",
-                albumArtist: columnString(stmt, 4) ?? "",
-                year: columnString(stmt, 5) ?? "",
-                genre: columnString(stmt, 6) ?? "",
-                trackNumber: Int(sqlite3_column_int(stmt, 7)),
-                trackTotal: Int(sqlite3_column_int(stmt, 8)),
-                discNumber: Int(sqlite3_column_int(stmt, 9)),
-                coverData: nil,
-                coverMime: "",
-                replayGain: readReplayGain(from: stmt, startingAt: 15)
-            ) : nil
+            let info = sampleRate > 0 ? readAudioFileInfo(from: stmt, sampleRate: sampleRate) : nil
+            let metadata = sampleRate > 0 ? readTrackMetadata(from: stmt, replayGainStartingAt: 15) : nil
             out.append(LocalLibraryEntry(
                 id: positionPrefixIDs ? "\(out.count):\(path)" : path,
                 url: url,

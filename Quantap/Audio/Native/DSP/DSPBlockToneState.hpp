@@ -10,13 +10,15 @@ enum ToneCommandKind : uint32_t {
     kToneCommandLoad = 1,
     kToneCommandSetPending = 2,
     kToneCommandMoveRate = 3,
-    kToneCommandReset = 4
+    kToneCommandReset = 4,
+    kToneCommandSetScheduled = 5
 };
 
 struct ToneCommand {
     uint32_t kind = 0;
     ToneStage* stage = nullptr;
     double sampleRate = 0;
+    uint64_t boundaryByte = 0;
 };
 
 /// Overflow for a full command ring: the newest stage command plus the resets
@@ -42,8 +44,14 @@ struct QuantapToneEQ {
     char postedKind[64] = "bypass";
     Seqlock<QuantapToneStatus> status;
 
-    /// Minimum free `retired` slots required before draining a command (covers up to 3 live stages).
-    static constexpr size_t kRetireReserve = 4;
+    static constexpr size_t kScheduledCap = 8;
+    struct ScheduledTone {
+        ToneStage* stage = nullptr;
+        uint64_t boundaryByte = 0;
+    };
+
+    /// Minimum free `retired` slots required before draining a command (covers live + scheduled stages).
+    static constexpr size_t kRetireReserve = 4 + kScheduledCap;
     static constexpr uint32_t kMailEmpty = 0;
     static constexpr uint32_t kMailFull = 1;
     static constexpr uint32_t kMailBusy = 2;
@@ -58,6 +66,8 @@ struct QuantapToneEQ {
     ToneStage* incoming = nullptr;
     ToneStage* pending = nullptr;
     ToneStage* warming = nullptr;
+    ScheduledTone scheduled[kScheduledCap]{};
+    size_t scheduledCount = 0;
     uint64_t warmCursor = 0;
     bool warm = false;
     int fadeTotal = 1;
@@ -120,6 +130,28 @@ struct QuantapToneEQ {
     void retire(ToneStage* stage) QUANTAP_RT {
         if (stage == nullptr) return;
         (void)retired.push(stage);
+    }
+
+    void pushScheduled(ToneStage* stage, uint64_t boundaryByte) QUANTAP_RT {
+        if (stage == nullptr) return;
+        if (scheduledCount >= kScheduledCap) {
+            retire(scheduled[0].stage);
+            for (size_t i = 1; i < kScheduledCap; ++i) {
+                scheduled[i - 1] = scheduled[i];
+            }
+            scheduledCount = kScheduledCap - 1;
+        }
+        scheduled[scheduledCount++] = ScheduledTone{stage, boundaryByte};
+    }
+
+    ToneStage* popScheduled() QUANTAP_RT {
+        if (scheduledCount == 0) return nullptr;
+        ToneStage* stage = scheduled[0].stage;
+        for (size_t i = 1; i < scheduledCount; ++i) {
+            scheduled[i - 1] = scheduled[i];
+        }
+        scheduled[--scheduledCount] = ScheduledTone{};
+        return stage;
     }
 
     void copyHistory(int back, int n) QUANTAP_RT {
@@ -190,7 +222,20 @@ void toneEQAdoptBlockFrames(QuantapToneEQ* eq, int blockFrames);
 void toneEQAttach(QuantapToneEQ* eq);
 void toneEQDetach(QuantapToneEQ* eq);
 void toneEQServiceRT(QuantapToneEQ* eq) QUANTAP_RT;
-void toneEQProcessRT(QuantapToneEQ* eq, double* left, double* right, int frames) QUANTAP_RT;
+void toneEQProcessRT(
+    QuantapToneEQ* eq,
+    double* left,
+    double* right,
+    int frames,
+    uint64_t blockStartByte = 0,
+    bool hasBlockByte = false) QUANTAP_RT;
+void toneEQProcessAt(
+    QuantapToneEQ* eq,
+    double* left,
+    double* right,
+    int frames,
+    uint64_t blockStartByte,
+    bool hasBlockByte);
 void toneEQResetRT(QuantapToneEQ* eq) QUANTAP_RT;
 int toneEQCurrentGroupDelayRT(const QuantapToneEQ* eq) QUANTAP_RT;
 /// Returns false when `retired` lacks capacity so the caller retains `stage` for retry.

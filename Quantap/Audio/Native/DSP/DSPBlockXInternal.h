@@ -59,6 +59,9 @@ void quantap_dsp_block_set_dither(QuantapDSPBlock* _Nullable block, int mode);
 /// Crossfeed code (see DSPCrossfeed.h). Thread-safe; takes effect at the next block.
 void quantap_dsp_block_set_crossfeed(QuantapDSPBlock* _Nullable block, int code);
 
+/// Binaural / HRTF speaker virtualization code (see DSPBinaural.h). Thread-safe; takes effect at the next block.
+void quantap_dsp_block_set_binaural(QuantapDSPBlock* _Nullable block, int code);
+
 /// ISO 226 equal-loudness code (see DSPLoudness.h). Thread-safe; takes effect at the next block.
 void quantap_dsp_block_set_loudness(QuantapDSPBlock* _Nullable block, uint64_t code);
 
@@ -129,6 +132,8 @@ void quantap_dsp_run_set_solo(QuantapDSPRun* _Nullable run, int solo);
 /// Crossfeed code for the main and compare blocks (see DSPCrossfeed.h).
 void quantap_dsp_run_set_crossfeed(QuantapDSPRun* _Nullable run, int code);
 
+void quantap_dsp_run_set_binaural(QuantapDSPRun* _Nullable run, int code);
+
 void quantap_dsp_run_set_loudness(QuantapDSPRun* _Nullable run, uint64_t code);
 
 void quantap_dsp_run_set_dither(QuantapDSPRun* _Nullable run, int mode);
@@ -170,5 +175,10 @@ int quantap_dsp_run_take_compare_chrome(
 void quantap_dsp_run_copy_display(
     const QuantapDSPRun* _Nullable run,
     QuantapDSPChrome* _Nullable chrome);
+
+void quantap_tone_eq_push_scheduled(
+    QuantapToneEQ* _Nullable eq,
+    const QuantapToneBlob* _Nullable blob,
+    uint64_t boundaryByte);
 
 QUANTAP_C_BRIDGE_END

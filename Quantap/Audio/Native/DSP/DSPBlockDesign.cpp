@@ -96,6 +96,14 @@ void designLinearKernel(double* dst, int count, int multiplier, int passband, in
     quantap_dspdc_match_to_sum(dst, count, quantap_dsp_hann_interpolator_dc(count, L));
 }
 
+void designApodizingKernel(double* dst, int count, int multiplier) {
+    if (dst == nullptr || count < 3) return;
+    const int L = std::max(multiplier, 1);
+    const double cutoff = kApodizingNyquistFraction / static_cast<double>(L);
+    quantap_dsp_make_kaiser_sinc(dst, count, L, cutoff);
+    quantap_dspdc_match_to_sum(dst, count, quantap_dsp_hann_interpolator_dc(count, L));
+}
+
 } // namespace quantap::dsp
 
 static std::vector<double> designLinear(int length, int multiplier, int passbandCode, int allowImaging, int prototype) {
@@ -182,7 +190,7 @@ QuantapHybrid* quantap_hybrid_assemble(
         // Fixed 255-tap 5 kHz crossover avoids adding full-interpolator group delay before band split.
         std::vector<double> xo(255, 0.0);
         quantap_crossover_design(xo.data(), 255, sampleRate, 5000.0);
-        auto h = std::make_unique<QuantapHybrid>(frames, L);
+        auto h = std::make_unique<QuantapHybrid>(frames, L, sampleRate);
         h->transient = phaseTransient ? 1 : 0;
         h->sampleRate = sampleRate > 1 ? sampleRate : 1;
         h->spectral = spectralMix ? 1 : 0;
@@ -242,7 +250,7 @@ QuantapBandwidth* quantap_bandwidth_assemble(
         if (!right->adoptSecondKernel(*left) && !right->loadSecondKernel(wide.data(), filterLength)) {
             return nullptr;
         }
-        auto m = std::make_unique<QuantapBandwidth>(frames, L);
+        auto m = std::make_unique<QuantapBandwidth>(frames, L, sampleRate);
         m->sampleRate = sampleRate > 1 ? sampleRate : 1;
         m->hpss = hpssSplit ? 1 : 0;
         m->brickL = left.get();

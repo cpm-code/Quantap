@@ -79,19 +79,7 @@ extension StreamSession {
     }
 
     func publishTapClockOffMainFacts() {
-        let tapClock = hostPipeCommitScratch.flow.tapClockTap
-        var tapIn = QuantapDSPTapClockAdoptSampleLiveIn(
-            op: 0,
-            cancelled: hostTaskCancelled() ? 1 : 0,
-            sessionOn: dsp.isUpsamplingEnabled ? 1 : 0,
-            inFlight: 0,
-            tapHz: tapClock.sampleRate,
-            musicBits: 0,
-            musicChannels: 0,
-            ringHz: devices.tapSampleRate,
-            liveMultiplier: Int32(dsp.upsampleMultiplier),
-            wantMultiplier: Int32(dsp.upsampleMultiplier)
-        )
+        var tapIn = makeTapClockAdoptSampleIn(op: 0)
         quantap_host_pipe_publish_tap_clock(&tapIn)
     }
 

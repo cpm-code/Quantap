@@ -285,14 +285,7 @@ extension LocalLibraryController {
                 }
             }
             guard !Task.isCancelled else { return }
-            let resolvedByID = Dictionary(uniqueKeysWithValues: resolvedBookmarks.map { ($0.id, $0.url) })
-            let mergedInputs = rootInputs.map { input -> LocalLibraryBookmarks.RootResolutionInput in
-                if let resolvedURL = resolvedByID[input.id] {
-                    return LocalLibraryBookmarks.RootResolutionInput(id: input.id, url: resolvedURL, isActiveSecurityScoped: true)
-                }
-                return input
-            }
-            let loadedRoots = LocalLibraryBookmarks.resolveRoots(mergedInputs)
+            let loadedRoots = LocalLibraryController.resolveRootsMerging(rootInputs, resolvedBookmarks: resolvedBookmarks)
             guard !Task.isCancelled else { return }
             handedOff = true
             await MainActor.run { [weak self] in

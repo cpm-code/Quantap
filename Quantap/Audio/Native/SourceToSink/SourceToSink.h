@@ -201,6 +201,7 @@ typedef struct QuantapSourceToSinkLiveRun {
     int32_t peakA;
     int32_t peakB;
     int32_t crossfeedCode;
+    int32_t binauralCode;
     uint64_t loudnessCode;
     QuantapLivePipelineKernelSnap compare;
     int32_t abListenLane;

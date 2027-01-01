@@ -21,6 +21,45 @@ extension StreamSession {
         }
     }
 
+    /// Apple Music depth for display. Confirmed sliding-grid bits win over the held play depth,
+    /// which stays 24 after a 24-bit window and is published as 24 when the depth is unknown.
+    func musicSourceDisplayBits(confirmBits: Int32) -> Int {
+        if confirmBits == 16 || confirmBits == 24 {
+            music.lastConfirmedMusicBits = Int(confirmBits)
+            return Int(confirmBits)
+        }
+        if music.lastConfirmedMusicBits == 16 || music.lastConfirmedMusicBits == 24 {
+            return music.lastConfirmedMusicBits
+        }
+        if case .ready(let format) = analyser.lockedMusicSeed(), format.bitDepth == 16 || format.bitDepth == 24 {
+            return format.bitDepth
+        }
+        if let bits = inputFormat?.bitDepth, bits == 16 || bits == 24 {
+            return bits
+        }
+        let remembered = music.lastMusicFormat.bitDepth
+        return remembered == 16 || remembered == 24 ? remembered : 16
+    }
+
+    func musicSourceDisplayFormat(_ format: StreamFormat, confirmBits: Int32? = nil) -> StreamFormat {
+        guard playbackEngine.usesHostPackedPipe else { return format }
+        let confirm: Int32
+        if let confirmBits {
+            confirm = confirmBits
+        } else {
+            var chrome = QuantapSourceToSinkSourceChrome()
+            confirm = output.copySourceToSinkSourceChrome(&chrome) ? chrome.confirmBits : 0
+        }
+        let bits = musicSourceDisplayBits(confirmBits: confirm)
+        guard bits != format.bitDepth else { return format }
+        return StreamFormat(
+            sampleRate: format.sampleRate,
+            bitDepth: bits,
+            channels: format.channels,
+            isFloat: format.isFloat
+        )
+    }
+
     var setupLiveFacts: SetupLiveFacts {
         let music = inputFormat?.shortLabel ?? music.lastMusicFormat.shortLabel
         let tap = tapIOFormat?.shortLabel ?? (devices.tapSampleRate >= StreamFormat.minRate

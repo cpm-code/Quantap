@@ -209,14 +209,14 @@ void testKernelFill() {
     }
 
     std::vector<double> apodizing(static_cast<size_t>(n));
-    std::vector<double> relaxed(static_cast<size_t>(n));
+    std::vector<double> apodizingOtherArgs(static_cast<size_t>(n));
     quantap_dsp_kernel_fill(
         apodizing.data(), n, multiplier, quantapDSPPhaseApodizing, 2, 1, 1, 0);
     quantap_dsp_kernel_fill(
-        relaxed.data(), n, multiplier, quantapDSPPhaseLinear, 3, 0, 0, 0);
+        apodizingOtherArgs.data(), n, multiplier, quantapDSPPhaseApodizing, 0, 0, 0, 1);
     for (int i = 0; i < n; ++i) {
         QUANTAP_NATIVE_EXPECT_NEAR_EXCL_EPS(
-            apodizing[static_cast<size_t>(i)], relaxed[static_cast<size_t>(i)], 1e-12);
+            apodizing[static_cast<size_t>(i)], apodizingOtherArgs[static_cast<size_t>(i)], 1e-12);
     }
 
     std::vector<double> minimum(static_cast<size_t>(n));

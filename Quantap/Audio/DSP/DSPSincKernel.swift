@@ -1,7 +1,7 @@
 import Foundation
 
 enum DSPSincKernel {
-    static let apodizingNyquistFraction = DSPPassband.relaxed.nyquistFraction
+    static let apodizingNyquistFraction = (20.0 / 22.05 + 1.0) * 0.5
 
     static let gaussianSigmaPerMultiplier = quantap_dsp_gaussian_sigma_per_multiplier()
 
@@ -54,7 +54,7 @@ enum DSPSincKernel {
     }
 
     static func makeApodizing(length: Int, multiplier: Int) -> [Double] {
-        make(length: length, multiplier: multiplier, passband: .relaxed)
+        copyDesigned(length: length, multiplier: multiplier, phase: .apodizing)
     }
 
     static func makeMainLobe(length: Int, multiplier: Int) -> [Double] {

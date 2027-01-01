@@ -5,6 +5,7 @@
 #include "DACDeadline.h"
 #include "DSPABBridge.h"
 #include "DSPAttachCatalogBridge.h"
+#include "DSPBinaural.h"
 #include "DSPBlock.h"
 #include "DSPCrossfeed.h"
 #include "DSPKernelBridge.h"
@@ -292,6 +293,31 @@ void fuzzGeneratedBridgesBatch1() {
     (void)quantap_opra_snapshot_ok(-1, -1, -1);
     (void)quantap_opra_snapshot_ok(INT32_MIN, INT32_MIN, INT32_MIN);
     (void)quantap_opra_snapshot_ok(INT32_MAX, INT32_MAX, INT32_MAX);
+    (void)quantap_binaural_code_clamp(0);
+    (void)quantap_binaural_code_clamp(1);
+    (void)quantap_binaural_code_clamp(-1);
+    (void)quantap_binaural_code_clamp(INT32_MIN);
+    (void)quantap_binaural_code_clamp(INT32_MAX);
+    (void)quantap_binaural_code_early_reflections(0);
+    (void)quantap_binaural_code_early_reflections(1);
+    (void)quantap_binaural_code_early_reflections(-1);
+    (void)quantap_binaural_code_early_reflections(INT32_MIN);
+    (void)quantap_binaural_code_early_reflections(INT32_MAX);
+    (void)quantap_binaural_code_make(0, 0);
+    (void)quantap_binaural_code_make(1, 1);
+    (void)quantap_binaural_code_make(-1, -1);
+    (void)quantap_binaural_code_make(INT32_MIN, INT32_MIN);
+    (void)quantap_binaural_code_make(INT32_MAX, INT32_MAX);
+    (void)quantap_binaural_code_preset(0);
+    (void)quantap_binaural_code_preset(1);
+    (void)quantap_binaural_code_preset(-1);
+    (void)quantap_binaural_code_preset(INT32_MIN);
+    (void)quantap_binaural_code_preset(INT32_MAX);
+    (void)quantap_binaural_restore_code(0, 0);
+    (void)quantap_binaural_restore_code(1, 1);
+    (void)quantap_binaural_restore_code(-1, -1);
+    (void)quantap_binaural_restore_code(INT32_MIN, INT32_MIN);
+    (void)quantap_binaural_restore_code(INT32_MAX, INT32_MAX);
     (void)quantap_dsp_lane_compare_ready(0, 0, 0ULL, 0);
     (void)quantap_dsp_lane_compare_ready(1, 1, 1ULL, 1);
     (void)quantap_dsp_lane_compare_ready(-1, -1, 0ULL, -1);
@@ -535,6 +561,22 @@ void fuzzGeneratedBridgesBatch1() {
     for (double badFloat : kBadFloats) {
         (void)quantap_dsp_tone_band_shapes(0, 0, badFloat);
     }
+    (void)quantap_dsp_tone_curve_clamp_shelf_db(0.0);
+    (void)quantap_dsp_tone_curve_clamp_shelf_db(1.0);
+    (void)quantap_dsp_tone_curve_clamp_shelf_db(-1.0);
+    (void)quantap_dsp_tone_curve_clamp_shelf_db(-1.0e9);
+    (void)quantap_dsp_tone_curve_clamp_shelf_db(1.0e9);
+    for (double badFloat : kBadFloats) {
+        (void)quantap_dsp_tone_curve_clamp_shelf_db(badFloat);
+    }
+    (void)quantap_dsp_tone_curve_clamp_tilt_db(0.0);
+    (void)quantap_dsp_tone_curve_clamp_tilt_db(1.0);
+    (void)quantap_dsp_tone_curve_clamp_tilt_db(-1.0);
+    (void)quantap_dsp_tone_curve_clamp_tilt_db(-1.0e9);
+    (void)quantap_dsp_tone_curve_clamp_tilt_db(1.0e9);
+    for (double badFloat : kBadFloats) {
+        (void)quantap_dsp_tone_curve_clamp_tilt_db(badFloat);
+    }
     (void)quantap_dsp_tone_curve_clamp_trim_db(0.0);
     (void)quantap_dsp_tone_curve_clamp_trim_db(1.0);
     (void)quantap_dsp_tone_curve_clamp_trim_db(-1.0);
@@ -582,46 +624,6 @@ void fuzzGeneratedBridgesBatch1() {
     (void)quantap_tone_analog_highpass(1.0e9, 1.0e9, 1.0e9);
     for (double badFloat : kBadFloats) {
         (void)quantap_tone_analog_highpass(badFloat, badFloat, badFloat);
-    }
-    (void)quantap_tone_analog_low_shelf(0.0, 0.0, 0.0, 0.0);
-    (void)quantap_tone_analog_low_shelf(1.0, 1.0, 1.0, 1.0);
-    (void)quantap_tone_analog_low_shelf(-1.0, -1.0, -1.0, -1.0);
-    (void)quantap_tone_analog_low_shelf(-1.0e9, -1.0e9, -1.0e9, -1.0e9);
-    (void)quantap_tone_analog_low_shelf(1.0e9, 1.0e9, 1.0e9, 1.0e9);
-    for (double badFloat : kBadFloats) {
-        (void)quantap_tone_analog_low_shelf(badFloat, badFloat, badFloat, badFloat);
-    }
-    (void)quantap_tone_analog_lowpass(0.0, 0.0, 0.0);
-    (void)quantap_tone_analog_lowpass(1.0, 1.0, 1.0);
-    (void)quantap_tone_analog_lowpass(-1.0, -1.0, -1.0);
-    (void)quantap_tone_analog_lowpass(-1.0e9, -1.0e9, -1.0e9);
-    (void)quantap_tone_analog_lowpass(1.0e9, 1.0e9, 1.0e9);
-    for (double badFloat : kBadFloats) {
-        (void)quantap_tone_analog_lowpass(badFloat, badFloat, badFloat);
-    }
-    (void)quantap_tone_analog_peak(0.0, 0.0, 0.0, 0.0);
-    (void)quantap_tone_analog_peak(1.0, 1.0, 1.0, 1.0);
-    (void)quantap_tone_analog_peak(-1.0, -1.0, -1.0, -1.0);
-    (void)quantap_tone_analog_peak(-1.0e9, -1.0e9, -1.0e9, -1.0e9);
-    (void)quantap_tone_analog_peak(1.0e9, 1.0e9, 1.0e9, 1.0e9);
-    for (double badFloat : kBadFloats) {
-        (void)quantap_tone_analog_peak(badFloat, badFloat, badFloat, badFloat);
-    }
-    (void)quantap_tone_audible_max_hz(0.0);
-    (void)quantap_tone_audible_max_hz(1.0);
-    (void)quantap_tone_audible_max_hz(-1.0);
-    (void)quantap_tone_audible_max_hz(-1.0e9);
-    (void)quantap_tone_audible_max_hz(1.0e9);
-    for (double badFloat : kBadFloats) {
-        (void)quantap_tone_audible_max_hz(badFloat);
-    }
-    (void)quantap_tone_from_db(0.0);
-    (void)quantap_tone_from_db(1.0);
-    (void)quantap_tone_from_db(-1.0);
-    (void)quantap_tone_from_db(-1.0e9);
-    (void)quantap_tone_from_db(1.0e9);
-    for (double badFloat : kBadFloats) {
-        (void)quantap_tone_from_db(badFloat);
     }
 }
 

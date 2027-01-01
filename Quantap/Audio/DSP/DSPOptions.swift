@@ -117,6 +117,7 @@ struct DSPComboSnapshot: Equatable {
     var toneABBypass: Bool = false
     var toneTrimDb: Double = 0
     var crossfeedCode: Int32 = 0
+    var binauralCode: Int32 = 0
 
     var limitCeiling: DSPLimitCeiling {
         DSPLimitCeiling.clamped(limitCeilingDb)
@@ -169,6 +170,7 @@ struct DSPComboSnapshot: Equatable {
         facts.toneShaping = toneShaping ? max(toneKindCode, 1) : 0
         facts.toneABBypass = toneABBypass ? 1 : 0
         facts.crossfeedCode = crossfeedCode
+        facts.binauralCode = binauralCode
         facts.outputBits = Int32(outputBits)
         facts.delaySeconds = delaySeconds
         facts.delayRemainingSeconds = delayRemainingSeconds

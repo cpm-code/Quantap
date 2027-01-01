@@ -274,7 +274,8 @@ void halMusicPlayKickApply(Slot* slot, double confirmedTrackHz) {
         ls.parkHz = quantap_grid_hunt_order_first_hz();
     }
     if (leaveLock != 0 && slot->settings.dspOn != 0 &&
-        ls.parkHz >= quantap_pcm_min_rate()) {
+        ls.parkHz >= quantap_pcm_min_rate() &&
+        halLocalDACWaitingForDevice(slot) == 0) {
         if (halDSPNeedsConfigure(slot) != 0) {
             (void)halConfigureDSP(slot);
         }

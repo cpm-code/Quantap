@@ -43,6 +43,12 @@ int quantap_sourcesink_music_play_kick_may_mix_park_at(
 
 int quantap_source_to_sink_may_configure_dsp_feeder(int playing, double lockedHz);
 
+/// True when Local DAC mode has no real DAC (device 0 or virtual mix device), so DSP rebuilds wait until a real DAC returns.
+int quantap_sourcesink_local_dac_waiting_for_device(
+    int usesLocalDAC,
+    uint32_t outputDevice,
+    uint32_t mixDevice);
+
 int quantap_sourcesink_may_program_dac(double lockedHz);
 
 double quantap_sourcesink_locked_egress_hz(double lockedHz, int dspOn, int multiplier);

@@ -1,11 +1,18 @@
 #include "AudioDecoder.hpp"
+#include "DSPBlock.h"
+#include "DSPBlockXInternal.h"
+#include "DSPQuantizer.h"
 #include "FilePlaybackFeeder.hpp"
+#include "GridHuntListen.h"
 #include "LockFreePCMRingBuffer.hpp"
 #include "NativeTestAssert.hpp"
+#include "SourceToSink.h"
+#include "SourceToSinkInternal.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstring>
 #include <memory>
@@ -573,6 +580,171 @@ QUANTAP_NATIVE_TEST_VOID(testFilePlaybackFeederFiresImmediateTransitionFormatSwi
         QUANTAP_NATIVE_EXPECT_EQ(formatSwitchCount.load(std::memory_order_acquire), 1);
         QUANTAP_NATIVE_EXPECT_EQ(st.formatSwitchPending, true);
         QUANTAP_NATIVE_EXPECT_EQ(eofCount.load(std::memory_order_acquire), 0);
+    }
+}
+
+class ConstantDCBoundaryDecoder final : public AudioDecoder {
+  public:
+    ConstantDCBoundaryDecoder(uint64_t totalFrames, int32_t sampleValue)
+        : mSampleValue(sampleValue) {
+        mInfo.sampleRate = 48000;
+        mInfo.bitsPerSample = 24;
+        mInfo.channels = 2;
+        mInfo.totalFrames = totalFrames;
+        std::strncpy(mInfo.codec, "DC", sizeof(mInfo.codec) - 1);
+    }
+
+    const AudioFileInfo& info() const override { return mInfo; }
+    const AudioFileMetadata& metadata() const override { return mMeta; }
+    uint64_t currentFrame() const override { return mPos; }
+
+    uint64_t readFramesS32(int32_t* outInterleaved, uint64_t frames) override {
+        const uint64_t rem = mInfo.totalFrames > mPos ? (mInfo.totalFrames - mPos) : 0;
+        const uint64_t take = std::min(frames, rem);
+        for (uint64_t i = 0; i < take * 2; ++i) {
+            outInterleaved[i] = mSampleValue;
+        }
+        mPos += take;
+        return take;
+    }
+
+    bool seekToFrame(uint64_t frame) override {
+        mPos = std::min(frame, mInfo.totalFrames);
+        return true;
+    }
+
+  private:
+    AudioFileInfo mInfo{};
+    AudioFileMetadata mMeta{};
+    uint64_t mPos = 0;
+    int32_t mSampleValue = 0;
+};
+
+void ensureDCBoundaryBackendRegistered() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        AudioDecoderBackend backend{};
+        backend.name = "DCBoundaryTest";
+        backend.supportsExtension = [](const char* ext) { return ext != nullptr && std::strcmp(ext, "qpcm_rg") == 0; };
+        backend.open = [](const char* path, bool, bool) -> std::unique_ptr<AudioDecoder> {
+            const std::string p(path);
+            constexpr int32_t kHalfScale = 1 << 30;
+            if (p.find("rg_a") != std::string::npos) {
+                return std::make_unique<ConstantDCBoundaryDecoder>(1300, kHalfScale);
+            }
+            if (p.find("rg_b") != std::string::npos) {
+                return std::make_unique<ConstantDCBoundaryDecoder>(2000, kHalfScale);
+            }
+            return nullptr;
+        };
+        AudioDecoderRegistry::registerBackend(backend);
+    });
+}
+
+QUANTAP_NATIVE_TEST_VOID(testFilePlaybackFeederDSPRunSampleExactReplayGainBoundary) {
+    ensureDCBoundaryBackendRegistered();
+
+    constexpr int kBlockFrames = 256;
+    constexpr int kTrackAFrames = 1300;
+    constexpr int kBoundaryBlock = kTrackAFrames / kBlockFrames;
+    constexpr int kBoundaryOffset = kTrackAFrames % kBlockFrames;
+    static_assert(kBoundaryBlock == 5 && kBoundaryOffset == 20, "boundary must fall mid-block");
+
+    QuantapToneSpec off{};
+    off.on = 0;
+    quantap_audio_publish_direct_lock(48000.0, 24, 2, 1);
+    quantap_source_to_sink_stage_tone_spec(0, &off);
+    quantap_source_to_sink_stage_tone_spec(1, &off);
+    quantap_source_to_sink_stage_track_pre_gain(0.0, 1, -6.020599913279624);
+
+    QuantapToneEQ* tone = quantap_tone_eq_create(48000.0, 1);
+    QUANTAP_NATIVE_EXPECT_EQ(quantap::sourcesink::halAttachTone(tone, 48000.0), 1);
+
+    QuantapDSPQuantizerState* quantizer = quantap_dsp_quantizer_create(0x51A7D17Eu);
+    QUANTAP_NATIVE_EXPECT(quantizer != nullptr);
+    QuantapDSPBlock* block = quantap_dsp_block_create(
+        kBlockFrames, 1, 48000.0, 32, 0, -1.0, 0, nullptr, nullptr, quantizer, nullptr, tone, nullptr);
+    QUANTAP_NATIVE_EXPECT(block != nullptr);
+
+    LockFreePCMRingBuffer ingress(262144);
+    LockFreePCMRingBuffer egress(262144);
+    QuantapDSPRun* run = quantap_dsp_run_create();
+    QUANTAP_NATIVE_EXPECT(run != nullptr);
+    quantap_dsp_run_set_bits(run, 32);
+    quantap_dsp_run_set_transport(run, 8, 262144);
+    quantap_dsp_run_set_egress_lead(run, 512);
+    quantap_dsp_run_set_ingest(run, 1);
+    quantap_dsp_run_start(run, block, &ingress, &egress);
+
+    std::atomic<uint64_t> scheduledBoundaryByte{UINT64_MAX};
+    std::atomic<int> eofCount{0};
+    FileFeederTarget target{};
+    target.ingressRing = &ingress;
+    target.egressRing = &egress;
+    target.outBytesPerSample = 4;
+    target.dspMultiplier = 1;
+    target.dspBlockFrames = kBlockFrames;
+    target.dspLeadFrames = 512;
+    target.egressBytesPerFrame = 8;
+    target.egressCeilingBytes = 262144;
+    target.minTargetFrames = 1024;
+    target.waitForDrainBeforeEOF = true;
+    target.onIngressWrite = [](void* r) { quantap_dsp_run_kick_ingress(r); };
+    target.onGaplessIngressBoundary = [&](uint64_t boundaryByte) {
+        scheduledBoundaryByte.store(boundaryByte, std::memory_order_release);
+        quantap::sourcesink::halPromoteNextTrackPreGainAt(boundaryByte);
+    };
+    target.onGaplessTransition = []() { quantap::sourcesink::halPromoteNextTrackPreGain(); };
+    target.onReachedEOF = [&]() { eofCount.fetch_add(1, std::memory_order_release); };
+
+    FilePlaybackFeeder feeder;
+    QUANTAP_NATIVE_EXPECT_EQ(feeder.start("rg_a.qpcm_rg", "rg_b.qpcm_rg", target, nullptr), true);
+
+    std::vector<int32_t> captured;
+    captured.reserve(static_cast<size_t>(kTrackAFrames + 2000) * 2);
+    std::vector<int32_t> chunk(kBlockFrames * 2);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(3000);
+    while (std::chrono::steady_clock::now() < deadline &&
+           captured.size() < static_cast<size_t>(kTrackAFrames + 512) * 2) {
+        const size_t got = egress.read(chunk.data(), chunk.size() * sizeof(int32_t));
+        if (got >= 8) {
+            const size_t words = got / sizeof(int32_t);
+            captured.insert(captured.end(), chunk.begin(), chunk.begin() + static_cast<ptrdiff_t>(words));
+        } else {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+    }
+
+    QuantapDSPRunPipelineDiag diag{};
+    quantap_dsp_run_pipeline_diag(run, &diag);
+
+    feeder.stop();
+    quantap_dsp_run_destroy(run);
+    quantap_dsp_block_destroy(block);
+    quantap_dsp_quantizer_state_destroy(quantizer);
+    quantap::sourcesink::halResetTrackPreGain();
+    quantap_source_to_sink_stage_tone_spec(0, &off);
+    quantap::sourcesink::halDetachTone(tone);
+    quantap_audio_publish_direct_lock(0.0, 0, 0, 0);
+
+    QUANTAP_NATIVE_EXPECT_EQ(scheduledBoundaryByte.load(std::memory_order_acquire), static_cast<uint64_t>(kTrackAFrames) * 8u);
+    QUANTAP_NATIVE_EXPECT_EQ(diag.egressGated, uint64_t{0});
+    QUANTAP_NATIVE_EXPECT_EQ(diag.egressMiss, uint64_t{0});
+    QUANTAP_NATIVE_EXPECT(diag.blocks > 0);
+    QUANTAP_NATIVE_EXPECT(captured.size() >= static_cast<size_t>(kTrackAFrames + 256) * 2);
+    if (captured.size() < static_cast<size_t>(kTrackAFrames + 256) * 2) {
+        return;
+    }
+
+    // Track A frames [0, 1300) keep 0 dB gain (+0.5 FS); Track B frames [1300, ...) get -6.02 dB (+0.25 FS).
+    constexpr double kInvFS = 1.0 / 2147483648.0;
+    for (int f = 0; f < kTrackAFrames; ++f) {
+        const double l = static_cast<double>(captured[static_cast<size_t>(f) * 2]) * kInvFS;
+        QUANTAP_NATIVE_EXPECT(std::fabs(l - 0.5) < 1e-3);
+    }
+    for (int f = kTrackAFrames; f < kTrackAFrames + 256; ++f) {
+        const double l = static_cast<double>(captured[static_cast<size_t>(f) * 2]) * kInvFS;
+        QUANTAP_NATIVE_EXPECT(std::fabs(l - 0.25) < 1e-3);
     }
 }
 

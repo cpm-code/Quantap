@@ -189,6 +189,7 @@ constexpr const char* kListening[] = {
     "always32BitPipe",
     "dspOutputBits",
     "dspLimitCeilingDb",
+    "dspISPHeadroom",
     "dspLoudnessEnabled",
     "dspLoudnessRefDb",
     "dspLoudnessStrength",

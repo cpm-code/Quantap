@@ -1,4 +1,5 @@
 #include "DSPBlock.h"
+#include "DSPBlockInternal.hpp"
 #include "DSPBlockXInternal.h"
 #include "DSPParameterPresentationBridge.h"
 #include "HPSSDSP.h"
@@ -291,9 +292,19 @@ void testSlidingMediansMatchTheFrozenLiveTable() {
     const int hop = quantap_hpss_hop(hpss);
     const int bins = quantap_hpss_bins(hpss);
     const int historyCap = quantap_hpss_history_hops();
-    const int medianBins = quantap_hpss_median_bins();
     const int fullHistoryHop = historyCap - 1;
     const int postEvictHop = historyCap + 4;
+    const HPSSDSP refLayout(frames, HPSSDSP::kDefaultSampleRate);
+    QUANTAP_NATIVE_EXPECT_EQ(refLayout.bins(), bins);
+    QUANTAP_NATIVE_EXPECT_EQ(refLayout.percRadiusAt(0), HPSSDSP::kMinPercRadius);
+    QUANTAP_NATIVE_EXPECT(refLayout.percRadiusAt(bins - 1) > refLayout.percRadiusAt(0));
+    for (int k = 1; k < bins; ++k) {
+        const int rPrev = refLayout.percRadiusAt(k - 1);
+        const int rCur = refLayout.percRadiusAt(k);
+        QUANTAP_NATIVE_EXPECT(rCur >= rPrev && rCur <= rPrev + 1);
+        QUANTAP_NATIVE_EXPECT(refLayout.percLoAt(k) >= refLayout.percLoAt(k - 1));
+        QUANTAP_NATIVE_EXPECT(refLayout.percHiAt(k) >= refLayout.percHiAt(k - 1));
+    }
 
     // Independent direct-DFT + std::sort oracle for time (harmonic) and frequency (percussive) medians.
     std::vector<double> oracleWindow(size_t(frames), 0.0);
@@ -352,7 +363,6 @@ void testSlidingMediansMatchTheFrozenLiveTable() {
                 quantap_hpss_copy_last_medians(hpss, medH.data(), medP.data());
                 QUANTAP_NATIVE_EXPECT(std::isfinite(out.mix[0]));
                 QUANTAP_NATIVE_EXPECT(out.mix[0] >= 0.0 && out.mix[0] <= 1.0);
-                const int radius = medianBins / 2;
                 for (int k = 0; k < bins; ++k) {
                     std::vector<double> timeWin;
                     timeWin.reserve(oracleMagHistory.size());
@@ -360,8 +370,8 @@ void testSlidingMediansMatchTheFrozenLiveTable() {
                         timeWin.push_back(frameMag[size_t(k)]);
                     }
                     const double expH = oracleMedian(timeWin);
-                    const int lo = std::max(0, k - radius);
-                    const int hi = std::min(bins - 1, k + radius);
+                    const int lo = refLayout.percLoAt(k);
+                    const int hi = refLayout.percHiAt(k);
                     std::vector<double> freqWin(curMag.begin() + lo, curMag.begin() + hi + 1);
                     const double expP = oracleMedian(freqWin);
                     QUANTAP_NATIVE_EXPECT(std::isfinite(medH[size_t(k)]) && medH[size_t(k)] >= 0.0);
@@ -421,7 +431,7 @@ void testAsymmetricSmoothingAndLowBinDeweighting() {
     if (hpss == nullptr) return;
     HPSSBlock out;
 
-    // Pure DC step must not peg the transient mask to 1.0 (bins 0..2 are de-weighted).
+    // Pure DC step must not peg the transient mask to 1.0 (DC / <20 Hz is de-weighted; 20+ Hz stays 1.0).
     std::vector<double> dc(frames, 0.0);
     for (int block = 0; block < 8; ++block) {
         std::fill(dc.begin(), dc.end(), block < 4 ? 0.0 : 0.5);
@@ -454,12 +464,266 @@ void testAsymmetricSmoothingAndLowBinDeweighting() {
     quantap_hpss_destroy(hpss);
 }
 
+void testBarkAdaptiveSeparationAcrossRates() {
+    constexpr int frames = 1024;
+    struct RateCase {
+        double sr;
+        int expectedHistory;
+    };
+    const RateCase cases[] = {
+        {44100.0, 17},
+        {48000.0, 19},
+        {88200.0, 33},
+        {96000.0, 37},
+        {176400.0, 65},
+        {192000.0, 65},
+    };
+    for (const RateCase& rc : cases) {
+        const double sr = rc.sr;
+        HPSSDSP hpss(frames, sr);
+        QUANTAP_NATIVE_EXPECT_EQ(hpss.fftN(), 1024);
+        QUANTAP_NATIVE_EXPECT_EQ(hpss.hop(), 256);
+        QUANTAP_NATIVE_EXPECT_EQ(hpss.historyHops(), rc.expectedHistory);
+        // Bass uses a tighter bin span (+/-7..9) than treble (+/-20), scaling along Bark bandwidth.
+        QUANTAP_NATIVE_EXPECT(hpss.percRadiusAt(2) >= HPSSDSP::kMinPercRadius && hpss.percRadiusAt(2) <= 9);
+        QUANTAP_NATIVE_EXPECT_EQ(hpss.percRadiusAt(hpss.bins() - 1), HPSSDSP::kMaxPercRadius);
+        QUANTAP_NATIVE_EXPECT(hpss.percRadiusAt(hpss.bins() - 1) > hpss.percRadiusAt(2));
+        // DC (<20 Hz) is de-weighted while audible bass (bin 1 >= 43 Hz) keeps full 2x interior weight.
+        QUANTAP_NATIVE_EXPECT_NEAR(hpss.binWeightAt(0), 0.1);
+        QUANTAP_NATIVE_EXPECT_NEAR(hpss.binWeightAt(1), 2.0);
+        if (sr >= 88200.0) {
+            QUANTAP_NATIVE_EXPECT_NEAR(hpss.binWeightAt(hpss.bins() - 1), 0.0);
+        } else if (sr == 44100.0) {
+            QUANTAP_NATIVE_EXPECT_NEAR(hpss.releaseCoeff(), 0.55);
+        }
+
+        std::vector<double> x(frames, 0.0);
+        std::vector<double> harm(frames, 0.0);
+        std::vector<double> perc(frames, 0.0);
+        std::vector<double> mix(frames, 0.0);
+        const int warmBlocks = std::max(8, (hpss.historyHops() * 256) / frames + 4);
+        auto checkSustainedHarmonic = [&](auto sampleFn, double minRatio, double maxAllowedMix) {
+            hpss.reset();
+            double harmE = 0.0;
+            double percE = 0.0;
+            double maxMix = 0.0;
+            int64_t idx = 0;
+            for (int b = 0; b < warmBlocks + 6; ++b) {
+                for (int i = 0; i < frames; ++i) {
+                    x[size_t(i)] = sampleFn(static_cast<double>(idx++) / sr);
+                }
+                hpss.split(x.data(), frames, harm.data(), perc.data(), mix.data());
+                if (b >= warmBlocks) {
+                    for (int i = 0; i < frames; ++i) {
+                        harmE += harm[size_t(i)] * harm[size_t(i)];
+                        percE += perc[size_t(i)] * perc[size_t(i)];
+                        maxMix = std::max(maxMix, mix[size_t(i)]);
+                    }
+                }
+            }
+            QUANTAP_NATIVE_EXPECT(harmE > percE * minRatio);
+            QUANTAP_NATIVE_EXPECT(maxMix < maxAllowedMix);
+        };
+        // Dense bass harmonics (55/110/165/220 Hz), C-major piano chord, and 4-5 / 9-10.5 kHz harmonic clusters.
+        checkSustainedHarmonic(
+            [](double t) {
+                return 0.25 * std::sin(2.0 * std::numbers::pi * 55.0 * t) +
+                       0.18 * std::sin(2.0 * std::numbers::pi * 110.0 * t) +
+                       0.12 * std::sin(2.0 * std::numbers::pi * 165.0 * t) +
+                       0.08 * std::sin(2.0 * std::numbers::pi * 220.0 * t);
+            },
+            50.0, 0.05);
+        checkSustainedHarmonic(
+            [](double t) {
+                constexpr double chord[] = {130.81, 164.81, 196.0, 261.63, 329.63, 392.0};
+                double s = 0.0;
+                for (double f : chord) s += 0.1 * std::sin(2.0 * std::numbers::pi * f * t);
+                return s;
+            },
+            50.0, 0.05);
+        checkSustainedHarmonic(
+            [](double t) {
+                double s = 0.0;
+                for (int k = 0; k < 6; ++k) s += 0.08 * std::sin(2.0 * std::numbers::pi * (4000.0 + 180.0 * k) * t);
+                return s;
+            },
+            20.0, 0.15);
+        checkSustainedHarmonic(
+            [](double t) {
+                double s = 0.0;
+                for (int k = 0; k < 6; ++k) s += 0.08 * std::sin(2.0 * std::numbers::pi * (9000.0 + 250.0 * k) * t);
+                return s;
+            },
+            50.0, 0.05);
+
+        // Sustained audible sub-bass/bass tones (50 Hz + 82 Hz) followed by a 12 ms transient burst.
+        hpss.reset();
+        double bassHarmE = 0.0;
+        double bassPercE = 0.0;
+        double bassMaxMix = 0.0;
+        int64_t sampleIdx = 0;
+        for (int b = 0; b < warmBlocks + 6; ++b) {
+            for (int i = 0; i < frames; ++i) {
+                const double t = static_cast<double>(sampleIdx++) / sr;
+                x[size_t(i)] =
+                    0.25 * std::sin(2.0 * std::numbers::pi * 50.0 * t) +
+                    0.25 * std::sin(2.0 * std::numbers::pi * 82.0 * t);
+            }
+            hpss.split(x.data(), frames, harm.data(), perc.data(), mix.data());
+            if (b >= warmBlocks) {
+                for (int i = 0; i < frames; ++i) {
+                    bassHarmE += harm[size_t(i)] * harm[size_t(i)];
+                    bassPercE += perc[size_t(i)] * perc[size_t(i)];
+                    bassMaxMix = std::max(bassMaxMix, mix[size_t(i)]);
+                }
+            }
+        }
+        QUANTAP_NATIVE_EXPECT(bassHarmE > bassPercE * 5.0);
+        QUANTAP_NATIVE_EXPECT(bassMaxMix < 0.12);
+
+        SplitMix64 rng{0xBEEF + static_cast<uint64_t>(sr)};
+        const int burstSamples = std::max(16, static_cast<int>(std::llround(0.012 * sr)));
+        double burstPeakMix = 0.0;
+        double burstPercE = 0.0;
+        int burstRemaining = burstSamples;
+        for (int b = 0; b < 6; ++b) {
+            for (int i = 0; i < frames; ++i) {
+                const double t = static_cast<double>(sampleIdx++) / sr;
+                double s = 0.20 * std::sin(2.0 * std::numbers::pi * 82.0 * t);
+                if (burstRemaining > 0) {
+                    const double env = static_cast<double>(burstRemaining) / static_cast<double>(burstSamples);
+                    s += 0.65 * env * (rng.nextDouble() * 2.0 - 1.0);
+                    burstRemaining -= 1;
+                }
+                x[size_t(i)] = s;
+            }
+            hpss.split(x.data(), frames, harm.data(), perc.data(), mix.data());
+            for (int i = 0; i < frames; ++i) {
+                burstPeakMix = std::max(burstPeakMix, mix[size_t(i)]);
+                burstPercE += perc[size_t(i)] * perc[size_t(i)];
+            }
+        }
+        QUANTAP_NATIVE_EXPECT(burstPeakMix > 0.45);
+        QUANTAP_NATIVE_EXPECT(burstPercE > 0.5);
+    }
+
+    // At 192 kHz, ultrasonic noise (>40 kHz) must not falsely bias fillMix on a clean sustained 440 Hz tone.
+    {
+        HPSSDSP hpss(frames, 192000.0);
+        std::vector<double> x(frames, 0.0);
+        std::vector<double> mix(frames, 0.0);
+        int64_t n = 0;
+        double settledMaxMix = 0.0;
+        for (int b = 0; b < 28; ++b) {
+            for (int i = 0; i < frames; ++i) {
+                const double t = static_cast<double>(n++) / 192000.0;
+                const double tone = 0.35 * std::sin(2.0 * std::numbers::pi * 440.0 * t);
+                // Modulated ultrasonic carrier at 55 kHz (above 36 kHz cutoff).
+                const double ultra = (b == 24 && i < 256) ? 0.5 * std::sin(2.0 * std::numbers::pi * 55000.0 * t) : 0.0;
+                x[size_t(i)] = tone + ultra;
+            }
+            hpss.fillMix(x.data(), frames, mix.data());
+            if (b >= 22) {
+                for (double m : mix) settledMaxMix = std::max(settledMaxMix, m);
+            }
+        }
+        QUANTAP_NATIVE_EXPECT(settledMaxMix < 0.05);
+    }
+
+    // Live setSampleRate transitions match fresh construction bit-for-bit, and edge cases stay finite.
+    {
+        HPSSDSP live(frames, 44100.0);
+        HPSSDSP fresh(frames, 192000.0);
+        live.setSampleRate(96000.0);
+        QUANTAP_NATIVE_EXPECT_EQ(live.historyHops(), 37);
+        live.setSampleRate(192000.0);
+        QUANTAP_NATIVE_EXPECT_EQ(live.historyHops(), fresh.historyHops());
+        QUANTAP_NATIVE_EXPECT_NEAR(live.releaseCoeff(), fresh.releaseCoeff());
+        for (int k = 0; k < live.bins(); ++k) {
+            QUANTAP_NATIVE_EXPECT_EQ(live.percLoAt(k), fresh.percLoAt(k));
+            QUANTAP_NATIVE_EXPECT_EQ(live.percHiAt(k), fresh.percHiAt(k));
+            QUANTAP_NATIVE_EXPECT_NEAR(live.binWeightAt(k), fresh.binWeightAt(k));
+        }
+        std::vector<double> x(frames, 0.0);
+        std::vector<double> mA(frames, 0.0);
+        std::vector<double> mB(frames, 0.0);
+        for (int i = 0; i < frames; ++i) x[size_t(i)] = 0.25 * std::sin(0.03 * i);
+        x[17] = 0.9;
+        live.fillMix(x.data(), frames, mA.data());
+        fresh.fillMix(x.data(), frames, mB.data());
+        for (int i = 0; i < frames; ++i) {
+            QUANTAP_NATIVE_EXPECT_DBL(mA[size_t(i)], mB[size_t(i)]);
+        }
+        // Alternating split -> fillMix -> split on the same 192 kHz instance stays finite and consistent.
+        std::vector<double> h(frames, 0.0);
+        std::vector<double> p(frames, 0.0);
+        live.split(x.data(), frames, h.data(), p.data(), mA.data());
+        live.fillMix(x.data(), frames, mA.data());
+        live.split(x.data(), frames, h.data(), p.data(), mA.data());
+        for (int i = 0; i < frames; ++i) {
+            QUANTAP_NATIVE_EXPECT(std::isfinite(h[size_t(i)]));
+            QUANTAP_NATIVE_EXPECT(std::isfinite(p[size_t(i)]));
+            QUANTAP_NATIVE_EXPECT(std::isfinite(mA[size_t(i)]));
+        }
+        // Switching between rates with the same historyCap (176.4k <-> 192k) must reset cleanly so mHarmSorted never corrupts.
+        {
+            HPSSDSP sw(frames, 176400.0);
+            std::vector<double> sx(frames, 0.0), sm(frames, 0.0), sh(frames, 0.0), sp(frames, 0.0);
+            for (int b = 0; b < 10; ++b) {
+                for (int i = 0; i < frames; ++i) {
+                    sx[size_t(i)] = 0.5 * std::sin(2.0 * std::numbers::pi * 34000.0 * double(b * frames + i) / 176400.0);
+                }
+                sw.fillMix(sx.data(), frames, sm.data());
+            }
+            sw.setSampleRate(192000.0);
+            std::fill(sx.begin(), sx.end(), 0.0);
+            for (int b = 0; b < 7; ++b) {
+                sw.fillMix(sx.data(), frames, sm.data());
+            }
+            sw.setSampleRate(176400.0);
+            sw.split(sx.data(), frames, sh.data(), sp.data(), sm.data());
+            const double* medH = sw.lastHarmonicMedians();
+            for (int k = 0; k < sw.bins(); ++k) {
+                QUANTAP_NATIVE_EXPECT_NEAR(medH[k], 0.0);
+            }
+        }
+        // Hybrid HPSS rate update via quantapHybridLoadCrossoverRT works even without explicit crossover taps.
+        {
+            QuantapHybridInfo info{};
+            QuantapHybrid* hyb = quantap_hybrid_assemble(
+                1, 64, 2, 44100.0, 31, quantapDSPPassbandBrickWall, 0, quantapDSPPrototypeKaiser, 1, 1, &info);
+            QUANTAP_NATIVE_EXPECT(hyb != nullptr);
+            if (hyb != nullptr) {
+                quantapHybridLoadCrossoverRT(hyb, nullptr, 0, 192000.0);
+                QUANTAP_NATIVE_EXPECT_NEAR(hyb->sampleRate, 192000.0);
+                QUANTAP_NATIVE_EXPECT_NEAR(hyb->hpssL.sampleRate(), 192000.0);
+                QUANTAP_NATIVE_EXPECT_NEAR(hyb->hpssR.sampleRate(), 192000.0);
+                QUANTAP_NATIVE_EXPECT_EQ(hyb->hpssL.historyHops(), 65);
+                quantap_hybrid_destroy(hyb);
+            }
+        }
+        // Invalid rates fall back safely to default 44.1 kHz, and minimal FFT=8 runs cleanly.
+        live.setSampleRate(NAN);
+        QUANTAP_NATIVE_EXPECT_NEAR(live.sampleRate(), HPSSDSP::kDefaultSampleRate);
+        live.setSampleRate(-100.0);
+        QUANTAP_NATIVE_EXPECT_NEAR(live.sampleRate(), HPSSDSP::kDefaultSampleRate);
+        HPSSDSP tiny(8, 96000.0);
+        QUANTAP_NATIVE_EXPECT_EQ(tiny.fftN(), 8);
+        std::vector<double> tx(8, 0.1), th(8, 0.0), tp(8, 0.0), tm(8, 0.0);
+        tiny.split(tx.data(), 8, th.data(), tp.data(), tm.data());
+        for (int i = 0; i < 8; ++i) {
+            QUANTAP_NATIVE_EXPECT(std::isfinite(th[size_t(i)]) && std::isfinite(tp[size_t(i)]) && std::isfinite(tm[size_t(i)]));
+        }
+    }
+}
+
 } // namespace
 
 int runHPSSDSPPolicyTestsMore() {
     const int start = quantap::native_test::failureCount();
     testSlidingMediansMatchTheFrozenLiveTable();
     testAsymmetricSmoothingAndLowBinDeweighting();
+    testBarkAdaptiveSeparationAcrossRates();
     return quantap::native_test::failureCount() - start;
 }
 

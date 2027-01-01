@@ -55,17 +55,17 @@ enum DSPKernelGuideTopic: Hashable, Identifiable {
     var title: String {
         switch self {
         case .phase(let p): p.pickerLabel
-        case .soloDelta: "Solo delta"
-        case .controlQuality: "Taps"
-        case .controlPassband: "Passband"
-        case .controlImaging: "Allow imaging"
-        case .controlMultiplier: "Multiplier (target rate)"
-        case .controlDither: "Dither"
-        case .controlPrototype: "Prototype"
-        case .controlPhaseMath: "Phase math"
-        case .controlHybridSplit: "Hybrid split"
-        case .controlConvolve: "Structure"
-        case .namedConfigs: "Presets"
+        case .soloDelta: loc("Solo delta")
+        case .controlQuality: loc("Taps")
+        case .controlPassband: loc("Passband")
+        case .controlImaging: loc("Allow imaging")
+        case .controlMultiplier: loc("Multiplier (target rate)")
+        case .controlDither: loc("Dither")
+        case .controlPrototype: loc("Prototype")
+        case .controlPhaseMath: loc("Phase math")
+        case .controlHybridSplit: loc("Hybrid split")
+        case .controlConvolve: loc("Structure")
+        case .namedConfigs: loc("Presets")
         }
     }
 
@@ -130,67 +130,67 @@ enum DSPKernelGuideTopic: Hashable, Identifiable {
         let lin = DSPSincKernel.make(length: n, multiplier: m)
         switch self {
         case .phase(.linear):
-            return [Self.trace(lin, .blue, "Linear-phase")]
+            return [Self.trace(lin, .blue, loc("Linear-phase"))]
         case .phase(.passbandLinear):
-            return [Self.trace(DSPSincKernel.makePassbandLinear(length: n, multiplier: m), .blue, "Passband-linear")]
+            return [Self.trace(DSPSincKernel.makePassbandLinear(length: n, multiplier: m), .blue, loc("Passband-linear"))]
         case .phase(.intermediate):
-            return [Self.trace(DSPSincKernel.makeIntermediate(length: n, multiplier: m), .blue, "Intermediate-phase")]
+            return [Self.trace(DSPSincKernel.makeIntermediate(length: n, multiplier: m), .blue, loc("Intermediate-phase"))]
         case .phase(.minimum):
-            return [Self.trace(DSPSincKernel.makeLive(length: n, multiplier: m), .purple, "Min-phase")]
+            return [Self.trace(DSPSincKernel.makeLive(length: n, multiplier: m), .purple, loc("Min-phase"))]
         case .phase(.maximum):
-            return [Self.trace(DSPSincKernel.makeMaximum(length: n, multiplier: m), .blue, "Max-phase")]
+            return [Self.trace(DSPSincKernel.makeMaximum(length: n, multiplier: m), .blue, loc("Max-phase"))]
         case .phase(.apodizing):
-            return [Self.trace(DSPSincKernel.makeApodizing(length: n, multiplier: m), .blue, "Apodizing")]
+            return [Self.trace(DSPSincKernel.makeApodizing(length: n, multiplier: m), .blue, loc("Apodizing"))]
         case .phase(.mainLobe):
-            return [Self.trace(DSPSincKernel.makeMainLobe(length: n, multiplier: m), .blue, "Main lobe")]
+            return [Self.trace(DSPSincKernel.makeMainLobe(length: n, multiplier: m), .blue, loc("Main lobe"))]
         case .phase(.gaussian):
-            return [Self.trace(DSPSincKernel.makeGaussian(length: n, multiplier: m), .blue, "Gaussian")]
+            return [Self.trace(DSPSincKernel.makeGaussian(length: n, multiplier: m), .blue, loc("Gaussian"))]
         case .phase(.hybridBands), .phase(.hybridTransient):
             let minp = DSPSincKernel.makeLive(length: n, multiplier: m)
             let aligned = Self.align(minp, to: lin)
             let combined = DSPSincKernel.clickCombined(linear: lin, alignedMin: aligned)
             return [
-                Self.trace(lin, .blue, "Linear-phase", 1.3),
-                Self.trace(aligned, .purple, "Min-phase", 1.3),
-                Self.trace(combined, .primary, "Combined (this click)", 2.3),
+                Self.trace(lin, .blue, loc("Linear-phase"), 1.3),
+                Self.trace(aligned, .purple, loc("Min-phase"), 1.3),
+                Self.trace(combined, .primary, loc("Combined (this click)"), 2.3),
             ]
         case .soloDelta:
             let minp = DSPSincKernel.makeLive(length: n, multiplier: m)
             let aligned = Self.align(minp, to: lin)
             let delta = zip(lin, aligned).map { $0 - $1 }
-            return [Self.trace(delta, .pink, "Linear minus min-phase")]
+            return [Self.trace(delta, .pink, loc("Linear minus min-phase"))]
         case .controlPassband:
             let sox = DSPSincKernel.make(length: n, multiplier: m, passband: .sox)
             return [
-                Self.trace(lin, .blue, "Brick-wall"),
-                Self.trace(sox, .orange, "95% cutoff"),
+                Self.trace(lin, .blue, loc("Brick-wall")),
+                Self.trace(sox, .orange, loc("95% cutoff")),
             ]
         case .controlImaging:
             let sox = DSPSincKernel.make(length: n, multiplier: m, passband: .sox)
             let img = DSPSincKernel.make(length: n, multiplier: m, passband: .sox, allowImaging: true)
             return [
-                Self.trace(sox, .blue, "95% no imaging"),
-                Self.trace(img, .orange, "95% + imaging"),
+                Self.trace(sox, .blue, loc("95% no imaging")),
+                Self.trace(img, .orange, loc("95% + imaging")),
             ]
         case .controlPrototype:
             let kaiser = DSPSincKernel.make(length: n, multiplier: m, phase: .linear, prototype: .kaiser)
             return [
-                Self.trace(lin, .blue, "Hann"),
-                Self.trace(kaiser, .orange, "Kaiser"),
+                Self.trace(lin, .blue, loc("Hann")),
+                Self.trace(kaiser, .orange, loc("Kaiser")),
             ]
         case .controlPhaseMath:
             let sox = DSPSincKernel.makeIntermediate(length: n, multiplier: m, phaseMath: .soxLerp)
             let cep = DSPSincKernel.makeIntermediate(length: n, multiplier: m, phaseMath: .cepstral)
             return [
-                Self.trace(sox, .blue, "SoX lerp"),
-                Self.trace(cep, .orange, "Cepstral α=0.5"),
+                Self.trace(sox, .blue, loc("SoX lerp")),
+                Self.trace(cep, .orange, loc("Cepstral α=0.5")),
             ]
         case .controlConvolve:
             let pair = DSPSincKernel.makeBandwidthMixPair(length: n, multiplier: m)
             return [
-                Self.trace(guideHalfband(length: n, prototype: .hann), .blue, "Halfband 2×"),
-                Self.trace(pair.brick, .orange, "Min-phase brick"),
-                Self.trace(pair.wide, .pink, "Min-phase 90%"),
+                Self.trace(guideHalfband(length: n, prototype: .hann), .blue, loc("Halfband 2×")),
+                Self.trace(pair.brick, .orange, loc("Min-phase brick")),
+                Self.trace(pair.wide, .pink, loc("Min-phase 90%")),
             ]
         case .controlQuality, .controlMultiplier, .controlDither, .controlHybridSplit, .namedConfigs:
             return []

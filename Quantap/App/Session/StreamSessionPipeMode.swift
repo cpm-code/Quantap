@@ -118,11 +118,10 @@ extension StreamSession {
         }
     }
 
-    func sampleDSPTapClockAdopt(_ session: UnsafeMutablePointer<QuantapDSPTapClockAdoptSession>) {
-        let scratch = hostPipeCommitScratch.flow
-        let tapClock = scratch.tapClockTap
-        var sampleIn = QuantapDSPTapClockAdoptSampleLiveIn(
-            op: session.pointee.op,
+    func makeTapClockAdoptSampleIn(op: Int32) -> QuantapDSPTapClockAdoptSampleLiveIn {
+        let tapClock = hostPipeCommitScratch.flow.tapClockTap
+        return QuantapDSPTapClockAdoptSampleLiveIn(
+            op: op,
             cancelled: hostTaskCancelled() ? 1 : 0,
             sessionOn: dsp.isUpsamplingEnabled ? 1 : 0,
             inFlight: 0,
@@ -133,6 +132,11 @@ extension StreamSession {
             liveMultiplier: Int32(dsp.upsampleMultiplier),
             wantMultiplier: Int32(dsp.upsampleMultiplier)
         )
+    }
+
+    func sampleDSPTapClockAdopt(_ session: UnsafeMutablePointer<QuantapDSPTapClockAdoptSession>) {
+        let scratch = hostPipeCommitScratch.flow
+        var sampleIn = makeTapClockAdoptSampleIn(op: session.pointee.op)
         var sampleScratch = QuantapDSPTapClockAdoptSampleHostOut()
         quantap_dsp_tap_clock_adopt_sample_host(&sampleIn, session, &sampleScratch)
         if sampleScratch.hasRequest != 0, sampleScratch.requestHas == 0 {

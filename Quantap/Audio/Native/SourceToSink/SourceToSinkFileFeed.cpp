@@ -138,6 +138,9 @@ quantap::file::FileFeederTarget makeFeederTarget(
         target.egressCeilingBytes = static_cast<size_t>(std::max(65536, egressCeiling));
         target.minTargetFrames = dspLeadFrames + static_cast<size_t>(std::max(512, blockFrames * 2));
         target.onIngressWrite = [](void* ingressRing) { quantap_dsp_run_kick_ingress(ingressRing); };
+        target.onGaplessIngressBoundary = [](uint64_t boundaryByte) {
+            halPromoteNextTrackPreGainAt(boundaryByte);
+        };
     } else {
         target.egressRing = quantap_pcm_ring_storage_raw(slot->hal.egressRing);
         target.outBytesPerSample = outBytesForFile(slot, info);

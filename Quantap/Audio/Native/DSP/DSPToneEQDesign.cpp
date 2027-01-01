@@ -313,9 +313,9 @@ void buildLinearPhaseTypeIFIR(
     const double scale = 1.0 / static_cast<double>(m);
     const double halfSpan = 0.5 * static_cast<double>(std::max(oddN - 1, 1));
     const double invHalfSpan = 1.0 / halfSpan;
-    // Kaiser beta=8.0 gives a ~35-40% narrower main lobe than 4-term Blackman-Harris while keeping ~80 dB stopband rejection.
-    constexpr double kKaiserBeta = 8.0;
-    const double invI0Beta = 1.0 / besselI0(kKaiserBeta);
+    // Keep Kaiser beta=8.5 on >=16k-tap linear-phase FIRs: T = n/fs stays 170.7 ms across rates, so beta >= 9.0 breaches 20 Hz < 0.35 dB.
+    const double kaiserBeta = n >= 16384 ? 8.5 : 8.0;
+    const double invI0Beta = 1.0 / besselI0(kaiserBeta);
     const double scaleInvI0 = scale * invI0Beta;
     const int symPairs = oddN / 2;
     const float64x2_t vZero = vdupq_n_f64(0.0);
@@ -331,7 +331,7 @@ void buildLinearPhaseTypeIFIR(
     for (; i + 2 <= symPairs; i += 2) {
         const float64x2_t u = vmulq_n_f64(vsubq_f64(vIdx, vHalfSpan), invHalfSpan);
         const float64x2_t rad = vmaxq_f64(vZero, vsubq_f64(vOne, vmulq_f64(u, u)));
-        const float64x2_t w = vmulq_n_f64(besselI0Neon(vmulq_n_f64(vsqrtq_f64(rad), kKaiserBeta)), scaleInvI0);
+        const float64x2_t w = vmulq_n_f64(besselI0Neon(vmulq_n_f64(vsqrtq_f64(rad), kaiserBeta)), scaleInvI0);
         const int j0 = oddN - 1 - i;
         const int j1 = oddN - 2 - i;
         const double sym0 = 0.5 * (sampleIFFT(i) + sampleIFFT(j0)) * vgetq_lane_f64(w, 0);
@@ -345,7 +345,7 @@ void buildLinearPhaseTypeIFIR(
     for (; i < symPairs; ++i) {
         const double u = (static_cast<double>(i) - halfSpan) * invHalfSpan;
         const double rad = std::max(0.0, 1.0 - u * u);
-        const double w = besselI0(kKaiserBeta * std::sqrt(rad)) * scaleInvI0;
+        const double w = besselI0(kaiserBeta * std::sqrt(rad)) * scaleInvI0;
         const int j = oddN - 1 - i;
         const double sym = 0.5 * (sampleIFFT(i) + sampleIFFT(j)) * w;
         ir[i] = sym;

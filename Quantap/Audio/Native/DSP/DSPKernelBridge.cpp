@@ -214,8 +214,8 @@ void designKernel(const KernelKey& key, double* dst) {
         std::reverse(dst, dst + n);
         break;
     case quantapDSPPhaseApodizing:
-        // Apodizing ignores caller passband/prototype and uses relaxed Hann (code 3, no imaging).
-        quantap::dsp::designLinearKernel(dst, n, multiplier, 3, 0, 0);
+        // Apodizing ignores caller passband/prototype and uses Nyquist-aligned Kaiser cutoff (20.0 -> 22.05 kHz).
+        quantap::dsp::designApodizingKernel(dst, n, multiplier);
         break;
     case quantapDSPPhaseMainLobe:
         quantap_dsp_make_main_lobe_sinc(dst, n, multiplier);

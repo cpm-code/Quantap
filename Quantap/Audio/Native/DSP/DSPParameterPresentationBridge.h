@@ -185,6 +185,7 @@ typedef struct QuantapDSPExplainerFacts {
     char lastStageChrome[80];
     char lastStagePath[320];
     int32_t crossfeedCode;
+    int32_t binauralCode;
 } QuantapDSPExplainerFacts;
 
 typedef struct QuantapDSPExplainerStoryPresentation {

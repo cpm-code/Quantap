@@ -237,6 +237,62 @@ extension StreamSession {
         pushToneLive(debouncePersist: true)
     }
 
+    func setToneTilt(_ db: Double) {
+        let clamped = DSPToneCurve.clampTiltDb(db)
+        guard abs(dsp.dspTone.tiltDb - clamped) >= 0.01 else {
+            dsp.dspTone.tiltDb = clamped
+            return
+        }
+        let previous = dsp.dspTone
+        dsp.dspTone.tiltDb = clamped
+        let evicted = dsp.toneUndoStack.record(previous: previous, current: dsp.dspTone, coalesceKey: "voicing-tilt")
+        for id in evicted {
+            releaseConvolutionIfOrphaned(id: id, live: dsp.dspTone)
+        }
+        pushToneLive(debouncePersist: true)
+    }
+
+    func setToneBass(_ db: Double) {
+        let clamped = DSPToneCurve.clampShelfDb(db)
+        guard abs(dsp.dspTone.bassDb - clamped) >= 0.01 else {
+            dsp.dspTone.bassDb = clamped
+            return
+        }
+        let previous = dsp.dspTone
+        dsp.dspTone.bassDb = clamped
+        let evicted = dsp.toneUndoStack.record(previous: previous, current: dsp.dspTone, coalesceKey: "voicing-bass")
+        for id in evicted {
+            releaseConvolutionIfOrphaned(id: id, live: dsp.dspTone)
+        }
+        pushToneLive(debouncePersist: true)
+    }
+
+    func setToneTreble(_ db: Double) {
+        let clamped = DSPToneCurve.clampShelfDb(db)
+        guard abs(dsp.dspTone.trebleDb - clamped) >= 0.01 else {
+            dsp.dspTone.trebleDb = clamped
+            return
+        }
+        let previous = dsp.dspTone
+        dsp.dspTone.trebleDb = clamped
+        let evicted = dsp.toneUndoStack.record(previous: previous, current: dsp.dspTone, coalesceKey: "voicing-treble")
+        for id in evicted {
+            releaseConvolutionIfOrphaned(id: id, live: dsp.dspTone)
+        }
+        pushToneLive(debouncePersist: true)
+    }
+
+    func resetToneVoicing() {
+        guard dsp.dspTone.hasVoicing else { return }
+        var next = dsp.dspTone
+        next.tiltDb = 0
+        next.bassDb = 0
+        next.trebleDb = 0
+        commitToneCurve(next)
+        pushToneLive()
+        log(.format, "PEQ voicing reset")
+    }
+
     func setToneBand(_ index: Int, _ band: DSPToneBand) {
         guard dsp.dspTone.bands.indices.contains(index) else { return }
         let previous = dsp.dspTone
